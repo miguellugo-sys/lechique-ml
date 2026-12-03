@@ -1,5 +1,9 @@
 import { GoogleGenAI, Type } from "@google/genai";
 import { createClient } from "@/lib/supabase/server";
+import {
+  resolveDishChangesForReservation,
+  withAsteriskPrefix,
+} from "@/lib/allergyResolver";
 
 export interface ResolverMenuItem {
   id?: string;
@@ -26,6 +30,15 @@ export interface ResolverReservationInput {
   pax: number;
   allergies: string;
   table_number?: string;
+  guest_profiles?: Array<{
+    guest_label: string;
+    allergy: string;
+    changes?: Array<{
+      sort_order: number;
+      original_dish: string;
+      replacement_dish: string;
+    }>;
+  }>;
 }
 
 export interface ResolvedGuestChange {
@@ -413,7 +426,8 @@ REGLAS ESTRICTAS:
   }
 
   return params.reservations.map((res) => {
-    if (!(res.allergies ?? "").trim()) {
+    const rawAllergies = (res.allergies ?? "").trim();
+    if (!rawAllergies && !(res.guest_profiles ?? []).length) {
       return {
         id: res.id,
         guest_name: res.guest_name,
@@ -423,11 +437,106 @@ REGLAS ESTRICTAS:
       };
     }
 
+    const mappedMenuItems = menuItems.map((m, idx) => ({
+      id: m.id ?? m.platillo,
+      orden: Number(m.orden ?? idx + 1),
+      seccion: m.seccion,
+      platillo: m.platillo,
+      descripcion: null,
+      alergenos: m.alergenos ?? null,
+      activo: m.activo ?? true,
+    }));
+
+    const det = resolveDishChangesForReservation(
+      {
+        alergias: rawAllergies || null,
+        guest_profiles: (res.guest_profiles ?? []).map((gp) => ({
+          ...gp,
+          changes: gp.changes ?? [],
+        })),
+      },
+      templates.map((t) => ({
+        id: t.id ?? t.keyword,
+        keyword: t.keyword,
+        alergia_limpia: t.alergia_limpia ?? t.keyword,
+        sustitucion_sugerida: t.sustitucion_sugerida ?? "",
+        sustituciones_por_tiempo: t.sustituciones_por_tiempo ?? {},
+        changes_map: t.changes_map ?? {},
+        activo: t.activo ?? true,
+      })),
+      mappedMenuItems
+    );
+
+    const detMenuChanges: Array<{
+      sort_order: number;
+      original_dish: string;
+      replacement_dish: string;
+    }> = [];
+    for (const m of mappedMenuItems) {
+      const val = det.byDishName[m.platillo] ?? det.byDishId[m.id];
+      if (val) {
+        detMenuChanges.push({
+          sort_order: m.orden,
+          original_dish: m.platillo,
+          replacement_dish: withAsteriskPrefix(val),
+        });
+      }
+    }
+
     const aiMatch = aiResults?.find(
       (a) =>
         (res.id && a.id === res.id) ||
         a.guest_name.trim().toLowerCase() === res.guest_name.trim().toLowerCase()
     );
+
+    // Prioridad 1: Plantillas oficiales de Le Chique resueltas determinísticamente.
+    // Prioridad 2: Complementar con Gemini IA si hay platillos adicionales o alergias no listadas.
+    if (detMenuChanges.length > 0) {
+      const mergedChanges = [...detMenuChanges];
+      const existingDishKeys = new Set(
+        detMenuChanges.map((c) => c.original_dish.trim().toLowerCase())
+      );
+      if (aiMatch?.menu_changes?.length) {
+        for (const ch of aiMatch.menu_changes) {
+          const key = ch.original_dish.trim().toLowerCase();
+          if (!existingDishKeys.has(key) && ch.replacement_dish.trim()) {
+            existingDishKeys.add(key);
+            mergedChanges.push({
+              ...ch,
+              replacement_dish: withAsteriskPrefix(ch.replacement_dish),
+            });
+          }
+        }
+      }
+
+      const guestProfiles =
+        aiMatch && aiMatch.guest_profiles.length > 0
+          ? aiMatch.guest_profiles.map((gp) => ({
+              ...gp,
+              changes: gp.changes.map((ch) => ({
+                ...ch,
+                replacement_dish: withAsteriskPrefix(ch.replacement_dish),
+              })),
+            }))
+          : (det.matchedTemplates.length > 0
+              ? det.matchedTemplates
+              : [rawAllergies]
+            )
+              .filter(Boolean)
+              .map((label, idx) => ({
+                guest_label: `Comensal ${idx + 1}`,
+                allergy: label,
+                changes: mergedChanges,
+              }));
+
+      return {
+        id: res.id,
+        guest_name: res.guest_name,
+        allergies: rawAllergies,
+        guest_profiles: guestProfiles,
+        menu_changes: mergedChanges,
+      };
+    }
 
     if (
       aiMatch &&
@@ -436,17 +545,17 @@ REGLAS ESTRICTAS:
       return {
         id: res.id,
         guest_name: res.guest_name,
-        allergies: res.allergies,
+        allergies: rawAllergies,
         guest_profiles: aiMatch.guest_profiles.map((gp) => ({
           ...gp,
           changes: gp.changes.map((ch) => ({
             ...ch,
-            replacement_dish: withAsterisk(ch.replacement_dish),
+            replacement_dish: withAsteriskPrefix(ch.replacement_dish),
           })),
         })),
         menu_changes: aiMatch.menu_changes.map((ch) => ({
           ...ch,
-          replacement_dish: withAsterisk(ch.replacement_dish),
+          replacement_dish: withAsteriskPrefix(ch.replacement_dish),
         })),
       };
     }

@@ -29,6 +29,10 @@ import {
 } from "lucide-react";
 import { BrandLogos } from "@/components/brand-logos";
 import { EditorialFooter } from "@/components/editorial-footer";
+import {
+  resolveDishChangesForReservation,
+  withAsteriskPrefix,
+} from "@/lib/allergyResolver";
 import { AssistantDrawer } from "@/components/ops/assistant-drawer";
 import { CapturaCierreView } from "@/components/ops/captura-cierre-view";
 import { ComandasDiaView } from "@/components/ops/comandas-dia-view";
@@ -459,6 +463,35 @@ export function ComandasWorkspace({
     return { count: 0, error: "No se pudo insertar en shift_comandas." };
   }
 
+  async function resilientUpdateComanda(
+    id: string,
+    patch: Record<string, unknown>
+  ): Promise<{ error: string | null }> {
+    const workingPatch: Record<string, unknown> = { ...patch };
+
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const { error } = await supabase
+        .from("shift_comandas")
+        .update(workingPatch)
+        .eq("id", id);
+
+      if (!error) return { error: null };
+
+      const colMatch =
+        error.message.match(/column "([^"]+)" of relation/i) ||
+        error.message.match(/Could not find the '([^']+)' column/i);
+
+      if (colMatch?.[1]) {
+        delete workingPatch[colMatch[1]];
+        continue;
+      }
+
+      return { error: error.message };
+    }
+
+    return { error: "No se pudo actualizar en shift_comandas." };
+  }
+
   async function handleSignOut() {
     await supabase.auth.signOut();
     router.replace("/login");
@@ -709,7 +742,12 @@ export function ComandasWorkspace({
           )
             ? c.notas
             : "";
-        const allergiesText = fromArr || fromGps || fromNotes;
+        const rawExtra = c as typeof c & {
+          alergias?: string | null;
+          allergies?: string | null;
+        };
+        const allergiesText =
+          rawExtra.alergias || rawExtra.allergies || fromArr || fromGps || fromNotes;
         return { comanda: c, allergiesText: allergiesText.trim() };
       })
       .filter((item) => item.allergiesText.length > 0);
@@ -774,27 +812,53 @@ export function ComandasWorkspace({
       )?.comanda;
       if (!target) continue;
 
-      const nextSubs = mapMenuChangesToSustituciones(item.menu_changes ?? []);
+      const resolvedLocal = resolveDishChangesForReservation(
+        {
+          alergias: item.allergies,
+          guest_profiles: item.guest_profiles ?? target.guest_profiles ?? [],
+          sustituciones: target.sustituciones ?? {},
+        },
+        allergyTemplates,
+        effectiveMenuItems
+      );
+      const nextSubs: Record<string, string> = {
+        ...resolvedLocal.byDishId,
+        ...mapMenuChangesToSustituciones(item.menu_changes ?? []),
+      };
+      const dishNameMap: Record<string, string> = {
+        ...resolvedLocal.byDishName,
+      };
+      for (const ch of item.menu_changes ?? []) {
+        if (ch.original_dish && ch.replacement_dish) {
+          dishNameMap[ch.original_dish] = withAsteriskPrefix(
+            ch.replacement_dish
+          );
+        }
+      }
+
       const gps = item.guest_profiles ?? [];
-      const labels = gps.map((gp) => gp.allergy).filter(Boolean);
+      const labels =
+        gps.map((gp) => gp.allergy).filter(Boolean).length > 0
+          ? gps.map((gp) => gp.allergy).filter(Boolean)
+          : resolvedLocal.matchedTemplates;
       const appliedCount = Math.max(
         Object.keys(nextSubs).length,
+        Object.keys(dishNameMap).length,
         gps.reduce((sum, gp) => sum + (gp.changes?.length ?? 0), 0)
       );
 
       if (appliedCount > 0 || gps.length > 0) {
         updatedCount += 1;
-        await supabase
-          .from("shift_comandas")
-          .update({
-            alergias_limpias:
-              labels.length > 0 ? labels : target.alergias_limpias ?? [],
-            guest_profiles: gps.length > 0 ? gps : target.guest_profiles ?? [],
-            cambios_aplicados: appliedCount,
-            sustituciones: nextSubs,
-            updated_by: profile.id,
-          })
-          .eq("id", target.id);
+        await resilientUpdateComanda(target.id, {
+          alergias_limpias:
+            labels.length > 0 ? labels : target.alergias_limpias ?? [],
+          guest_profiles: gps.length > 0 ? gps : target.guest_profiles ?? [],
+          cambios_aplicados: appliedCount,
+          sustituciones: nextSubs,
+          menu_changes: dishNameMap,
+          cambios_menu: dishNameMap,
+          updated_by: profile.id,
+        });
       }
     }
 
@@ -958,21 +1022,36 @@ export function ComandasWorkspace({
     try {
       const baseCode = fecha.replaceAll("-", "").slice(2);
       const rowsToInsert = pdfDetectedList.map((item, idx) => {
-        const subs: Record<string, string> = {};
+        const resolvedLocal = resolveDishChangesForReservation(
+          {
+            alergias: item.allergies || null,
+            guest_profiles: item.guest_profiles ?? [],
+          },
+          allergyTemplates,
+          effectiveMenuItems
+        );
+        const subs: Record<string, string> = { ...resolvedLocal.byDishId };
+        const dishNameMap: Record<string, string> = {
+          ...resolvedLocal.byDishName,
+        };
         for (const ch of item.menu_changes ?? []) {
+          const val = withAsteriskPrefix(ch.replacement_dish);
+          if (ch.original_dish && val) {
+            dishNameMap[ch.original_dish] = val;
+          }
           const matched = effectiveMenuItems.find(
             (m) =>
               m.platillo.toLowerCase() === ch.original_dish.toLowerCase() ||
               Number(m.orden) === Number(ch.sort_order)
           );
-          if (matched) subs[matched.id] = ch.replacement_dish;
+          if (matched && val) subs[matched.id] = val;
         }
         const labels = item.allergies
           ? item.allergies
               .split(/\/\/|,/)
               .map((s) => s.trim())
               .filter(Boolean)
-          : [];
+          : resolvedLocal.matchedTemplates;
 
         const guestProfiles: GuestProfile[] =
           (item.guest_profiles ?? []).length > 0
@@ -1001,8 +1080,13 @@ export function ComandasWorkspace({
           alergias: item.allergies || null,
           allergies: item.allergies || null,
           alergias_limpias: labels,
-          cambios_aplicados: Object.keys(subs).length,
+          cambios_aplicados: Math.max(
+            Object.keys(subs).length,
+            Object.keys(dishNameMap).length
+          ),
           sustituciones: subs,
+          menu_changes: dishNameMap,
+          cambios_menu: dishNameMap,
           huesped: item.huesped,
           pax: Number(item.pax) || 2,
           estado: "pendiente",

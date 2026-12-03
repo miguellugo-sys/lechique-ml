@@ -23,6 +23,10 @@ import {
 } from "lucide-react";
 import { BrandLogos } from "@/components/brand-logos";
 import {
+  resolveDishChangesForReservation,
+  type ResolvedChangesOutput,
+} from "@/lib/allergyResolver";
+import {
   canDeleteComanda,
   ESTADO_LABELS,
   hasFullComandasAccess,
@@ -270,20 +274,24 @@ export function ComandasDiaView({
     return pages;
   }
 
+  const resolvedByComandaId = useMemo(() => {
+    const map = new Map<string, ResolvedChangesOutput>();
+    for (const c of comandas) {
+      map.set(c.id, resolveDishChangesForReservation(c, allergyTemplates, activeMenu));
+    }
+    return map;
+  }, [activeMenu, allergyTemplates, comandas]);
+
   function getDishChangeLabel(
     comanda: ShiftComanda,
     dish: MenuItem
   ): string | null {
+    const resolved = resolvedByComandaId.get(comanda.id);
+    if (resolved?.byDishId[dish.id]) {
+      return resolved.byDishId[dish.id];
+    }
     const direct = (comanda.sustituciones ?? {})[dish.id]?.trim();
     if (direct) return direct;
-    for (const gp of comanda.guest_profiles ?? []) {
-      const ch = gp.changes.find(
-        (c) =>
-          Number(c.sort_order) === Number(dish.orden) ||
-          c.original_dish.toLowerCase() === dish.platillo.toLowerCase()
-      );
-      if (ch?.replacement_dish) return ch.replacement_dish;
-    }
     return null;
   }
 
@@ -429,21 +437,8 @@ export function ComandasDiaView({
       .map((dish) => {
         const counts = new Map<string, number>();
         for (const c of comandas) {
-          const direct = (c.sustituciones ?? {})[dish.id]?.trim();
-          let label = direct || "";
-          if (!label) {
-            for (const gp of c.guest_profiles ?? []) {
-              const ch = gp.changes.find(
-                (item) =>
-                  Number(item.sort_order) === Number(dish.orden) ||
-                  item.original_dish.toLowerCase() === dish.platillo.toLowerCase()
-              );
-              if (ch?.replacement_dish) {
-                label = ch.replacement_dish.trim();
-                break;
-              }
-            }
-          }
+          const label =
+            resolvedByComandaId.get(c.id)?.byDishId[dish.id]?.trim() || "";
           if (label) {
             counts.set(label, (counts.get(label) ?? 0) + 1);
           }
@@ -478,7 +473,7 @@ export function ComandasDiaView({
       preferenteTables,
       turnoLabel,
     };
-  }, [activeMenu, comandas, totalPaxSelected]);
+  }, [activeMenu, comandas, resolvedByComandaId, totalPaxSelected]);
 
   async function handleCopyBriefingWhatsapp() {
     const menuLabel =
@@ -531,7 +526,17 @@ export function ComandasDiaView({
   }
 
   function getDraft(comanda: ShiftComanda): ShiftComanda {
-    return { ...comanda, ...(draftEdits[comanda.id] ?? {}) };
+    const autoSubs = resolvedByComandaId.get(comanda.id)?.byDishId ?? {};
+    const edit = draftEdits[comanda.id] ?? {};
+    return {
+      ...comanda,
+      ...edit,
+      sustituciones: {
+        ...autoSubs,
+        ...(comanda.sustituciones ?? {}),
+        ...(edit.sustituciones ?? {}),
+      },
+    };
   }
 
   function updateDraft(id: string, patch: Partial<ShiftComanda>) {
@@ -909,7 +914,11 @@ export function ComandasDiaView({
                 const allergyText = (c.alergias_limpias ?? [])
                   .filter(Boolean)
                   .join(", ");
-                const modCount = Object.values(c.sustituciones ?? {}).filter(
+                const modCount = Object.values(
+                  resolvedByComandaId.get(c.id)?.byDishId ??
+                    c.sustituciones ??
+                    {}
+                ).filter(
                   (v) => typeof v === "string" && v.trim().length > 0
                 ).length;
 
@@ -1896,7 +1905,7 @@ export function ComandasDiaView({
                         </tbody>
                       </table>
 
-                      <div className="border-t border-black pt-1.5 font-mono text-[9px] space-y-0.5">
+                      <div className="border-t border-black pt-1.5 font-mono text-[9px] space-y-0.5 min-h-[28px]">
                         <p className="font-bold">OBSERVACIONES:</p>
                         {gps.length > 0 ? (
                           gps.map((gp, i) => <p key={i}>{gp.allergy}</p>)
@@ -1904,9 +1913,6 @@ export function ComandasDiaView({
                           <p>{c.alergias_limpias?.join(" / ")}</p>
                         ) : null}
                         {celeb && <p>{celeb}</p>}
-                        {gps.length === 0 &&
-                          (c.alergias_limpias ?? []).length === 0 &&
-                          !celeb && <p>SIN ALERGIAS</p>}
                       </div>
                     </div>
                   );

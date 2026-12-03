@@ -1,0 +1,496 @@
+import type {
+  AllergyTemplate,
+  GuestProfile,
+  MenuItem,
+  ShiftComanda,
+} from "@/types/ops";
+
+export interface BuiltinAllergyTemplate {
+  keyword: string;
+  cambios: Record<string, string>;
+}
+
+export const DEFAULT_ALLERGY_TEMPLATES: BuiltinAllergyTemplate[] = [
+  {
+    keyword: "camaron",
+    cambios: {
+      "Guacamaya + Acocil": "* sin acocil",
+      "Pinza + Centolla + Minilla": "* solo espuma",
+      "Camarón + Ceviche + Kakigori": "* pescado",
+    },
+  },
+  {
+    keyword: "no cerdo",
+    cambios: {
+      "Guacamaya + Acocil": "* sin castacan",
+      "Cerdo + Pulpo + Chirmol": "* solo pulpo",
+    },
+  },
+  {
+    keyword: "no alcohol",
+    cambios: {
+      "Mezcal Express": "* sin alcohol",
+      "Borracho + Pan + Pasita": "* sin alcohol",
+    },
+  },
+  {
+    keyword: "no res",
+    cambios: {
+      "Wagyu + Tuétano + Salsa Negra": "* pescado",
+      "Taco + Pato + Mole": "* solo pato",
+    },
+  },
+  {
+    keyword: "no queso",
+    cambios: {
+      "Nuez Amecameca": "* sin queso",
+      "Ensalada Caesar's": "* sin queso",
+      "Chayote + Quelites + Queso": "* sin queso",
+    },
+  },
+  {
+    keyword: "Crustaseos",
+    cambios: {
+      "Guacamaya + Acocil": "* sin acocil",
+      "Pinza + Centolla + Minilla": "* solo espuma",
+      "Camarón + Ceviche + Kakigori": "* pescado",
+    },
+  },
+  {
+    keyword: "no pescado",
+    cambios: {
+      "Camarón + Ceviche + Kakigori": "* sin pescado",
+      "Pescado + Sikil Pak": "* vegetal",
+    },
+  },
+  {
+    keyword: "no ostras ni conchas",
+    cambios: {
+      "Ostión + Aguachile": "* sin ostion",
+      "Almeja + Ponzu": "* sin conchas",
+    },
+  },
+  {
+    keyword: "no pulpo",
+    cambios: {
+      "Cerdo + Pulpo + Chirmol": "* solo cerdo",
+    },
+  },
+  {
+    keyword: "nada de mar",
+    cambios: {
+      "Guacamaya + Acocil": "* sin acocil",
+      "Pinza + Centolla + Minilla": "* vegetal",
+      "Camarón + Ceviche + Kakigori": "* vegetal",
+      "Cerdo + Pulpo + Chirmol": "* solo cerdo",
+      "Pescado + Sikil Pak": "* vegetal",
+    },
+  },
+  {
+    keyword: "no crustaceos , si pescado",
+    cambios: {
+      "Guacamaya + Acocil": "* sin acocil",
+      "Pinza + Centolla + Minilla": "* pescado",
+      "Camarón + Ceviche + Kakigori": "* pescado",
+    },
+  },
+  {
+    keyword: "no gluten",
+    cambios: {
+      "Ensalada Caesar's": "* sin croutones",
+      "Borracho + Pan + Pasita": "* sin pan",
+    },
+  },
+  {
+    keyword: "No cebolla cruda",
+    cambios: {
+      "Guacamaya + Acocil": "* sin cebolla",
+      "Camarón + Ceviche + Kakigori": "* sin cebolla",
+    },
+  },
+  {
+    keyword: "champiñones / hongos",
+    cambios: {
+      "Hongo + Trufa + Dashi": "* sin hongos",
+    },
+  },
+  {
+    keyword: "vegetariano",
+    cambios: {
+      "Guacamaya + Acocil": "* sin castacan / sin acocil",
+      "Pinza + Centolla + Minilla": "* vegetal",
+      "Camarón + Ceviche + Kakigori": "* vegetal",
+      "Cerdo + Pulpo + Chirmol": "* vegetal",
+      "Wagyu + Tuétano + Salsa Negra": "* vegetal",
+    },
+  },
+  {
+    keyword: "champiñones",
+    cambios: {
+      "Hongo + Trufa + Dashi": "* sin champinones",
+    },
+  },
+  {
+    keyword: "miel de abeja",
+    cambios: {
+      "Miel + Polen + Cítricos": "* sin miel",
+    },
+  },
+];
+
+export function normalizeText(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/["'’`“”]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function normalizeDishKey(name: string): string {
+  return normalizeText(name);
+}
+
+export function withAsteriskPrefix(text: string): string {
+  const clean = text.trim();
+  if (!clean) return "";
+  return clean.startsWith("*") ? clean : `* ${clean}`;
+}
+
+export interface MergedTemplate {
+  keyword: string;
+  changesByNormDish: Map<string, string>;
+}
+
+export function mergeTemplates(
+  dbTemplates: Array<
+    AllergyTemplate & {
+      changes_map?: Record<string, string> | null;
+      cambios?: Record<string, string> | null;
+    }
+  >,
+  menuItems: MenuItem[]
+): MergedTemplate[] {
+  const merged = new Map<string, MergedTemplate>();
+
+  const ensureEntry = (rawKeyword: string): MergedTemplate => {
+    const norm = normalizeText(rawKeyword);
+    const existing = merged.get(norm);
+    if (existing) return existing;
+    const entry: MergedTemplate = {
+      keyword: rawKeyword.trim(),
+      changesByNormDish: new Map(),
+    };
+    merged.set(norm, entry);
+    return entry;
+  };
+
+  for (const def of DEFAULT_ALLERGY_TEMPLATES) {
+    const entry = ensureEntry(def.keyword);
+    for (const [dish, rep] of Object.entries(def.cambios)) {
+      if (rep.trim()) {
+        entry.changesByNormDish.set(
+          normalizeDishKey(dish),
+          withAsteriskPrefix(rep)
+        );
+      }
+    }
+  }
+
+  for (const dbTpl of dbTemplates) {
+    if (dbTpl.activo === false) continue;
+    const kw = (dbTpl.keyword || dbTpl.alergia_limpia || "").trim();
+    if (!kw) continue;
+    const entry = ensureEntry(kw);
+
+    const rawMap = dbTpl.changes_map ?? dbTpl.cambios ?? {};
+    for (const [dish, rep] of Object.entries(rawMap)) {
+      if (typeof rep === "string" && rep.trim()) {
+        entry.changesByNormDish.set(
+          normalizeDishKey(dish),
+          withAsteriskPrefix(rep)
+        );
+      }
+    }
+
+    for (const [dishId, rep] of Object.entries(
+      dbTpl.sustituciones_por_tiempo ?? {}
+    )) {
+      if (typeof rep !== "string" || !rep.trim()) continue;
+      const dish = menuItems.find((m) => m.id === dishId);
+      if (dish) {
+        entry.changesByNormDish.set(
+          normalizeDishKey(dish.platillo),
+          withAsteriskPrefix(rep)
+        );
+      }
+    }
+  }
+
+  return Array.from(merged.values());
+}
+
+function matchSegmentToTemplate(
+  segment: string,
+  templates: MergedTemplate[]
+): MergedTemplate | null {
+  const norm = normalizeText(segment).replace(/^\d+\s+/, "");
+  if (!norm) return null;
+
+  const exact = templates.find((t) => {
+    const kw = normalizeText(t.keyword);
+    return kw && (norm === kw || norm.includes(kw));
+  });
+  if (exact) return exact;
+
+  const findByKw = (kwTarget: string) =>
+    templates.find((t) => normalizeText(t.keyword) === normalizeText(kwTarget)) ??
+    null;
+
+  if (/\b(cerdo|puerco|pork|cochino|marrano)\b/.test(norm)) {
+    return findByKw("no cerdo");
+  }
+  if (/\b(camaron|camarones|shrimp)\b/.test(norm)) {
+    return findByKw("camaron");
+  }
+  if (/\b(gluten|celiaco|celiaca|celiac|trigo|harina)\b/.test(norm)) {
+    return findByKw("no gluten");
+  }
+  if (/\b(res|carne roja|wagyu|beef|ternera)\b/.test(norm)) {
+    return findByKw("no res");
+  }
+  if (/\b(queso|lacteo|lacteos|lactosa|dairy|cheese)\b/.test(norm)) {
+    return findByKw("no queso");
+  }
+  if (/\b(alcohol|embarazada|pregnant|vino|licor)\b/.test(norm)) {
+    return findByKw("no alcohol");
+  }
+  if (
+    norm.includes("si pescado") &&
+    /\b(crustaceo|crustaceos)\b/.test(norm)
+  ) {
+    return findByKw("no crustaceos , si pescado");
+  }
+  if (/\b(crustaceo|crustaceos|langosta|cangrejo|jaiba)\b/.test(norm)) {
+    return findByKw("Crustaseos");
+  }
+  if (/\b(ostras|ostra|conchas|concha|mejillon|mejillones|ostion|moluscos)\b/.test(norm)) {
+    return findByKw("no ostras ni conchas");
+  }
+  if (/\b(pulpo|calamar|octopus)\b/.test(norm)) {
+    return findByKw("no pulpo");
+  }
+  if (/\b(pescado|fish)\b/.test(norm)) {
+    return findByKw("no pescado");
+  }
+  if (/\b(marisco|mariscos|nada de mar|seafood|shellfish)\b/.test(norm)) {
+    return findByKw("nada de mar");
+  }
+  if (/\b(cebolla|onion)\b/.test(norm)) {
+    return findByKw("No cebolla cruda");
+  }
+  if (/\b(hongo|hongos|champinon|champinones|seta|setas|trufa|mushroom)\b/.test(norm)) {
+    return findByKw("champiñones / hongos") ?? findByKw("champiñones");
+  }
+  if (/\b(vegetarian|vegetariano|vegetariana|vegano|vegana|vegan)\b/.test(norm)) {
+    return findByKw("vegetariano");
+  }
+  if (/\b(miel|honey)\b/.test(norm)) {
+    return findByKw("miel de abeja");
+  }
+
+  return null;
+}
+
+export type ReservationLike = Partial<ShiftComanda> & {
+  allergies?: string | null;
+  alergias?: string | null;
+  perfiles_comensales?: GuestProfile[] | null;
+  menu_changes?:
+    | Record<string, string>
+    | Array<{
+        dish_name?: string;
+        platillo?: string;
+        original_dish?: string;
+        change?: string;
+        cambio?: string;
+        replacement_dish?: string;
+        sort_order?: number;
+      }>
+    | null;
+  cambios_menu?:
+    | Record<string, string>
+    | Array<{
+        dish_name?: string;
+        platillo?: string;
+        original_dish?: string;
+        change?: string;
+        cambio?: string;
+        replacement_dish?: string;
+        sort_order?: number;
+      }>
+    | null;
+};
+
+export interface ResolvedChangesOutput {
+  byDishId: Record<string, string>;
+  byDishName: Record<string, string>;
+  matchedTemplates: string[];
+}
+
+export function resolveDishChangesForReservation(
+  reservation: ReservationLike,
+  templatesInput: Array<
+    AllergyTemplate & {
+      changes_map?: Record<string, string> | null;
+      cambios?: Record<string, string> | null;
+    }
+  >,
+  menuItems: MenuItem[]
+): ResolvedChangesOutput {
+  const templates = mergeTemplates(templatesInput, menuItems);
+
+  // 1. Extraer texto de alergias de la reserva
+  const allergySources: string[] = [];
+  if (Array.isArray(reservation.alergias_limpias)) {
+    allergySources.push(...reservation.alergias_limpias.filter(Boolean));
+  }
+  if (typeof reservation.allergies === "string" && reservation.allergies.trim()) {
+    allergySources.push(reservation.allergies.trim());
+  }
+  if (typeof reservation.alergias === "string" && reservation.alergias.trim()) {
+    allergySources.push(reservation.alergias.trim());
+  }
+
+  const gps =
+    reservation.guest_profiles ?? reservation.perfiles_comensales ?? [];
+  for (const gp of gps) {
+    if (gp?.allergy?.trim()) allergySources.push(gp.allergy.trim());
+  }
+
+  if (
+    allergySources.length === 0 &&
+    typeof reservation.notas === "string" &&
+    reservation.notas.trim()
+  ) {
+    const note = reservation.notas;
+    if (
+      /\b(alerg|cerdo|puerco|pork|camaron|shrimp|gluten|celiac|queso|lacte|alcohol|res|pulpo|ostras|conchas|pescado|marisco|cebolla|hongo|champinon|vegetarian|vegan|miel)\b/i.test(
+        note
+      )
+    ) {
+      allergySources.push(note);
+    }
+  }
+
+  const rawAllergyText = allergySources.join(", ");
+  const segments = rawAllergyText
+    .split(/[\/,;\n]+|\s+y\s+/i)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  // 2. Resolver cambios automáticos desde las 17 plantillas
+  const matchedList: Array<{ segment: string; tpl: MergedTemplate }> = [];
+  for (const seg of segments) {
+    const tpl = matchSegmentToTemplate(seg, templates);
+    if (tpl) {
+      matchedList.push({ segment: seg, tpl });
+    }
+  }
+
+  const autoByNormDish = new Map<string, string[]>();
+  const matchedTemplates: string[] = [];
+
+  for (const { tpl } of matchedList) {
+    if (!matchedTemplates.includes(tpl.keyword)) {
+      matchedTemplates.push(tpl.keyword);
+    }
+    for (const [normDish, rep] of tpl.changesByNormDish.entries()) {
+      const body = rep.replace(/^\*\s*/, "").trim();
+      if (!body) continue;
+      const list = autoByNormDish.get(normDish) ?? [];
+      const formattedPart =
+        matchedList.length > 1
+          ? `1 ${body.replace(/^sin\s+/i, "s/ ")}`
+          : body;
+      if (!list.includes(formattedPart)) {
+        list.push(formattedPart);
+      }
+      autoByNormDish.set(normDish, list);
+    }
+  }
+
+  const byDishId: Record<string, string> = {};
+  const byDishName: Record<string, string> = {};
+
+  for (const dish of menuItems) {
+    const normDish = normalizeDishKey(dish.platillo);
+    const parts = autoByNormDish.get(normDish);
+    if (parts && parts.length > 0) {
+      const finalVal = withAsteriskPrefix(parts.join(" / "));
+      byDishId[dish.id] = finalVal;
+      byDishName[dish.platillo] = finalVal;
+    }
+  }
+
+  // 3. Aplicar cambios de guest_profiles si existen
+  for (const gp of gps) {
+    for (const ch of gp.changes ?? []) {
+      const rep = ch.replacement_dish?.trim();
+      if (!rep) continue;
+      const matchedDish = menuItems.find(
+        (m) =>
+          normalizeDishKey(m.platillo) ===
+            normalizeDishKey(ch.original_dish ?? "") ||
+          Number(m.orden) === Number(ch.sort_order)
+      );
+      if (matchedDish && !byDishId[matchedDish.id]) {
+        const val = withAsteriskPrefix(rep);
+        byDishId[matchedDish.id] = val;
+        byDishName[matchedDish.platillo] = val;
+      }
+    }
+  }
+
+  // 4. Prioridad máxima: cambios manuales guardados en sustituciones / menu_changes / cambios_menu
+  const applyManualPair = (dishKeyOrName: string, rawChange: string) => {
+    const clean = rawChange.trim();
+    if (!clean) return;
+    const val = withAsteriskPrefix(clean);
+    const matchedDish = menuItems.find(
+      (m) =>
+        m.id === dishKeyOrName ||
+        normalizeDishKey(m.platillo) === normalizeDishKey(dishKeyOrName)
+    );
+    if (matchedDish) {
+      byDishId[matchedDish.id] = val;
+      byDishName[matchedDish.platillo] = val;
+    }
+  };
+
+  for (const source of [reservation.menu_changes, reservation.cambios_menu]) {
+    if (!source) continue;
+    if (Array.isArray(source)) {
+      for (const item of source) {
+        const dName =
+          item.dish_name ?? item.platillo ?? item.original_dish ?? "";
+        const cVal =
+          item.change ?? item.cambio ?? item.replacement_dish ?? "";
+        if (dName && cVal) applyManualPair(dName, cVal);
+      }
+    } else if (typeof source === "object") {
+      for (const [k, v] of Object.entries(source)) {
+        if (typeof v === "string" && v.trim()) applyManualPair(k, v);
+      }
+    }
+  }
+
+  if (reservation.sustituciones && typeof reservation.sustituciones === "object") {
+    for (const [k, v] of Object.entries(reservation.sustituciones)) {
+      if (typeof v === "string" && v.trim()) applyManualPair(k, v);
+    }
+  }
+
+  return { byDishId, byDishName, matchedTemplates };
+}
