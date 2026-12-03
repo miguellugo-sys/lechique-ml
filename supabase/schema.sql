@@ -1,4 +1,4 @@
--- Esquema base para lechique-ops (Supabase)
+-- Esquema completo para lechique-ops (Supabase)
 -- Ejecutar en el SQL Editor de tu proyecto Supabase.
 
 -- 1. Perfiles de usuario, puesto solicitado y rol activo
@@ -31,7 +31,7 @@ create policy "Admins pueden gestionar perfiles"
     )
   );
 
--- Trigger para crear perfil automáticamente en auth.signUp con role='pendiente'
+-- Trigger para crear perfil automáticamente en auth.signUp
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
@@ -69,6 +69,11 @@ create table if not exists public.shift_comandas (
   folio text not null,
   mesa text not null,
   huesped text not null,
+  hora text,
+  categoria text default 'HUESPED XCARET',
+  alergias_limpias text[] default '{}',
+  cambios_aplicados integer not null default 0,
+  sustituciones jsonb not null default '{}'::jsonb,
   pax integer not null default 2 check (pax > 0),
   estado text not null default 'pendiente' check (estado in ('pendiente', 'en_preparacion', 'servida', 'cerrada')),
   origen text not null default 'manual' check (origen in ('manual', 'pdf_import')),
@@ -162,11 +167,133 @@ create policy "Roles operativos insertan audit_logs"
   to authenticated
   with check (auth.uid() = actor_id);
 
--- 4. Realtime para shift_comandas y audit_logs
+-- 4. Menú de Comandas (menu_items) y Plantillas de Alergias (allergy_templates)
+create table if not exists public.menu_items (
+  id uuid primary key default gen_random_uuid(),
+  orden numeric not null default 1,
+  seccion text not null,
+  platillo text not null,
+  descripcion text,
+  activo boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+alter table public.menu_items enable row level security;
+
+create policy "Roles activos leen menu_items"
+  on public.menu_items for select
+  to authenticated
+  using (true);
+
+create policy "Roles operativos gestionan menu_items"
+  on public.menu_items for all
+  to authenticated
+  using (
+    exists (
+      select 1 from public.profiles p
+      where p.id = auth.uid()
+        and p.role in ('admin', 'gerente_capitan', 'hostess')
+    )
+  );
+
+create table if not exists public.allergy_templates (
+  id uuid primary key default gen_random_uuid(),
+  keyword text not null,
+  alergia_limpia text not null,
+  sustitucion_sugerida text not null,
+  activo boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+alter table public.allergy_templates enable row level security;
+
+create policy "Roles activos leen allergy_templates"
+  on public.allergy_templates for select
+  to authenticated
+  using (true);
+
+create policy "Roles operativos gestionan allergy_templates"
+  on public.allergy_templates for all
+  to authenticated
+  using (
+    exists (
+      select 1 from public.profiles p
+      where p.id = auth.uid()
+        and p.role in ('admin', 'gerente_capitan', 'hostess')
+    )
+  );
+
+-- 5. Reporte de Caja Diario (daily_cash_reports)
+create table if not exists public.daily_cash_reports (
+  id uuid primary key default gen_random_uuid(),
+  fecha date not null,
+  turno text not null default 'cena',
+  mesas_data jsonb not null default '[]'::jsonb,
+  maridajes jsonb not null default '[]'::jsonb,
+  botellas jsonb not null default '[]'::jsonb,
+  bar_premium jsonb not null default '[]'::jsonb,
+  cargos_extra jsonb not null default '{"privado": 0, "mesa_chef": 0, "no_show": 0}'::jsonb,
+  cortesias jsonb not null default '[]'::jsonb,
+  pax_total integer not null default 0,
+  total_alimentos numeric not null default 0,
+  total_bebidas numeric not null default 0,
+  total_general numeric not null default 0,
+  updated_by uuid references auth.users (id) on delete set null,
+  updated_at timestamptz not null default now(),
+  unique (fecha, turno)
+);
+
+alter table public.daily_cash_reports enable row level security;
+
+create policy "Roles operativos gestionan daily_cash_reports"
+  on public.daily_cash_reports for all
+  to authenticated
+  using (
+    exists (
+      select 1 from public.profiles p
+      where p.id = auth.uid()
+        and p.role in ('admin', 'gerente_capitan', 'hostess')
+    )
+  );
+
+-- 6. Captura de Cierre Diario (daily_closures)
+create table if not exists public.daily_closures (
+  id uuid primary key default gen_random_uuid(),
+  fecha date not null unique,
+  comensales_pax integer not null default 0,
+  venta_alimentos numeric not null default 0,
+  venta_bebidas numeric not null default 0,
+  no_shows integer not null default 0,
+  ocupacion_pct numeric not null default 0,
+  cocineros_a integer not null default 0,
+  cocineros_b integer not null default 0,
+  cocineros_c integer not null default 0,
+  chef_turno text not null default '',
+  gerente_turno text not null default '',
+  bitacora text not null default '',
+  evidencia_url text,
+  created_by uuid references auth.users (id) on delete set null,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.daily_closures enable row level security;
+
+create policy "Roles operativos gestionan daily_closures"
+  on public.daily_closures for all
+  to authenticated
+  using (
+    exists (
+      select 1 from public.profiles p
+      where p.id = auth.uid()
+        and p.role in ('admin', 'gerente_capitan', 'hostess')
+    )
+  );
+
+-- 7. Realtime
 alter publication supabase_realtime add table public.shift_comandas;
 alter publication supabase_realtime add table public.audit_logs;
 
--- 5. Bucket de Storage para PDFs (comandas-pdfs)
+-- 8. Bucket de Storage para PDFs y Evidencia (comandas-pdfs)
 insert into storage.buckets (id, name, public)
 values ('comandas-pdfs', 'comandas-pdfs', false)
 on conflict (id) do nothing;

@@ -30,6 +30,13 @@ export const COMANDA_ESTADOS = [
 ] as const;
 export type ComandaEstado = (typeof COMANDA_ESTADOS)[number];
 
+export type OpsSection =
+  | "comandas"
+  | "caja"
+  | "cierre"
+  | "historico"
+  | "menu";
+
 export interface UserProfile {
   id: string;
   email: string;
@@ -53,6 +60,11 @@ export interface ShiftComanda {
   folio: string;
   mesa: string;
   huesped: string;
+  hora?: string | null;
+  categoria?: string | null;
+  alergias_limpias?: string[] | null;
+  cambios_aplicados?: number | null;
+  sustituciones?: Record<string, string> | null;
   pax: number;
   estado: ComandaEstado;
   origen: "manual" | "pdf_import";
@@ -85,4 +97,82 @@ export interface PresenceUser {
   role: ActiveRole;
   online_at: string;
   current_filter?: string;
+}
+
+export interface MenuItem {
+  id: string;
+  orden: number;
+  seccion: string;
+  platillo: string;
+  descripcion: string | null;
+  activo: boolean;
+}
+
+export interface AllergyTemplate {
+  id: string;
+  keyword: string;
+  alergia_limpia: string;
+  sustitucion_sugerida: string;
+  activo: boolean;
+}
+
+export interface CashMesaRow {
+  id: string;
+  categoria: "HUESPED XCARET" | "PREFERENTE";
+  nombre_huesped: string;
+  hab: string;
+  mesa: string;
+  pax: number;
+  precio_manual: number;
+  total_vino: number;
+  concepto_bebida: string;
+  mesero: string;
+}
+
+export interface CashExtraItem {
+  id: string;
+  huesped_mesa: string;
+  concepto: string;
+  monto: number;
+}
+
+export interface DailyCashReport {
+  id?: string;
+  fecha: string;
+  turno: Turno;
+  mesas_data: CashMesaRow[];
+  maridajes: CashExtraItem[];
+  botellas: CashExtraItem[];
+  bar_premium: CashExtraItem[];
+  cargos_extra: {
+    privado: number;
+    mesa_chef: number;
+    no_show: number;
+  };
+  cortesias: CashExtraItem[];
+  pax_total: number;
+  total_alimentos: number;
+  total_bebidas: number;
+  total_general: number;
+  updated_by?: string | null;
+  updated_at?: string;
+}
+
+export interface DailyClosure {
+  id?: string;
+  fecha: string;
+  comensales_pax: number;
+  venta_alimentos: number;
+  venta_bebidas: number;
+  no_shows: number;
+  ocupacion_pct: number;
+  cocineros_a: number;
+  cocineros_b: number;
+  cocineros_c: number;
+  chef_turno: string;
+  gerente_turno: string;
+  bitacora: string;
+  evidencia_url: string | null;
+  created_by?: string | null;
+  updated_at?: string;
 }

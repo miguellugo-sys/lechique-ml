@@ -5,7 +5,13 @@ import { useRouter } from "next/navigation";
 import { ComandasWorkspace } from "@/components/comandas-workspace";
 import { isActiveRole, isRestrictedPaxRole } from "@/lib/roles";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
-import type { AuditLog, ShiftComanda, UserProfile } from "@/types/ops";
+import type {
+  AllergyTemplate,
+  AuditLog,
+  MenuItem,
+  ShiftComanda,
+  UserProfile,
+} from "@/types/ops";
 
 export default function ComandasPage() {
   const router = useRouter();
@@ -20,6 +26,10 @@ export default function ComandasPage() {
   const [initialComandas, setInitialComandas] = useState<ShiftComanda[]>([]);
   const [upcomingComandas, setUpcomingComandas] = useState<ShiftComanda[]>([]);
   const [initialAuditLogs, setInitialAuditLogs] = useState<AuditLog[]>([]);
+  const [initialMenuItems, setInitialMenuItems] = useState<MenuItem[]>([]);
+  const [initialAllergies, setInitialAllergies] = useState<AllergyTemplate[]>(
+    []
+  );
   const [schemaWarning, setSchemaWarning] = useState<string | null>(null);
 
   useEffect(() => {
@@ -100,7 +110,7 @@ export default function ComandasPage() {
         return;
       }
 
-      const [comandasRes, auditRes] = await Promise.all([
+      const [comandasRes, auditRes, menuRes, allergyRes] = await Promise.all([
         supabase
           .from("shift_comandas")
           .select("*")
@@ -111,6 +121,11 @@ export default function ComandasPage() {
           .select("*")
           .order("created_at", { ascending: false })
           .limit(40),
+        supabase
+          .from("menu_items")
+          .select("*")
+          .order("orden", { ascending: true }),
+        supabase.from("allergy_templates").select("*"),
       ]);
 
       if (!active) return;
@@ -127,6 +142,8 @@ export default function ComandasPage() {
       setInitialComandas((comandasRes.data as ShiftComanda[]) ?? []);
       setUpcomingComandas([]);
       setInitialAuditLogs((auditRes.data as AuditLog[]) ?? []);
+      setInitialMenuItems((menuRes.data as MenuItem[]) ?? []);
+      setInitialAllergies((allergyRes.data as AllergyTemplate[]) ?? []);
       setProfile(verifiedProfile);
       setLoading(false);
     }
@@ -153,6 +170,8 @@ export default function ComandasPage() {
       initialComandas={initialComandas}
       initialUpcomingComandas={upcomingComandas}
       initialAuditLogs={initialAuditLogs}
+      initialMenuItems={initialMenuItems}
+      initialAllergies={initialAllergies}
       schemaWarning={schemaWarning}
     />
   );

@@ -11,36 +11,40 @@ import {
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
-  Calendar,
+  BarChart3,
+  BookOpen,
+  ClipboardCheck,
   Clock,
-  FileText,
+  DollarSign,
   FileUp,
   LogOut,
-  Plus,
   Radio,
-  RefreshCw,
-  Search,
   Shield,
-  Trash2,
   Users,
+  UtensilsCrossed,
   X,
 } from "lucide-react";
 import { BrandLogos } from "@/components/brand-logos";
 import { EditorialFooter } from "@/components/editorial-footer";
+import { CapturaCierreView } from "@/components/ops/captura-cierre-view";
+import { ComandasDiaView } from "@/components/ops/comandas-dia-view";
+import { DashboardHistoricoView } from "@/components/ops/dashboard-historico-view";
+import { MenuAlergiasView } from "@/components/ops/menu-alergias-view";
+import { ReporteCajaView } from "@/components/ops/reporte-caja-view";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
   canDeleteComanda,
-  ESTADO_LABELS,
   hasFullComandasAccess,
   isRestrictedPaxRole,
   ROLE_META,
   TURNO_LABELS,
 } from "@/lib/roles";
 import {
-  COMANDA_ESTADOS,
   TURNOS,
+  type AllergyTemplate,
   type AuditLog,
-  type ComandaEstado,
+  type MenuItem,
+  type OpsSection,
   type PresenceUser,
   type ShiftComanda,
   type Turno,
@@ -53,8 +57,18 @@ interface ComandasWorkspaceProps {
   initialComandas: ShiftComanda[];
   initialUpcomingComandas?: ShiftComanda[];
   initialAuditLogs: AuditLog[];
+  initialMenuItems?: MenuItem[];
+  initialAllergies?: AllergyTemplate[];
   schemaWarning?: string | null;
 }
+
+const SECTION_LABELS: Record<OpsSection, string> = {
+  comandas: "Comandas del Día",
+  caja: "Reporte de Caja",
+  cierre: "Captura de Cierre",
+  historico: "Dashboard Histórico",
+  menu: "Menú y Alergias",
+};
 
 export function ComandasWorkspace({
   profile,
@@ -62,6 +76,8 @@ export function ComandasWorkspace({
   initialComandas,
   initialUpcomingComandas = [],
   initialAuditLogs,
+  initialMenuItems = [],
+  initialAllergies = [],
   schemaWarning,
 }: ComandasWorkspaceProps) {
   const router = useRouter();
@@ -71,20 +87,18 @@ export function ComandasWorkspace({
   const fullAccess = hasFullComandasAccess(profile.role);
   const allowDelete = canDeleteComanda(profile.role);
 
-  // Filtros
+  const [activeSection, setActiveSection] = useState<OpsSection>("comandas");
   const [fecha, setFecha] = useState(initialDate);
   const [turno, setTurno] = useState<Turno | "todos">("todos");
-  const [estadoFilter, setEstadoFilter] = useState<ComandaEstado | "todos">(
-    "todos"
-  );
-  const [search, setSearch] = useState("");
 
-  // Datos
   const [comandas, setComandas] = useState<ShiftComanda[]>(initialComandas);
   const [upcomingComandas, setUpcomingComandas] = useState<ShiftComanda[]>(
     initialUpcomingComandas
   );
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>(initialAuditLogs);
+  const [menuItems, setMenuItems] = useState<MenuItem[]>(initialMenuItems);
+  const [allergyTemplates, setAllergyTemplates] =
+    useState<AllergyTemplate[]>(initialAllergies);
   const [presenceUsers, setPresenceUsers] = useState<PresenceUser[]>([]);
   const [loadingData, setLoadingData] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -92,7 +106,7 @@ export function ComandasWorkspace({
     message: string;
   } | null>(schemaWarning ? { type: "error", message: schemaWarning } : null);
 
-  // Modales (solo acceso completo)
+  // Modales: Agregar Manual & Subir PDF
   const [showNewModal, setShowNewModal] = useState(false);
   const [showPdfModal, setShowPdfModal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -101,6 +115,8 @@ export function ComandasWorkspace({
   const [newTurno, setNewTurno] = useState<Turno>("cena");
   const [newFolio, setNewFolio] = useState("");
   const [newMesa, setNewMesa] = useState("");
+  const [newHora, setNewHora] = useState("20:00");
+  const [newCategoria, setNewCategoria] = useState("HUESPED XCARET");
   const [newHuesped, setNewHuesped] = useState("");
   const [newPax, setNewPax] = useState(2);
   const [newNotas, setNewNotas] = useState("");
@@ -126,6 +142,10 @@ export function ComandasWorkspace({
   const [pdfHuesped, setPdfHuesped] = useState("");
   const [pdfPax, setPdfPax] = useState(2);
   const [pdfNotas, setPdfNotas] = useState("");
+
+  const notify = useCallback((type: "info" | "error", message: string) => {
+    setFeedback({ type, message });
+  }, []);
 
   const recordAudit = useCallback(
     async (
@@ -205,6 +225,19 @@ export function ComandasWorkspace({
     }
   }, [fullAccess, supabase]);
 
+  const reloadMenuAndAllergies = useCallback(async () => {
+    if (!fullAccess) return;
+    const [mRes, aRes] = await Promise.all([
+      supabase
+        .from("menu_items")
+        .select("*")
+        .order("orden", { ascending: true }),
+      supabase.from("allergy_templates").select("*"),
+    ]);
+    if (mRes.data) setMenuItems(mRes.data as MenuItem[]);
+    if (aRes.data) setAllergyTemplates(aRes.data as AllergyTemplate[]);
+  }, [fullAccess, supabase]);
+
   function handleFechaChange(nextFecha: string) {
     const safeFecha =
       restrictedPax && nextFecha < initialDate ? initialDate : nextFecha;
@@ -220,11 +253,7 @@ export function ComandasWorkspace({
   // Supabase Realtime: Presencia en vivo + shift_comandas + audit_logs
   useEffect(() => {
     const presenceChannel = supabase.channel("lechique-ops:comandas-presence", {
-      config: {
-        presence: {
-          key: profile.id,
-        },
-      },
+      config: { presence: { key: profile.id } },
     });
 
     presenceChannel
@@ -232,9 +261,7 @@ export function ComandasWorkspace({
         const state = presenceChannel.presenceState<PresenceUser>();
         const flat: PresenceUser[] = [];
         for (const entries of Object.values(state)) {
-          if (entries.length > 0) {
-            flat.push(entries[0]);
-          }
+          if (entries.length > 0) flat.push(entries[0]);
         }
         setPresenceUsers(flat);
       })
@@ -246,7 +273,7 @@ export function ComandasWorkspace({
             nombre: profile.nombre,
             role: profile.role,
             online_at: new Date().toISOString(),
-            current_filter: `${fecha} · ${turno}`,
+            current_filter: `${SECTION_LABELS[activeSection]} · ${fecha}`,
           });
         }
       });
@@ -279,6 +306,7 @@ export function ComandasWorkspace({
       void supabase.removeChannel(dbChannel);
     };
   }, [
+    activeSection,
     fecha,
     fullAccess,
     turno,
@@ -289,85 +317,6 @@ export function ComandasWorkspace({
     supabase,
     fetchComandas,
   ]);
-
-  const filteredComandas = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return comandas.filter((item) => {
-      if (estadoFilter !== "todos" && item.estado !== estadoFilter) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        item.folio.toLowerCase().includes(q) ||
-        item.mesa.toLowerCase().includes(q) ||
-        item.huesped.toLowerCase().includes(q) ||
-        (item.notas ?? "").toLowerCase().includes(q) ||
-        (fullAccess && (item.pdf_nombre ?? "").toLowerCase().includes(q))
-      );
-    });
-  }, [comandas, estadoFilter, fullAccess, search]);
-
-  const metrics = useMemo(() => {
-    const total = comandas.length;
-    const pax = comandas.reduce((acc, c) => acc + (c.pax || 0), 0);
-    const pendientes = comandas.filter((c) => c.estado === "pendiente").length;
-    const conPdf = comandas.filter((c) => Boolean(c.pdf_url || c.pdf_path)).length;
-    return { total, pax, pendientes, conPdf };
-  }, [comandas]);
-
-  // Resumen de PAX del día y PAX futuros para cocinero / mesero
-  const paxSummary = useMemo(() => {
-    const paxHoy = upcomingComandas
-      .filter((c) => c.fecha === initialDate)
-      .reduce((acc, c) => acc + (c.pax || 0), 0);
-
-    const paxFuturosTotal = upcomingComandas
-      .filter((c) => c.fecha > initialDate)
-      .reduce((acc, c) => acc + (c.pax || 0), 0);
-
-    const byDateMap = new Map<
-      string,
-      {
-        fecha: string;
-        pax: number;
-        comandas: number;
-        byTurno: Record<Turno, number>;
-      }
-    >();
-    for (const row of upcomingComandas) {
-      if (row.fecha <= initialDate) continue;
-      const existing = byDateMap.get(row.fecha) ?? {
-        fecha: row.fecha,
-        pax: 0,
-        comandas: 0,
-        byTurno: { comida: 0, cena: 0, evento_privado: 0 },
-      };
-      existing.pax += row.pax || 0;
-      existing.comandas += 1;
-      existing.byTurno[row.turno] =
-        (existing.byTurno[row.turno] ?? 0) + (row.pax || 0);
-      byDateMap.set(row.fecha, existing);
-    }
-
-    const paxHoyByTurno: Record<Turno, number> = {
-      comida: 0,
-      cena: 0,
-      evento_privado: 0,
-    };
-    for (const row of upcomingComandas) {
-      if (row.fecha === initialDate) {
-        paxHoyByTurno[row.turno] =
-          (paxHoyByTurno[row.turno] ?? 0) + (row.pax || 0);
-      }
-    }
-
-    return {
-      paxHoy,
-      paxHoyByTurno,
-      paxFuturosTotal,
-      futureDays: Array.from(byDateMap.values()),
-    };
-  }, [initialDate, upcomingComandas]);
 
   async function handleSignOut() {
     await supabase.auth.signOut();
@@ -395,6 +344,8 @@ export function ComandasWorkspace({
           turno: newTurno,
           folio: folioValue,
           mesa: newMesa.trim(),
+          hora: newHora.trim() || "20:00",
+          categoria: newCategoria,
           huesped: newHuesped.trim(),
           pax: Number(newPax) || 1,
           estado: "pendiente",
@@ -417,7 +368,6 @@ export function ComandasWorkspace({
         mesa: created.mesa,
         turno: created.turno,
         fecha: created.fecha,
-        origen: "manual",
       });
 
       setShowNewModal(false);
@@ -430,11 +380,117 @@ export function ComandasWorkspace({
       await fetchAuditLogs();
       setFeedback({
         type: "info",
-        message: `Comanda ${created.folio} registrada en shift_comandas.`,
+        message: `Comanda ${created.folio} agregada.`,
       });
     } finally {
       setSubmitting(false);
     }
+  }
+
+  async function handleUpdateComanda(
+    id: string,
+    patch: Partial<ShiftComanda>,
+    auditAction = "shift_comanda.updated"
+  ) {
+    if (!fullAccess) return;
+    const { error } = await supabase
+      .from("shift_comandas")
+      .update({
+        ...patch,
+        updated_by: profile.id,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", id);
+
+    if (error) {
+      setFeedback({ type: "error", message: error.message });
+      return;
+    }
+
+    await recordAudit(auditAction, id, patch as Record<string, unknown>);
+    await fetchComandas(fecha, turno);
+    await fetchAuditLogs();
+    setFeedback({ type: "info", message: "Comanda actualizada." });
+  }
+
+  async function handleDeleteComanda(comanda: ShiftComanda) {
+    if (!allowDelete) return;
+    const { error } = await supabase
+      .from("shift_comandas")
+      .delete()
+      .eq("id", comanda.id);
+
+    if (error) {
+      setFeedback({ type: "error", message: error.message });
+      return;
+    }
+
+    await recordAudit("shift_comanda.deleted", comanda.id, {
+      folio: comanda.folio,
+      mesa: comanda.mesa,
+    });
+    await fetchComandas(fecha, turno);
+    await fetchAuditLogs();
+  }
+
+  async function handleClearAll() {
+    if (!allowDelete || comandas.length === 0) return;
+    const { error } = await supabase
+      .from("shift_comandas")
+      .delete()
+      .eq("fecha", fecha);
+
+    if (error) {
+      setFeedback({ type: "error", message: error.message });
+      return;
+    }
+
+    await recordAudit("shift_comanda.cleared_day", null, {
+      fecha,
+      count: comandas.length,
+    });
+    await fetchComandas(fecha, turno);
+    await fetchAuditLogs();
+    setFeedback({
+      type: "info",
+      message: `Se limpiaron las comandas de ${fecha}.`,
+    });
+  }
+
+  async function handleRecalculateAllergies() {
+    if (!fullAccess || comandas.length === 0) return;
+    let updatedCount = 0;
+
+    for (const c of comandas) {
+      const noteText = (c.notas ?? "").toLowerCase();
+      const matchedLabels: string[] = [];
+      const nextSubs = { ...(c.sustituciones ?? {}) };
+
+      for (const tpl of allergyTemplates) {
+        if (!tpl.activo || !tpl.keyword.trim()) continue;
+        if (noteText.includes(tpl.keyword.toLowerCase())) {
+          matchedLabels.push(tpl.alergia_limpia);
+        }
+      }
+
+      if (matchedLabels.length > 0) {
+        updatedCount += 1;
+        await supabase
+          .from("shift_comandas")
+          .update({
+            alergias_limpias: matchedLabels,
+            sustituciones: nextSubs,
+            updated_by: profile.id,
+          })
+          .eq("id", c.id);
+      }
+    }
+
+    await fetchComandas(fecha, turno);
+    setFeedback({
+      type: "info",
+      message: `Alergias recalculadas en ${updatedCount} reservas usando ${allergyTemplates.length} plantillas.`,
+    });
   }
 
   function resetPdfModalState() {
@@ -544,14 +600,6 @@ export function ComandasWorkspace({
         setPdfPax(parseJson.suggested.pax);
         setPdfNotas(parseJson.suggested.notas);
       }
-    } catch (err) {
-      setFeedback({
-        type: "error",
-        message:
-          err instanceof Error
-            ? err.message
-            : "Error al subir y procesar el PDF.",
-      });
     } finally {
       setPdfParsing(false);
     }
@@ -563,7 +611,6 @@ export function ComandasWorkspace({
     }
 
     setSubmitting(true);
-    setFeedback(null);
     try {
       const baseCode = fecha.replaceAll("-", "").slice(2);
       const rowsToInsert = pdfDetectedList.map((item, idx) => ({
@@ -596,7 +643,7 @@ export function ComandasWorkspace({
 
       await recordAudit("shift_comanda.pdf_batch_imported", null, {
         pdf_nombre: pdfFile.name,
-        pdf_path: pdfStoragePath,
+        pdf_url: pdfStoragePath,
         count: data?.length ?? rowsToInsert.length,
         fecha,
       });
@@ -618,19 +665,7 @@ export function ComandasWorkspace({
     event.preventDefault();
     if (!fullAccess || !pdfFile) return;
 
-    if (
-      pdfFile.type !== "application/pdf" &&
-      !pdfFile.name.toLowerCase().endsWith(".pdf")
-    ) {
-      setFeedback({
-        type: "error",
-        message: "Solo se permiten archivos PDF (.pdf).",
-      });
-      return;
-    }
-
     setSubmitting(true);
-    setFeedback(null);
     try {
       let storagePath = pdfStoragePath;
       if (!storagePath) {
@@ -647,7 +682,7 @@ export function ComandasWorkspace({
         if (uploadError) {
           setFeedback({
             type: "error",
-            message: `Error al subir PDF a Storage: ${uploadError.message}`,
+            message: `Error al subir PDF: ${uploadError.message}`,
           });
           return;
         }
@@ -690,9 +725,7 @@ export function ComandasWorkspace({
       await recordAudit("shift_comanda.pdf_uploaded", created.id, {
         folio: created.folio,
         pdf_nombre: pdfFile.name,
-        pdf_path: storagePath,
-        turno: pdfTurno,
-        fecha,
+        pdf_url: storagePath,
       });
 
       setShowPdfModal(false);
@@ -701,64 +734,11 @@ export function ComandasWorkspace({
       await fetchAuditLogs();
       setFeedback({
         type: "info",
-        message: `PDF "${pdfFile.name}" cargado y vinculado al folio ${created.folio}.`,
+        message: `PDF "${pdfFile.name}" vinculado al folio ${created.folio}.`,
       });
     } finally {
       setSubmitting(false);
     }
-  }
-
-  async function handleEstadoChange(
-    comanda: ShiftComanda,
-    nextEstado: ComandaEstado
-  ) {
-    if (!fullAccess || comanda.estado === nextEstado) return;
-
-    const { error } = await supabase
-      .from("shift_comandas")
-      .update({
-        estado: nextEstado,
-        updated_by: profile.id,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", comanda.id);
-
-    if (error) {
-      setFeedback({ type: "error", message: error.message });
-      return;
-    }
-
-    await recordAudit("shift_comanda.status_updated", comanda.id, {
-      folio: comanda.folio,
-      from: comanda.estado,
-      to: nextEstado,
-    });
-
-    await fetchComandas(fecha, turno);
-    await fetchAuditLogs();
-  }
-
-  async function handleDeleteComanda(comanda: ShiftComanda) {
-    if (!allowDelete) return;
-
-    const { error } = await supabase
-      .from("shift_comandas")
-      .delete()
-      .eq("id", comanda.id);
-
-    if (error) {
-      setFeedback({ type: "error", message: error.message });
-      return;
-    }
-
-    await recordAudit("shift_comanda.deleted", comanda.id, {
-      folio: comanda.folio,
-      mesa: comanda.mesa,
-      fecha: comanda.fecha,
-    });
-
-    await fetchComandas(fecha, turno);
-    await fetchAuditLogs();
   }
 
   async function handleOpenPdf(comanda: ShiftComanda) {
@@ -779,18 +759,31 @@ export function ComandasWorkspace({
     window.open(data.signedUrl, "_blank", "noopener,noreferrer");
   }
 
+  const navItems: Array<{
+    id: OpsSection;
+    label: string;
+    icon: typeof UtensilsCrossed;
+  }> = [
+    { id: "comandas", label: "Comandas del Día", icon: UtensilsCrossed },
+    { id: "caja", label: "Reporte de Caja", icon: DollarSign },
+    { id: "cierre", label: "Captura de Cierre", icon: ClipboardCheck },
+    { id: "historico", label: "Dashboard Histórico", icon: BarChart3 },
+    { id: "menu", label: "Menú y Alergias", icon: BookOpen },
+  ];
+
   return (
     <div className="min-h-screen bg-white text-black flex flex-col">
-      {/* Header */}
-      <header className="border-b border-black px-6 py-4 flex items-center justify-between gap-4">
+      {/* Cabecera GuestCenter */}
+      <header className="border-b border-black px-5 py-3 flex items-center justify-between gap-4 bg-white">
         <div className="flex items-center gap-4 min-w-0">
-          <BrandLogos
-            contextLabel={restrictedPax ? "PAX EN SERVICIO" : "SHIFT_COMANDAS"}
-          />
-          <span className="hidden xl:inline-block border border-neutral-300 px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-700 shrink-0">
-            {restrictedPax
-              ? "SOLO LECTURA · HOY Y FUTURO"
-              : "OPERACIÓN DIRECTA · PDF & MANUAL"}
+          <BrandLogos contextLabel={SECTION_LABELS[activeSection]} />
+          <span className="hidden xl:inline-flex items-center gap-1.5 border border-black px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.16em]">
+            <span className="h-1.5 w-1.5 bg-black rounded-full animate-pulse" />
+            <span>
+              {restrictedPax
+                ? "TURNO EN VIVO · SOLO PAX"
+                : `TURNO ACTIVO · ${fecha}`}
+            </span>
           </span>
         </div>
 
@@ -806,7 +799,7 @@ export function ComandasWorkspace({
           )}
 
           {fullAccess && (
-            <div className="flex items-center gap-2 border border-neutral-300 px-2.5 py-1">
+            <div className="hidden sm:flex items-center gap-2 border border-neutral-300 px-2.5 py-1">
               <Radio className="h-3 w-3 text-black animate-pulse" />
               <span className="font-mono text-[11px] uppercase tracking-wider tabular-nums">
                 {presenceUsers.length} activos
@@ -814,7 +807,7 @@ export function ComandasWorkspace({
             </div>
           )}
 
-          <div className="text-right">
+          <div className="text-right hidden sm:block">
             <p className="text-xs font-medium leading-tight">
               {profile.nombre || profile.email}
             </p>
@@ -834,606 +827,214 @@ export function ComandasWorkspace({
         </div>
       </header>
 
-      {/* Filtros + KPIs */}
-      <section className="border-b border-neutral-200 bg-neutral-50 px-6 py-4 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center border border-neutral-300 bg-white">
-              <span className="px-2.5 text-neutral-500">
-                <Calendar className="h-3.5 w-3.5" />
-              </span>
-              <input
-                type="date"
-                value={fecha}
-                min={restrictedPax ? initialDate : undefined}
-                onChange={(e) => handleFechaChange(e.target.value)}
-                aria-label="Filtrar por fecha"
-                className="py-2 pr-2.5 text-xs font-mono focus:outline-none bg-transparent"
-              />
-              <button
-                type="button"
-                onClick={() => handleFechaChange(initialDate)}
-                className="border-l border-neutral-200 px-2.5 py-2 font-mono text-[10px] uppercase tracking-wider hover:bg-black hover:text-white transition-colors cursor-pointer"
-              >
-                Hoy
-              </button>
-            </div>
-
-            <div className="flex items-center border border-neutral-300 bg-white divide-x divide-neutral-200">
-              <button
-                type="button"
-                onClick={() => handleTurnoChange("todos")}
-                className={`px-3 py-2 font-mono text-[11px] uppercase tracking-wider transition-colors cursor-pointer ${
-                  turno === "todos"
-                    ? "bg-black text-white"
-                    : "bg-white text-black hover:bg-neutral-100"
-                }`}
-              >
-                Todos
-              </button>
-              {TURNOS.map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => handleTurnoChange(t)}
-                  className={`px-3 py-2 font-mono text-[11px] uppercase tracking-wider transition-colors cursor-pointer ${
-                    turno === t
-                      ? "bg-black text-white"
-                      : "bg-white text-black hover:bg-neutral-100"
-                  }`}
-                >
-                  {TURNO_LABELS[t]}
-                </button>
-              ))}
+      {/* Shell: Barra lateral fija estilo OpenTable + Área principal */}
+      <div className="flex-1 flex flex-col lg:flex-row">
+        {/* Sidebar izquierda */}
+        <aside className="lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r border-neutral-200 bg-neutral-50 flex flex-col justify-between p-4 gap-6">
+          <div className="space-y-4">
+            <div className="space-y-1">
+              <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-neutral-500 px-2">
+                Navegación Operativa
+              </p>
+              <nav className="space-y-1">
+                {navItems
+                  .filter((item) => !restrictedPax || item.id === "comandas")
+                  .map((item) => {
+                    const Icon = item.icon;
+                    const isActive = activeSection === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setActiveSection(item.id)}
+                        className={`w-full flex items-center gap-2.5 px-3 py-2 text-left font-mono text-[11px] uppercase tracking-wider transition-colors cursor-pointer ${
+                          isActive
+                            ? "bg-black text-white font-semibold"
+                            : "text-black hover:bg-neutral-200/70"
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5 shrink-0" />
+                        <span>{item.label}</span>
+                      </button>
+                    );
+                  })}
+              </nav>
             </div>
 
             {fullAccess && (
-              <select
-                value={estadoFilter}
-                onChange={(e) =>
-                  setEstadoFilter(e.target.value as ComandaEstado | "todos")
-                }
-                aria-label="Filtrar por estado"
-                className="border border-neutral-300 bg-white px-3 py-2 font-mono text-[11px] uppercase tracking-wider focus:border-black focus:outline-none"
-              >
-                <option value="todos">Estado: Todos</option>
-                {COMANDA_ESTADOS.map((est) => (
-                  <option key={est} value={est}>
-                    {ESTADO_LABELS[est]}
-                  </option>
-                ))}
-              </select>
-            )}
-
-            <div className="relative">
-              <Search className="h-3.5 w-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Buscar mesa, huésped..."
-                className="border border-neutral-300 bg-white pl-8 pr-3 py-2 text-xs w-56 focus:border-black focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => void fetchComandas(fecha, turno)}
-              className="border border-neutral-300 bg-white px-3 py-2 font-mono text-[11px] uppercase tracking-wider hover:border-black transition-colors flex items-center gap-1.5 cursor-pointer"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${loadingData ? "animate-spin" : ""}`}
-              />
-              <span>Actualizar</span>
-            </button>
-
-            {fullAccess && (
-              <>
+              <div className="border border-black bg-white p-3 space-y-2.5">
+                <p className="font-mono text-[10px] uppercase tracking-[0.16em] font-semibold">
+                  OpenTable del Día
+                </p>
+                <p className="text-[11px] text-neutral-600 leading-snug">
+                  Sube el PDF exportado de servicio al bucket privado{" "}
+                  <code className="font-mono">comandas-pdfs</code>.
+                </p>
                 <button
                   type="button"
                   onClick={() => setShowPdfModal(true)}
-                  className="border border-black bg-white text-black px-3.5 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-neutral-100 transition-colors flex items-center gap-1.5 cursor-pointer"
+                  className="w-full bg-black text-white py-2 font-mono text-[10px] uppercase tracking-wider hover:bg-neutral-800 flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <FileUp className="h-3.5 w-3.5" />
                   <span>Subir PDF</span>
                 </button>
-
-                <button
-                  type="button"
-                  onClick={() => setShowNewModal(true)}
-                  className="bg-black text-white px-3.5 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-neutral-800 transition-colors flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>Nueva Comanda</span>
-                </button>
-              </>
+              </div>
             )}
           </div>
-        </div>
 
-        {/* KPIs diferenciados por rol */}
-        {restrictedPax ? (
-          <div className="grid grid-cols-3 gap-3 pt-1">
-            <div className="border border-neutral-200 bg-white px-3.5 py-2.5 flex items-baseline justify-between">
-              <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-500">
-                PAX del día ({initialDate})
-              </span>
-              <span className="font-mono text-lg font-semibold tabular-nums">
-                {paxSummary.paxHoy}
-              </span>
-            </div>
-            <div className="border border-neutral-200 bg-white px-3.5 py-2.5 flex items-baseline justify-between">
-              <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-500">
-                PAX futuros (&gt; hoy)
-              </span>
-              <span className="font-mono text-lg font-semibold tabular-nums">
-                {paxSummary.paxFuturosTotal}
-              </span>
-            </div>
-            <div className="border border-neutral-200 bg-white px-3.5 py-2.5 flex items-baseline justify-between">
-              <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-500">
-                PAX fecha seleccionada
-              </span>
-              <span className="font-mono text-lg font-semibold tabular-nums">
-                {metrics.pax}
-              </span>
-            </div>
-          </div>
-        ) : (
-          <div className="grid grid-cols-4 gap-3 pt-1">
-            <div className="border border-neutral-200 bg-white px-3.5 py-2.5 flex items-baseline justify-between">
-              <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-500">
-                Comandas
-              </span>
-              <span className="font-mono text-lg font-semibold tabular-nums">
-                {metrics.total}
-              </span>
-            </div>
-            <div className="border border-neutral-200 bg-white px-3.5 py-2.5 flex items-baseline justify-between">
-              <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-500">
-                Pax total
-              </span>
-              <span className="font-mono text-lg font-semibold tabular-nums">
-                {metrics.pax}
-              </span>
-            </div>
-            <div className="border border-neutral-200 bg-white px-3.5 py-2.5 flex items-baseline justify-between">
-              <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-500">
-                Pendientes
-              </span>
-              <span className="font-mono text-lg font-semibold tabular-nums">
-                {metrics.pendientes}
-              </span>
-            </div>
-            <div className="border border-neutral-200 bg-white px-3.5 py-2.5 flex items-baseline justify-between">
-              <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-500">
-                PDFs Le Chique
-              </span>
-              <span className="font-mono text-lg font-semibold tabular-nums">
-                {metrics.conPdf}
-              </span>
-            </div>
-          </div>
-        )}
-      </section>
-
-      {feedback && (
-        <div
-          className={`px-6 py-3 border-b flex items-center justify-between text-xs ${
-            feedback.type === "error"
-              ? "bg-black text-white border-black"
-              : "bg-neutral-100 text-black border-neutral-300"
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-            <span>{feedback.message}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setFeedback(null)}
-            className="p-1 hover:opacity-70 cursor-pointer"
-            aria-label="Cerrar aviso"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
-
-      {/* Vista restringida para cocinero / mesero */}
-      {restrictedPax ? (
-        <main className="flex-1 grid grid-cols-1 lg:grid-cols-12">
-          <section className="lg:col-span-8 p-6 lg:border-r lg:border-neutral-200 space-y-4">
-            <div className="flex items-center justify-between">
-              <h1 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold">
-                Listado PAX · {fecha}
-              </h1>
-              <span className="font-mono text-[11px] text-neutral-500 tabular-nums">
-                {filteredComandas.length} mesas · {metrics.pax} PAX
-              </span>
-            </div>
-
-            <div className="border border-neutral-200 overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-black bg-neutral-50 font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-600">
-                    <th className="py-2.5 px-3">Folio</th>
-                    <th className="py-2.5 px-3">Mesa</th>
-                    <th className="py-2.5 px-3">Turno</th>
-                    <th className="py-2.5 px-3">Huésped / Notas</th>
-                    <th className="py-2.5 px-3 text-right">PAX</th>
-                    <th className="py-2.5 px-3">Estado</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-neutral-200 text-xs">
-                  {filteredComandas.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={6}
-                        className="py-10 px-4 text-center text-neutral-500"
-                      >
-                        No hay PAX registrados para {fecha}.
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredComandas.map((comanda) => (
-                      <tr key={comanda.id} className="align-top">
-                        <td className="py-3 px-3 whitespace-nowrap font-mono text-[11px] font-semibold">
-                          {comanda.folio}
-                        </td>
-                        <td className="py-3 px-3 whitespace-nowrap font-mono">
-                          {comanda.mesa}
-                        </td>
-                        <td className="py-3 px-3 whitespace-nowrap font-mono text-[11px] uppercase text-neutral-700">
-                          {TURNO_LABELS[comanda.turno]}
-                        </td>
-                        <td className="py-3 px-3">
-                          <p className="font-medium text-black">
-                            {comanda.huesped}
-                          </p>
-                          {comanda.notas && (
-                            <p className="text-[11px] text-neutral-600 mt-0.5">
-                              {comanda.notas}
-                            </p>
-                          )}
-                        </td>
-                        <td className="py-3 px-3 text-right font-mono font-semibold tabular-nums">
-                          {comanda.pax}
-                        </td>
-                        <td className="py-3 px-3 whitespace-nowrap">
-                          <span className="border border-neutral-300 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider">
-                            {ESTADO_LABELS[comanda.estado]}
-                          </span>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          <aside className="lg:col-span-4 bg-neutral-50 p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-black pb-3">
-              <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold">
-                PAX Futuros (&gt; {initialDate})
-              </h2>
-              <span className="font-mono text-[11px] text-neutral-600 tabular-nums">
-                {paxSummary.paxFuturosTotal} PAX
-              </span>
-            </div>
-
-            {paxSummary.futureDays.length === 0 ? (
-              <p className="text-xs text-neutral-500">
-                Sin fechas futuras cargadas por el momento.
-              </p>
-            ) : (
+          {/* Presencia + audit_logs compactos en sidebar para acceso completo */}
+          {fullAccess && (
+            <div className="space-y-4 border-t border-neutral-200 pt-4">
               <div className="space-y-2">
-                {paxSummary.futureDays.map((day) => (
-                  <button
-                    key={day.fecha}
-                    type="button"
-                    onClick={() => handleFechaChange(day.fecha)}
-                    className={`w-full border px-3.5 py-2.5 text-left transition-colors cursor-pointer space-y-1.5 ${
-                      fecha === day.fecha
-                        ? "border-black bg-black text-white"
-                        : "border-neutral-200 bg-white hover:border-black"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="font-mono text-xs font-semibold">
-                          {day.fecha}
-                        </p>
-                        <p
-                          className={`font-mono text-[10px] uppercase ${
-                            fecha === day.fecha
-                              ? "text-neutral-300"
-                              : "text-neutral-500"
-                          }`}
-                        >
-                          {day.comandas} comandas
-                        </p>
-                      </div>
-                      <span className="font-mono text-sm font-semibold tabular-nums">
-                        {day.pax} PAX
-                      </span>
-                    </div>
-                    <div
-                      className={`flex flex-wrap gap-2 font-mono text-[10px] uppercase ${
-                        fecha === day.fecha
-                          ? "text-neutral-300"
-                          : "text-neutral-600"
-                      }`}
-                    >
-                      <span>Comida: {day.byTurno.comida}</span>
-                      <span>· Cena: {day.byTurno.cena}</span>
-                      <span>· Privado: {day.byTurno.evento_privado}</span>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            )}
-          </aside>
-        </main>
-      ) : (
-        /* Vista operativa completa: admin / gerente_capitan / hostess */
-        <main className="flex-1 grid grid-cols-1 lg:grid-cols-12">
-          <section className="lg:col-span-8 p-6 lg:border-r lg:border-neutral-200 space-y-6">
-            <div className="flex items-center justify-between">
-              <h1 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold">
-                shift_comandas · {fecha}
-              </h1>
-              <span className="font-mono text-[11px] text-neutral-500 tabular-nums">
-                {filteredComandas.length} registros
-              </span>
-            </div>
-
-            <div className="border border-neutral-200 overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-black bg-neutral-50 font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-600">
-                    <th className="py-2.5 px-3">Folio</th>
-                    <th className="py-2.5 px-3">Mesa</th>
-                    <th className="py-2.5 px-3">Turno</th>
-                    <th className="py-2.5 px-3">Huésped / Notas</th>
-                    <th className="py-2.5 px-3 text-right">Pax</th>
-                    <th className="py-2.5 px-3">Estado</th>
-                    <th className="py-2.5 px-3 text-right">Acciones</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-neutral-200 text-xs">
-                  {filteredComandas.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={7}
-                        className="py-10 px-4 text-center text-neutral-500"
-                      >
-                        No hay registros en{" "}
-                        <code className="font-mono">shift_comandas</code> para
-                        los filtros seleccionados.
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredComandas.map((comanda) => (
-                      <tr
-                        key={comanda.id}
-                        className="hover:bg-neutral-50 transition-colors align-top"
-                      >
-                        <td className="py-3 px-3 whitespace-nowrap">
-                          <span className="font-mono text-[11px] font-semibold bg-black text-white px-2 py-0.5">
-                            {comanda.folio}
-                          </span>
-                        </td>
-                        <td className="py-3 px-3 whitespace-nowrap font-mono">
-                          {comanda.mesa}
-                        </td>
-                        <td className="py-3 px-3 whitespace-nowrap font-mono text-[11px] uppercase text-neutral-700">
-                          {TURNO_LABELS[comanda.turno]}
-                        </td>
-                        <td className="py-3 px-3 max-w-xs">
-                          <p className="font-medium text-black">
-                            {comanda.huesped}
-                          </p>
-                          {comanda.notas && (
-                            <p className="text-[11px] text-neutral-600 mt-0.5">
-                              {comanda.notas}
-                            </p>
-                          )}
-                        </td>
-                        <td className="py-3 px-3 text-right font-mono tabular-nums">
-                          {comanda.pax}
-                        </td>
-                        <td className="py-3 px-3 whitespace-nowrap">
-                          <select
-                            value={comanda.estado}
-                            onChange={(e) =>
-                              void handleEstadoChange(
-                                comanda,
-                                e.target.value as ComandaEstado
-                              )
-                            }
-                            aria-label={`Estado de ${comanda.folio}`}
-                            className={`border px-2 py-1 font-mono text-[10px] uppercase tracking-wider focus:outline-none ${
-                              comanda.estado === "cerrada"
-                                ? "border-neutral-300 bg-neutral-100 text-neutral-600"
-                                : "border-black bg-white text-black"
-                            }`}
-                          >
-                            {COMANDA_ESTADOS.map((est) => (
-                              <option key={est} value={est}>
-                                {ESTADO_LABELS[est]}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                        <td className="py-3 px-3 whitespace-nowrap text-right">
-                          <div className="inline-flex items-center gap-1.5">
-                            {(comanda.pdf_url || comanda.pdf_path) && (
-                              <button
-                                type="button"
-                                onClick={() => void handleOpenPdf(comanda)}
-                                className="border border-neutral-300 px-2 py-1 font-mono text-[10px] uppercase tracking-wider hover:border-black transition-colors inline-flex items-center gap-1 cursor-pointer"
-                                title={comanda.pdf_nombre ?? "Ver PDF"}
-                              >
-                                <FileText className="h-3 w-3" />
-                                <span>VER PDF</span>
-                              </button>
-                            )}
-                            {allowDelete && (
-                              <button
-                                type="button"
-                                onClick={() => void handleDeleteComanda(comanda)}
-                                className="border border-neutral-300 p-1 text-neutral-600 hover:border-black hover:text-black transition-colors cursor-pointer"
-                                title="Eliminar comanda"
-                                aria-label={`Eliminar ${comanda.folio}`}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="border border-black bg-neutral-50 p-5 flex items-center justify-between gap-4">
-              <div className="space-y-1">
-                <p className="font-mono text-[11px] uppercase tracking-[0.18em] font-semibold">
-                  Módulo de PDFs · Le Chique
-                </p>
-                <p className="text-xs text-neutral-700">
-                  Base lista para carga y procesamiento posterior de hojas de
-                  servicio y comandas en PDF hacia el bucket{" "}
-                  <code className="font-mono">comandas-pdfs</code>.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowPdfModal(true)}
-                className="border border-black bg-black text-white px-4 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-neutral-800 transition-colors flex items-center gap-2 shrink-0 cursor-pointer"
-              >
-                <FileUp className="h-3.5 w-3.5" />
-                <span>Cargar PDF</span>
-              </button>
-            </div>
-          </section>
-
-          {/* Panel derecho: Presencia en vivo + audit_logs */}
-          <aside className="lg:col-span-4 bg-neutral-50 divide-y divide-neutral-200 flex flex-col">
-            <div className="p-6 space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Users className="h-4 w-4" />
-                  <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold">
-                    Presencia en vivo
-                  </h2>
+                <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-neutral-600">
+                  <span className="flex items-center gap-1">
+                    <Users className="h-3 w-3" /> En vivo
+                  </span>
+                  <span>{presenceUsers.length}</span>
                 </div>
-                <span className="font-mono text-[11px] text-neutral-500 tabular-nums">
-                  {presenceUsers.length} activos
-                </span>
-              </div>
-
-              <div className="space-y-2">
-                {presenceUsers.length === 0 ? (
-                  <p className="text-xs text-neutral-500">
-                    Conectando canal de presencia...
-                  </p>
-                ) : (
-                  presenceUsers.map((u) => (
+                <div className="space-y-1 max-h-28 overflow-y-auto">
+                  {presenceUsers.map((u) => (
                     <div
                       key={u.user_id}
-                      className="border border-neutral-200 bg-white px-3 py-2 flex items-center justify-between gap-2"
+                      className="flex items-center justify-between text-[11px] bg-white border border-neutral-200 px-2 py-1"
                     >
-                      <div className="min-w-0">
-                        <p className="text-xs font-medium truncate">
-                          {u.nombre || u.email}
-                        </p>
-                        {u.current_filter && (
-                          <p className="font-mono text-[10px] text-neutral-500">
-                            {u.current_filter}
-                          </p>
-                        )}
-                      </div>
-                      <span className="font-mono text-[10px] uppercase tracking-wider bg-black text-white px-1.5 py-0.5 shrink-0">
+                      <span className="truncate pr-1">
+                        {u.nombre || u.email}
+                      </span>
+                      <span className="font-mono text-[9px] uppercase bg-black text-white px-1">
                         {u.role}
                       </span>
                     </div>
-                  ))
-                )}
-              </div>
-            </div>
-
-            <div className="p-6 space-y-4 flex-1">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Clock className="h-4 w-4" />
-                  <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold">
-                    audit_logs
-                  </h2>
+                  ))}
                 </div>
-                <span className="font-mono text-[11px] text-neutral-500 tabular-nums">
-                  {auditLogs.length} eventos
-                </span>
               </div>
 
-              <div className="space-y-2 max-h-[460px] overflow-y-auto pr-1">
-                {auditLogs.length === 0 ? (
-                  <p className="text-xs text-neutral-500">
-                    Sin eventos registrados aún.
-                  </p>
-                ) : (
-                  auditLogs.map((log) => (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-neutral-600">
+                  <span className="flex items-center gap-1">
+                    <Clock className="h-3 w-3" /> audit_logs
+                  </span>
+                  <span>{auditLogs.length}</span>
+                </div>
+                <div className="space-y-1 max-h-36 overflow-y-auto">
+                  {auditLogs.slice(0, 8).map((log) => (
                     <div
                       key={log.id}
-                      className="border border-neutral-200 bg-white p-3 space-y-1"
+                      className="text-[10px] bg-white border border-neutral-200 px-2 py-1"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-[10px] uppercase tracking-wider font-semibold">
-                          {log.action}
-                        </span>
-                        <span className="font-mono text-[10px] text-neutral-500 tabular-nums">
+                      <div className="flex justify-between font-mono font-semibold">
+                        <span className="truncate">{log.action}</span>
+                        <span className="text-neutral-500">
                           {new Date(log.created_at).toLocaleTimeString(
                             "es-MX",
-                            {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            }
+                            { hour: "2-digit", minute: "2-digit" }
                           )}
                         </span>
                       </div>
-                      <p className="text-[11px] text-neutral-700 truncate">
-                        {log.actor_email}{" "}
-                        <span className="font-mono text-[10px] text-neutral-500">
-                          ({log.actor_role})
-                        </span>
+                      <p className="text-neutral-500 truncate">
+                        {log.actor_email}
                       </p>
-                      {log.details && Object.keys(log.details).length > 0 && (
-                        <p className="font-mono text-[10px] text-neutral-500 truncate">
-                          {JSON.stringify(log.details)}
-                        </p>
-                      )}
                     </div>
-                  ))
-                )}
+                  ))}
+                </div>
               </div>
             </div>
-          </aside>
-        </main>
-      )}
+          )}
+        </aside>
 
-      {/* Modal: Nueva Comanda Manual */}
+        {/* Área de trabajo principal */}
+        <main className="flex-1 min-w-0 flex flex-col">
+          {feedback && (
+            <div
+              className={`px-6 py-2.5 border-b flex items-center justify-between text-xs ${
+                feedback.type === "error"
+                  ? "bg-black text-white border-black"
+                  : "bg-neutral-100 text-black border-neutral-300"
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                <span>{feedback.message}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFeedback(null)}
+                className="p-1 hover:opacity-70 cursor-pointer"
+                aria-label="Cerrar aviso"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          <div className="flex-1 p-6">
+            {(activeSection === "comandas" || restrictedPax) && (
+              <ComandasDiaView
+                profile={profile}
+                fecha={fecha}
+                initialDate={initialDate}
+                turno={turno}
+                comandas={comandas}
+                upcomingComandas={upcomingComandas}
+                menuItems={menuItems}
+                allergyTemplates={allergyTemplates}
+                loadingData={loadingData}
+                onFechaChange={handleFechaChange}
+                onTurnoChange={handleTurnoChange}
+                onRefresh={() => void fetchComandas(fecha, turno)}
+                onOpenNewModal={() => setShowNewModal(true)}
+                onUpdateComanda={handleUpdateComanda}
+                onDeleteComanda={handleDeleteComanda}
+                onClearAll={handleClearAll}
+                onOpenPdf={handleOpenPdf}
+                onRecalculateAllergies={handleRecalculateAllergies}
+              />
+            )}
+
+            {fullAccess && activeSection === "caja" && (
+              <ReporteCajaView
+                profile={profile}
+                fecha={fecha}
+                comandas={comandas}
+                onNotify={notify}
+                onAudit={recordAudit}
+              />
+            )}
+
+            {fullAccess && activeSection === "cierre" && (
+              <CapturaCierreView
+                profile={profile}
+                initialDate={fecha}
+                comandas={comandas}
+                onNotify={notify}
+                onAudit={recordAudit}
+              />
+            )}
+
+            {fullAccess && activeSection === "historico" && (
+              <DashboardHistoricoView initialDate={fecha} />
+            )}
+
+            {fullAccess && activeSection === "menu" && (
+              <MenuAlergiasView
+                menuItems={menuItems}
+                allergyTemplates={allergyTemplates}
+                onReloadMenuAndAllergies={reloadMenuAndAllergies}
+                onNotify={notify}
+                onAudit={recordAudit}
+              />
+            )}
+          </div>
+        </main>
+      </div>
+
+      {/* Modal: + Agregar Manual */}
       {fullAccess && showNewModal && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white border border-black w-full max-w-md p-6 space-y-5">
+          <div className="bg-white border border-black w-full max-w-md p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-neutral-200 pb-3">
               <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold">
-                Nueva Comanda · shift_comandas
+                Agregar Comanda Manual
               </h2>
               <button
                 type="button"
@@ -1444,7 +1045,7 @@ export function ComandasWorkspace({
               </button>
             </div>
 
-            <form onSubmit={handleCreateComanda} className="space-y-4">
+            <form onSubmit={handleCreateComanda} className="space-y-3.5">
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
@@ -1453,7 +1054,7 @@ export function ComandasWorkspace({
                   <select
                     value={newTurno}
                     onChange={(e) => setNewTurno(e.target.value as Turno)}
-                    className="w-full border border-neutral-300 px-3 py-2 text-xs bg-white focus:border-black focus:outline-none"
+                    className="w-full border border-neutral-300 px-3 py-2 text-xs bg-white"
                   >
                     {TURNOS.map((t) => (
                       <option key={t} value={t}>
@@ -1465,19 +1066,19 @@ export function ComandasWorkspace({
 
                 <div className="space-y-1">
                   <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
-                    Folio (opcional)
+                    Hora
                   </label>
                   <input
                     type="text"
-                    value={newFolio}
-                    onChange={(e) => setNewFolio(e.target.value)}
-                    placeholder="Auto"
-                    className="w-full border border-neutral-300 px-3 py-2 text-xs focus:border-black focus:outline-none"
+                    value={newHora}
+                    onChange={(e) => setNewHora(e.target.value)}
+                    placeholder="20:00"
+                    className="w-full border border-neutral-300 px-3 py-2 text-xs font-mono"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-3">
                 <div className="space-y-1">
                   <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
                     Mesa
@@ -1488,13 +1089,13 @@ export function ComandasWorkspace({
                     value={newMesa}
                     onChange={(e) => setNewMesa(e.target.value)}
                     placeholder="M-04"
-                    className="w-full border border-neutral-300 px-3 py-2 text-xs focus:border-black focus:outline-none"
+                    className="w-full border border-neutral-300 px-3 py-2 text-xs font-mono"
                   />
                 </div>
 
                 <div className="space-y-1">
                   <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
-                    Pax
+                    PAX
                   </label>
                   <input
                     type="number"
@@ -1503,23 +1104,52 @@ export function ComandasWorkspace({
                     required
                     value={newPax}
                     onChange={(e) => setNewPax(Number(e.target.value))}
-                    className="w-full border border-neutral-300 px-3 py-2 text-xs focus:border-black focus:outline-none"
+                    className="w-full border border-neutral-300 px-3 py-2 text-xs font-mono"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
+                    Folio
+                  </label>
+                  <input
+                    type="text"
+                    value={newFolio}
+                    onChange={(e) => setNewFolio(e.target.value)}
+                    placeholder="Auto"
+                    className="w-full border border-neutral-300 px-3 py-2 text-xs font-mono"
                   />
                 </div>
               </div>
 
-              <div className="space-y-1">
-                <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
-                  Huésped / Referencia
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={newHuesped}
-                  onChange={(e) => setNewHuesped(e.target.value)}
-                  placeholder="Nombre de reserva"
-                  className="w-full border border-neutral-300 px-3 py-2 text-xs focus:border-black focus:outline-none"
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
+                    Categoría
+                  </label>
+                  <select
+                    value={newCategoria}
+                    onChange={(e) => setNewCategoria(e.target.value)}
+                    className="w-full border border-neutral-300 px-3 py-2 text-xs bg-white"
+                  >
+                    <option value="HUESPED XCARET">HUÉSPED XCARET</option>
+                    <option value="PREFERENTE">PREFERENTE</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
+                    Apellido / Huésped
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={newHuesped}
+                    onChange={(e) => setNewHuesped(e.target.value)}
+                    placeholder="Apellido"
+                    className="w-full border border-neutral-300 px-3 py-2 text-xs"
+                  />
+                </div>
               </div>
 
               <div className="space-y-1">
@@ -1531,7 +1161,7 @@ export function ComandasWorkspace({
                   value={newNotas}
                   onChange={(e) => setNewNotas(e.target.value)}
                   placeholder="Sin mariscos, menú degustación..."
-                  className="w-full border border-neutral-300 px-3 py-2 text-xs focus:border-black focus:outline-none"
+                  className="w-full border border-neutral-300 px-3 py-2 text-xs"
                 />
               </div>
 
@@ -1562,7 +1192,7 @@ export function ComandasWorkspace({
           <div className="bg-white border border-black w-full max-w-lg p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-neutral-200 pb-3">
               <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold">
-                Cargar y Leer PDF · Le Chique
+                OpenTable del Día · Cargar y Leer PDF
               </h2>
               <button
                 type="button"
@@ -1575,12 +1205,6 @@ export function ComandasWorkspace({
                 <X className="h-4 w-4" />
               </button>
             </div>
-
-            <p className="text-xs text-neutral-600">
-              Al seleccionar un PDF se sube al bucket privado{" "}
-              <code className="font-mono">comandas-pdfs</code> y se extrae su
-              texto automáticamente con <code className="font-mono">/api/parse-pdf</code>.
-            </p>
 
             <form onSubmit={handleUploadPdf} className="space-y-4">
               <div className="space-y-1">
@@ -1607,12 +1231,8 @@ export function ComandasWorkspace({
               {pdfParsePreview !== null && (
                 <div className="border border-neutral-300 bg-neutral-50 p-3 space-y-2">
                   <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-neutral-600">
-                    <span>
-                      Lectura automática ({pdfPageCount ?? 1} pág.)
-                    </span>
-                    <span>
-                      {pdfDetectedList.length} líneas detectadas
-                    </span>
+                    <span>Lectura automática ({pdfPageCount ?? 1} pág.)</span>
+                    <span>{pdfDetectedList.length} líneas detectadas</span>
                   </div>
                   <pre className="text-[11px] font-mono text-neutral-800 whitespace-pre-wrap max-h-28 overflow-y-auto border-t border-neutral-200 pt-2">
                     {pdfParsePreview || "Sin texto legible en el PDF."}
@@ -1638,7 +1258,7 @@ export function ComandasWorkspace({
                   <select
                     value={pdfTurno}
                     onChange={(e) => setPdfTurno(e.target.value as Turno)}
-                    className="w-full border border-neutral-300 px-3 py-2 text-xs bg-white focus:border-black focus:outline-none"
+                    className="w-full border border-neutral-300 px-3 py-2 text-xs bg-white"
                   >
                     {TURNOS.map((t) => (
                       <option key={t} value={t}>
@@ -1657,7 +1277,7 @@ export function ComandasWorkspace({
                     value={pdfFolio}
                     onChange={(e) => setPdfFolio(e.target.value)}
                     placeholder="Auto"
-                    className="w-full border border-neutral-300 px-3 py-2 text-xs focus:border-black focus:outline-none"
+                    className="w-full border border-neutral-300 px-3 py-2 text-xs font-mono"
                   />
                 </div>
               </div>
@@ -1671,14 +1291,13 @@ export function ComandasWorkspace({
                     type="text"
                     value={pdfMesa}
                     onChange={(e) => setPdfMesa(e.target.value)}
-                    placeholder="PDF"
-                    className="w-full border border-neutral-300 px-3 py-2 text-xs focus:border-black focus:outline-none"
+                    className="w-full border border-neutral-300 px-3 py-2 text-xs font-mono"
                   />
                 </div>
 
                 <div className="space-y-1">
                   <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
-                    Pax
+                    PAX
                   </label>
                   <input
                     type="number"
@@ -1686,7 +1305,7 @@ export function ComandasWorkspace({
                     max={200}
                     value={pdfPax}
                     onChange={(e) => setPdfPax(Number(e.target.value))}
-                    className="w-full border border-neutral-300 px-3 py-2 text-xs focus:border-black focus:outline-none"
+                    className="w-full border border-neutral-300 px-3 py-2 text-xs font-mono"
                   />
                 </div>
               </div>
@@ -1699,8 +1318,7 @@ export function ComandasWorkspace({
                   type="text"
                   value={pdfHuesped}
                   onChange={(e) => setPdfHuesped(e.target.value)}
-                  placeholder="Nombre del archivo si se omite"
-                  className="w-full border border-neutral-300 px-3 py-2 text-xs focus:border-black focus:outline-none"
+                  className="w-full border border-neutral-300 px-3 py-2 text-xs"
                 />
               </div>
 
@@ -1712,15 +1330,17 @@ export function ComandasWorkspace({
                   type="text"
                   value={pdfNotas}
                   onChange={(e) => setPdfNotas(e.target.value)}
-                  placeholder="Hoja de turno importada manualmente"
-                  className="w-full border border-neutral-300 px-3 py-2 text-xs focus:border-black focus:outline-none"
+                  className="w-full border border-neutral-300 px-3 py-2 text-xs"
                 />
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowPdfModal(false)}
+                  onClick={() => {
+                    setShowPdfModal(false);
+                    resetPdfModalState();
+                  }}
                   className="border border-neutral-300 px-4 py-2 font-mono text-[11px] uppercase tracking-wider cursor-pointer"
                 >
                   Cancelar
@@ -1730,13 +1350,14 @@ export function ComandasWorkspace({
                   disabled={submitting || !pdfFile}
                   className="bg-black text-white px-4 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-neutral-800 disabled:bg-neutral-400 cursor-pointer"
                 >
-                  {submitting ? "Subiendo..." : "Subir y Registrar"}
+                  {submitting ? "Subiendo..." : "Guardar Comanda PDF"}
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
+
       <EditorialFooter />
     </div>
   );
