@@ -35,11 +35,9 @@ export function LoginForm({
   const [tab, setTab] = useState<AuthTab>("login");
   const [bgIndex, setBgIndex] = useState(0);
 
-  // Login state
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
-  // Register state
   const [regNombre, setRegNombre] = useState("");
   const [regEmail, setRegEmail] = useState("");
   const [regPassword, setRegPassword] = useState("");
@@ -205,40 +203,39 @@ export function LoginForm({
   const activeBg = BG_SOURCES[bgIndex];
 
   return (
-    <div className="relative min-h-screen w-full bg-[#1C2127] flex items-center justify-center p-4 overflow-hidden">
-      {/* Fondo de pantalla completa con velo sutil */}
+    <div className="relative min-h-screen w-full bg-[#0E1015] flex items-center justify-center p-4 overflow-hidden">
       {activeBg && (
         // eslint-disable-next-line @next/next/no-img-element
         <img
           src={activeBg}
           alt=""
           onError={() => setBgIndex((prev) => prev + 1)}
-          className="absolute inset-0 h-full w-full object-cover grayscale contrast-125 opacity-25 pointer-events-none select-none"
+          className="absolute inset-0 h-full w-full object-cover grayscale contrast-125 opacity-20 pointer-events-none select-none"
         />
       )}
       <div
         aria-hidden="true"
-        className="absolute inset-0 bg-[#1C2127]/75 backdrop-blur-[1px]"
+        className="absolute inset-0 bg-gradient-to-b from-[#0E1015]/80 via-[#0E1015]/75 to-[#0E1015]/95"
       />
 
-      {/* Tarjeta blanca centrada estilo OpenTable */}
-      <div className="relative z-10 bg-white text-black shadow-2xl rounded-sm max-w-md w-full p-8 space-y-6">
-        <div className="flex flex-col items-center gap-3 border-b border-neutral-200 pb-5">
-          <BrandLogos />
-          <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-neutral-500">
-            SISTEMA OPERATIVO · GUESTCENTER
+      {/* Tarjeta cristal oscuro editorial */}
+      <div className="relative z-10 bg-[#151820]/90 backdrop-blur-xl text-[#F4F1EA] border border-white/10 rounded-3xl shadow-2xl max-w-md w-full p-8 space-y-6">
+        <div className="flex flex-col items-center gap-3 border-b border-white/[0.08] pb-5">
+          <BrandLogos variant="dark" />
+          <p className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#E5C76B]">
+            SISTEMA OPERATIVO · HOSPITALITY LUXURY
           </p>
         </div>
 
-        {/* Pestañas INICIAR SESIÓN / REGISTRARSE */}
-        <div className="grid grid-cols-2 border border-black">
+        {/* Pestañas tipo cápsula */}
+        <div className="grid grid-cols-2 rounded-full bg-white/[0.04] p-1 border border-white/[0.06]">
           <button
             type="button"
             onClick={() => switchTab("login")}
-            className={`py-2.5 font-mono text-[11px] uppercase tracking-[0.16em] transition-colors cursor-pointer ${
+            className={`py-2 rounded-full font-mono text-[11px] uppercase tracking-[0.14em] transition-all duration-200 cursor-pointer ${
               tab === "login"
-                ? "bg-black text-white"
-                : "bg-white text-black hover:bg-neutral-100"
+                ? "bg-[#D4AF37] text-[#111317] font-semibold shadow-md"
+                : "text-[#9CA3AF] hover:text-[#F4F1EA]"
             }`}
           >
             INICIAR SESIÓN
@@ -246,10 +243,10 @@ export function LoginForm({
           <button
             type="button"
             onClick={() => switchTab("register")}
-            className={`py-2.5 font-mono text-[11px] uppercase tracking-[0.16em] border-l border-black transition-colors cursor-pointer ${
+            className={`py-2 rounded-full font-mono text-[11px] uppercase tracking-[0.14em] transition-all duration-200 cursor-pointer ${
               tab === "register"
-                ? "bg-black text-white"
-                : "bg-white text-black hover:bg-neutral-100"
+                ? "bg-[#D4AF37] text-[#111317] font-semibold shadow-md"
+                : "text-[#9CA3AF] hover:text-[#F4F1EA]"
             }`}
           >
             REGISTRARSE
@@ -257,7 +254,7 @@ export function LoginForm({
         </div>
 
         {!isConfigured && (
-          <div className="border border-black bg-neutral-100 p-3.5 flex gap-2.5 items-start text-xs">
+          <div className="rounded-xl border border-amber-400/25 bg-amber-500/15 text-amber-200 p-3.5 flex gap-2.5 items-start text-xs">
             <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
             <span>
               Configura <code className="font-mono">.env.local</code> con las
@@ -267,14 +264,14 @@ export function LoginForm({
         )}
 
         {error && (
-          <div className="border border-black bg-black text-white p-3.5 text-xs flex items-start gap-2.5">
+          <div className="rounded-xl border border-amber-400/30 bg-amber-500/15 text-amber-200 p-3.5 text-xs flex items-start gap-2.5">
             <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
         {successMsg && (
-          <div className="border border-black bg-neutral-100 text-black p-3.5 text-xs flex items-start gap-2.5">
+          <div className="rounded-xl border border-emerald-400/30 bg-emerald-500/15 text-emerald-200 p-3.5 text-xs flex items-start gap-2.5">
             <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0" />
             <span>{successMsg}</span>
           </div>
@@ -285,7 +282,7 @@ export function LoginForm({
             <div className="space-y-1.5">
               <label
                 htmlFor="login-email"
-                className="block font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-700"
+                className="block font-mono text-[10px] uppercase tracking-[0.16em] text-[#9CA3AF]"
               >
                 Correo electrónico
               </label>
@@ -297,14 +294,14 @@ export function LoginForm({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="usuario@mlcocina.com"
-                className="w-full border border-neutral-300 focus:border-black focus:outline-none px-3.5 py-2.5 text-sm bg-white"
+                className="w-full rounded-xl border border-white/[0.08] bg-[#191D26] px-3.5 py-2.5 text-sm text-[#F4F1EA] placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40 transition-all"
               />
             </div>
 
             <div className="space-y-1.5">
               <label
                 htmlFor="login-password"
-                className="block font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-700"
+                className="block font-mono text-[10px] uppercase tracking-[0.16em] text-[#9CA3AF]"
               >
                 Contraseña
               </label>
@@ -316,14 +313,14 @@ export function LoginForm({
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••••••"
-                className="w-full border border-neutral-300 focus:border-black focus:outline-none px-3.5 py-2.5 text-sm bg-white"
+                className="w-full rounded-xl border border-white/[0.08] bg-[#191D26] px-3.5 py-2.5 text-sm text-[#F4F1EA] placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40 transition-all"
               />
             </div>
 
             <button
               type="submit"
               disabled={loading}
-              className="w-full bg-[#1C2127] text-white hover:bg-black disabled:bg-neutral-400 transition-colors py-3 px-4 text-xs font-mono uppercase tracking-[0.18em] flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full rounded-xl bg-[#D4AF37] text-[#111317] hover:bg-[#E5C76B] disabled:opacity-50 transition-all py-3 px-4 text-xs font-mono font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-black/30"
             >
               <Lock className="h-3.5 w-3.5" />
               <span>
@@ -337,7 +334,7 @@ export function LoginForm({
             <div className="space-y-1">
               <label
                 htmlFor="reg-nombre"
-                className="block font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-700"
+                className="block font-mono text-[10px] uppercase tracking-[0.16em] text-[#9CA3AF]"
               >
                 Nombre completo
               </label>
@@ -348,14 +345,14 @@ export function LoginForm({
                 value={regNombre}
                 onChange={(e) => setRegNombre(e.target.value)}
                 placeholder="Nombre y apellido"
-                className="w-full border border-neutral-300 focus:border-black focus:outline-none px-3.5 py-2 text-sm bg-white"
+                className="w-full rounded-xl border border-white/[0.08] bg-[#191D26] px-3.5 py-2 text-sm text-[#F4F1EA] placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
               />
             </div>
 
             <div className="space-y-1">
               <label
                 htmlFor="reg-email"
-                className="block font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-700"
+                className="block font-mono text-[10px] uppercase tracking-[0.16em] text-[#9CA3AF]"
               >
                 Correo electrónico
               </label>
@@ -367,14 +364,14 @@ export function LoginForm({
                 value={regEmail}
                 onChange={(e) => setRegEmail(e.target.value)}
                 placeholder="usuario@mlcocina.com"
-                className="w-full border border-neutral-300 focus:border-black focus:outline-none px-3.5 py-2 text-sm bg-white"
+                className="w-full rounded-xl border border-white/[0.08] bg-[#191D26] px-3.5 py-2 text-sm text-[#F4F1EA] placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
               />
             </div>
 
             <div className="space-y-1">
               <label
                 htmlFor="reg-password"
-                className="block font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-700"
+                className="block font-mono text-[10px] uppercase tracking-[0.16em] text-[#9CA3AF]"
               >
                 Contraseña
               </label>
@@ -387,14 +384,14 @@ export function LoginForm({
                 value={regPassword}
                 onChange={(e) => setRegPassword(e.target.value)}
                 placeholder="Mínimo 6 caracteres"
-                className="w-full border border-neutral-300 focus:border-black focus:outline-none px-3.5 py-2 text-sm bg-white"
+                className="w-full rounded-xl border border-white/[0.08] bg-[#191D26] px-3.5 py-2 text-sm text-[#F4F1EA] placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
               />
             </div>
 
             <div className="space-y-1">
               <label
                 htmlFor="reg-role"
-                className="block font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-700"
+                className="block font-mono text-[10px] uppercase tracking-[0.16em] text-[#9CA3AF]"
               >
                 Puesto (cupos cerrados)
               </label>
@@ -404,7 +401,7 @@ export function LoginForm({
                 onChange={(e) =>
                   setRequestedRole(e.target.value as RequestableRole)
                 }
-                className="w-full border border-neutral-300 focus:border-black focus:outline-none px-3.5 py-2 text-sm bg-white"
+                className="w-full rounded-xl border border-white/[0.08] bg-[#191D26] px-3.5 py-2 text-sm text-[#F4F1EA] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
               >
                 {REQUESTABLE_ROLES.map((r) => (
                   <option key={r} value={r}>
@@ -417,7 +414,7 @@ export function LoginForm({
             <button
               type="submit"
               disabled={loading}
-              className="w-full bg-[#1C2127] text-white hover:bg-black disabled:bg-neutral-400 transition-colors py-3 px-4 text-xs font-mono uppercase tracking-[0.18em] flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full rounded-xl bg-[#D4AF37] text-[#111317] hover:bg-[#E5C76B] disabled:opacity-50 transition-all py-3 px-4 text-xs font-mono font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-black/30"
             >
               <UserPlus className="h-3.5 w-3.5" />
               <span>
@@ -427,9 +424,9 @@ export function LoginForm({
           </form>
         )}
 
-        <div className="border-t border-neutral-200 pt-4 flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.2em] text-neutral-500">
+        <div className="border-t border-white/[0.08] pt-4 flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.2em] text-[#9CA3AF]">
           <span>LE CHIQUE // OPS</span>
-          <span className="text-black font-semibold">by ML</span>
+          <span className="text-[#E5C76B] font-semibold">by ML</span>
         </div>
       </div>
     </div>

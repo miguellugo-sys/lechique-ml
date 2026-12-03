@@ -422,15 +422,15 @@ export function MenuAlergiasView({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-4">
-        <div className="grid grid-cols-3 border border-black">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] pb-4">
+        <div className="inline-flex rounded-full bg-white/[0.04] p-1 border border-white/[0.06]">
           <button
             type="button"
             onClick={() => setTab("menu")}
-            className={`px-4 py-2 font-mono text-[11px] uppercase tracking-wider cursor-pointer ${
+            className={`rounded-full px-4 py-2 font-mono text-[11px] uppercase tracking-wider transition-all duration-200 cursor-pointer ${
               tab === "menu"
-                ? "bg-black text-white"
-                : "bg-white text-black hover:bg-neutral-100"
+                ? "bg-[#202531] text-[#F4F1EA] shadow-sm border border-white/[0.08]"
+                : "text-[#9CA3AF] hover:text-[#F4F1EA]"
             }`}
           >
             Menú de Comandas
@@ -438,10 +438,10 @@ export function MenuAlergiasView({
           <button
             type="button"
             onClick={() => setTab("alergias")}
-            className={`px-4 py-2 font-mono text-[11px] uppercase tracking-wider border-l border-black cursor-pointer ${
+            className={`rounded-full px-4 py-2 font-mono text-[11px] uppercase tracking-wider transition-all duration-200 cursor-pointer ${
               tab === "alergias"
-                ? "bg-black text-white"
-                : "bg-white text-black hover:bg-neutral-100"
+                ? "bg-[#202531] text-[#F4F1EA] shadow-sm border border-white/[0.08]"
+                : "text-[#9CA3AF] hover:text-[#F4F1EA]"
             }`}
           >
             Plantillas de Alergias
@@ -449,10 +449,10 @@ export function MenuAlergiasView({
           <button
             type="button"
             onClick={() => setTab("evento")}
-            className={`px-4 py-2 font-mono text-[11px] uppercase tracking-wider border-l border-black cursor-pointer ${
+            className={`rounded-full px-4 py-2 font-mono text-[11px] uppercase tracking-wider transition-all duration-200 cursor-pointer ${
               tab === "evento"
-                ? "bg-black text-white"
-                : "bg-white text-black hover:bg-neutral-100"
+                ? "bg-[#202531] text-[#F4F1EA] shadow-sm border border-white/[0.08]"
+                : "text-[#9CA3AF] hover:text-[#F4F1EA]"
             }`}
           >
             Menú Evento
@@ -462,7 +462,7 @@ export function MenuAlergiasView({
         <button
           type="button"
           onClick={handleDownloadJson}
-          className="border border-black bg-white px-3.5 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-neutral-100 flex items-center gap-1.5 cursor-pointer"
+          className="rounded-full border border-white/[0.1] bg-white/[0.04] text-[#CBD5E1] px-4 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-white/[0.08] hover:text-[#F4F1EA] transition-all flex items-center gap-1.5 cursor-pointer"
         >
           <Download className="h-3.5 w-3.5" />
           <span>Descargar Respaldo (JSON)</span>
@@ -472,17 +472,17 @@ export function MenuAlergiasView({
       {tab === "menu" ? (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs text-neutral-600">
-              Usa decimales en <strong>Orden</strong> (ej.{" "}
-              <code className="font-mono">3.5</code>) y define{" "}
-              <strong>Alérgenos / Ingredientes clave</strong> para cruce
+            <p className="text-xs text-[#9CA3AF]">
+              Usa decimales en <strong className="text-[#F4F1EA]">Orden</strong> (ej.{" "}
+              <code className="font-mono text-[#E5C76B]">3.5</code>) y define{" "}
+              <strong className="text-[#F4F1EA]">Alérgenos / Ingredientes clave</strong> para cruce
               automático con IA.
             </p>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={addMenuItem}
-                className="border border-black bg-white px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-neutral-100 flex items-center gap-1 cursor-pointer"
+                className="rounded-full border border-white/[0.1] bg-white/[0.04] text-[#CBD5E1] px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-white/[0.08] hover:text-[#F4F1EA] transition-all flex items-center gap-1 cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>Nuevo Tiempo</span>
@@ -491,7 +491,7 @@ export function MenuAlergiasView({
                 type="button"
                 disabled={saving}
                 onClick={() => void handleSaveMenu()}
-                className="bg-black text-white px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-neutral-800 flex items-center gap-1.5 cursor-pointer"
+                className="rounded-full bg-[#D4AF37] text-[#111317] font-semibold px-4 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-[#E5C76B] disabled:opacity-50 transition-all shadow-lg shadow-[#D4AF37]/15 flex items-center gap-1.5 cursor-pointer"
               >
                 <Save className="h-3.5 w-3.5" />
                 <span>
@@ -501,23 +501,23 @@ export function MenuAlergiasView({
             </div>
           </div>
 
-          <div className="border border-neutral-300 bg-white overflow-x-auto">
+          <div className="rounded-2xl border border-white/[0.08] bg-[#191D26] overflow-x-auto shadow-xl shadow-black/25">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-black bg-neutral-50 font-mono text-[10px] uppercase tracking-wider text-neutral-600">
-                  <th className="py-2 px-3 w-20">Orden</th>
-                  <th className="py-2 px-3 w-36">Sección</th>
-                  <th className="py-2 px-3">Platillo</th>
-                  <th className="py-2 px-3 w-64">
+                <tr className="border-b border-white/[0.08] bg-[#151820] font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
+                  <th className="py-3 px-3 w-20">Orden</th>
+                  <th className="py-3 px-3 w-36">Sección</th>
+                  <th className="py-3 px-3">Platillo</th>
+                  <th className="py-3 px-3 w-64">
                     Alérgenos / Ingredientes clave
                   </th>
-                  <th className="py-2 px-3 w-16 text-center">Activo</th>
-                  <th className="py-2 px-3 w-10"></th>
+                  <th className="py-3 px-3 w-16 text-center">Activo</th>
+                  <th className="py-3 px-3 w-10"></th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-neutral-200">
+              <tbody className="divide-y divide-white/[0.06]">
                 {draftMenu.map((item) => (
-                  <tr key={item.id}>
+                  <tr key={item.id} className="hover:bg-white/[0.02] transition-colors">
                     <td className="p-2">
                       <input
                         type="number"
@@ -532,7 +532,7 @@ export function MenuAlergiasView({
                             )
                           )
                         }
-                        className="w-16 border border-neutral-300 px-2 py-1 font-mono text-xs"
+                        className="w-16 rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] px-2.5 py-1.5 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                       />
                     </td>
                     <td className="p-2">
@@ -548,7 +548,7 @@ export function MenuAlergiasView({
                             )
                           )
                         }
-                        className="w-full border border-neutral-300 px-2 py-1 text-xs"
+                        className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                       />
                     </td>
                     <td className="p-2">
@@ -565,7 +565,7 @@ export function MenuAlergiasView({
                           )
                         }
                         placeholder="Nombre del platillo"
-                        className="w-full border border-neutral-300 px-2 py-1 text-xs"
+                        className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] placeholder:text-[#64748B] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                       />
                     </td>
                     <td className="p-2">
@@ -582,7 +582,7 @@ export function MenuAlergiasView({
                           )
                         }
                         placeholder="mariscos, camaron, cerdo, lacteos..."
-                        className="w-full border border-neutral-300 px-2 py-1 text-xs font-mono"
+                        className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] placeholder:text-[#64748B] px-2.5 py-1.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                       />
                     </td>
                     <td className="p-2 text-center">
@@ -598,14 +598,14 @@ export function MenuAlergiasView({
                             )
                           )
                         }
-                        className="accent-black h-4 w-4"
+                        className="accent-[#D4AF37] h-4 w-4 cursor-pointer"
                       />
                     </td>
                     <td className="p-2 text-right">
                       <button
                         type="button"
                         onClick={() => void handleDeleteMenuItem(item.id)}
-                        className="p-1 text-neutral-500 hover:text-black cursor-pointer"
+                        className="p-1.5 rounded-lg text-[#9CA3AF] hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -619,16 +619,16 @@ export function MenuAlergiasView({
       ) : tab === "alergias" ? (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs text-neutral-600">
-              Define cada alergia o dieta (ej. <strong>Camarón / Mariscos</strong>
-              , <strong>Sin Cerdo</strong>, <strong>Vegano</strong>) y asigna
+            <p className="text-xs text-[#9CA3AF]">
+              Define cada alergia o dieta (ej. <strong className="text-[#F4F1EA]">Camarón / Mariscos</strong>
+              , <strong className="text-[#F4F1EA]">Sin Cerdo</strong>, <strong className="text-[#F4F1EA]">Vegano</strong>) y asigna
               la sustitución exacta por tiempo afectado.
             </p>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={addAllergyTemplate}
-                className="border border-black bg-white px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-neutral-100 flex items-center gap-1 cursor-pointer"
+                className="rounded-full border border-white/[0.1] bg-white/[0.04] text-[#CBD5E1] px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-white/[0.08] hover:text-[#F4F1EA] transition-all flex items-center gap-1 cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>Nueva Plantilla</span>
@@ -637,7 +637,7 @@ export function MenuAlergiasView({
                 type="button"
                 disabled={saving}
                 onClick={() => void handleSaveAllergies()}
-                className="bg-black text-white px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-neutral-800 flex items-center gap-1.5 cursor-pointer"
+                className="rounded-full bg-[#D4AF37] text-[#111317] font-semibold px-4 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-[#E5C76B] disabled:opacity-50 transition-all shadow-lg shadow-[#D4AF37]/15 flex items-center gap-1.5 cursor-pointer"
               >
                 <Save className="h-3.5 w-3.5" />
                 <span>{saving ? "Guardando..." : "Guardar Plantillas"}</span>
@@ -656,11 +656,11 @@ export function MenuAlergiasView({
               return (
                 <div
                   key={t.id}
-                  className="border border-neutral-300 bg-white overflow-hidden"
+                  className="rounded-2xl border border-white/[0.08] bg-[#191D26] overflow-hidden shadow-xl shadow-black/25"
                 >
-                  <div className="p-3 grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center text-xs">
+                  <div className="p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-center text-xs">
                     <div className="md:col-span-3">
-                      <label className="block font-mono text-[9px] uppercase text-neutral-500 mb-0.5">
+                      <label className="block font-mono text-[9px] uppercase text-[#9CA3AF] mb-1">
                         Palabra clave
                       </label>
                       <input
@@ -676,12 +676,12 @@ export function MenuAlergiasView({
                           )
                         }
                         placeholder="camaron, mariscos, cerdo..."
-                        className="w-full border border-neutral-300 px-2 py-1 text-xs font-mono"
+                        className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] placeholder:text-[#64748B] px-2.5 py-1.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                       />
                     </div>
 
                     <div className="md:col-span-3">
-                      <label className="block font-mono text-[9px] uppercase text-neutral-500 mb-0.5">
+                      <label className="block font-mono text-[9px] uppercase text-[#9CA3AF] mb-1">
                         Etiqueta / Dieta
                       </label>
                       <input
@@ -697,12 +697,12 @@ export function MenuAlergiasView({
                           )
                         }
                         placeholder="Camarón / Mariscos"
-                        className="w-full border border-neutral-300 px-2 py-1 text-xs"
+                        className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] placeholder:text-[#64748B] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                       />
                     </div>
 
                     <div className="md:col-span-4">
-                      <label className="block font-mono text-[9px] uppercase text-neutral-500 mb-0.5">
+                      <label className="block font-mono text-[9px] uppercase text-[#9CA3AF] mb-1">
                         Regla general de sustitución
                       </label>
                       <input
@@ -721,7 +721,7 @@ export function MenuAlergiasView({
                           )
                         }
                         placeholder="Versión sin mariscos / proteína vegetal"
-                        className="w-full border border-neutral-300 px-2 py-1 text-xs"
+                        className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] placeholder:text-[#64748B] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                       />
                     </div>
 
@@ -734,7 +734,7 @@ export function MenuAlergiasView({
                             [t.id]: !prev[t.id],
                           }))
                         }
-                        className="border border-black px-2 py-1 font-mono text-[10px] uppercase hover:bg-neutral-100 flex items-center gap-1 cursor-pointer"
+                        className="rounded-full border border-[#D4AF37]/30 bg-[#D4AF37]/10 text-[#E5C76B] px-3 py-1.5 font-mono text-[10px] uppercase hover:bg-[#D4AF37]/20 transition-colors flex items-center gap-1 cursor-pointer"
                       >
                         {isExpanded ? (
                           <ChevronDown className="h-3 w-3" />
@@ -747,7 +747,7 @@ export function MenuAlergiasView({
                       <button
                         type="button"
                         onClick={() => void handleDeleteAllergy(t.id)}
-                        className="p-1.5 text-neutral-500 hover:text-black cursor-pointer"
+                        className="p-1.5 rounded-lg text-[#9CA3AF] hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -755,31 +755,31 @@ export function MenuAlergiasView({
                   </div>
 
                   {isExpanded && (
-                    <div className="border-t border-neutral-200 bg-neutral-50 p-3 space-y-2">
-                      <p className="font-mono text-[10px] uppercase tracking-wider font-semibold text-neutral-600">
+                    <div className="border-t border-white/[0.06] bg-[#151820] p-4 space-y-2.5">
+                      <p className="font-mono text-[10px] uppercase tracking-wider font-semibold text-[#CBD5E1]">
                         Sustitución exacta por tiempo afectado del menú
                       </p>
                       {sortedActiveMenu.length === 0 ? (
-                        <p className="text-xs text-neutral-500">
+                        <p className="text-xs text-[#9CA3AF]">
                           Agrega platillos en &quot;Menú de Comandas&quot;
                           primero.
                         </p>
                       ) : (
-                        <div className="divide-y divide-neutral-200 border border-neutral-200 bg-white">
+                        <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.08] bg-[#191D26]">
                           {sortedActiveMenu.map((dish) => (
                             <div
                               key={dish.id}
-                              className="p-2 grid grid-cols-1 md:grid-cols-12 gap-2 items-center text-xs"
+                              className="p-2.5 grid grid-cols-1 md:grid-cols-12 gap-2 items-center text-xs"
                             >
                               <div className="md:col-span-5">
-                                <span className="font-mono text-[10px] text-neutral-500 mr-1.5">
+                                <span className="font-mono text-[10px] text-[#E5C76B] mr-1.5">
                                   #{dish.orden}
                                 </span>
-                                <span className="font-medium">
+                                <span className="font-medium text-[#F4F1EA]">
                                   {dish.platillo}
                                 </span>
                                 {dish.alergenos && (
-                                  <span className="ml-2 font-mono text-[10px] text-neutral-500">
+                                  <span className="ml-2 font-mono text-[10px] text-[#9CA3AF]">
                                     [{dish.alergenos}]
                                   </span>
                                 )}
@@ -805,7 +805,7 @@ export function MenuAlergiasView({
                                     )
                                   }
                                   placeholder="Si afecta este tiempo, escribir platillo sustituto..."
-                                  className="w-full border border-neutral-200 px-2.5 py-1 text-xs focus:border-black focus:outline-none"
+                                  className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] placeholder:text-[#64748B] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                                 />
                               </div>
                             </div>
@@ -821,20 +821,20 @@ export function MenuAlergiasView({
         </div>
       ) : (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 border border-neutral-300 bg-neutral-50 p-4">
-            <div className="space-y-1">
-              <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 rounded-2xl border border-white/[0.08] bg-[#191D26] p-5 shadow-xl shadow-black/25">
+            <div className="space-y-1.5">
+              <label className="block font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                 Fecha del Evento
               </label>
               <input
                 type="date"
                 value={eventDate}
                 onChange={(e) => setEventDate(e.target.value)}
-                className="w-full border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-mono"
+                className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] px-3 py-1.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
               />
             </div>
-            <div className="space-y-1">
-              <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
+            <div className="space-y-1.5">
+              <label className="block font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                 Nombre del Evento
               </label>
               <input
@@ -842,11 +842,11 @@ export function MenuAlergiasView({
                 value={eventName}
                 onChange={(e) => setEventName(e.target.value)}
                 placeholder="Le Chique × Chef Invitado"
-                className="w-full border border-neutral-300 bg-white px-2.5 py-1.5 text-xs"
+                className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] placeholder:text-[#64748B] px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
               />
             </div>
-            <div className="space-y-1">
-              <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
+            <div className="space-y-1.5">
+              <label className="block font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                 Chef Invitado
               </label>
               <input
@@ -854,16 +854,16 @@ export function MenuAlergiasView({
                 value={guestChef}
                 onChange={(e) => setGuestChef(e.target.value)}
                 placeholder="Nombre del Chef Invitado"
-                className="w-full border border-neutral-300 bg-white px-2.5 py-1.5 text-xs"
+                className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] placeholder:text-[#64748B] px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
               />
             </div>
             <div className="flex items-end pb-1">
-              <label className="inline-flex items-center gap-2 font-mono text-xs uppercase cursor-pointer">
+              <label className="inline-flex items-center gap-2 font-mono text-xs uppercase text-[#F4F1EA] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={eventActive}
                   onChange={(e) => setEventActive(e.target.checked)}
-                  className="accent-black h-4 w-4"
+                  className="accent-[#D4AF37] h-4 w-4 cursor-pointer"
                 />
                 <span>Evento Activo</span>
               </label>
@@ -874,7 +874,7 @@ export function MenuAlergiasView({
             <button
               type="button"
               onClick={() => setShowQuickEventModal(true)}
-              className="border border-black bg-white px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-black hover:text-white transition-colors flex items-center gap-1.5 cursor-pointer"
+              className="rounded-full border border-[#D4AF37]/30 bg-[#D4AF37]/10 text-[#E5C76B] px-4 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-[#D4AF37]/20 transition-colors flex items-center gap-1.5 cursor-pointer"
             >
               <Sparkles className="h-3.5 w-3.5" />
               <span>PEGAR MENÚ RÁPIDO (TEXTO / PDF)</span>
@@ -884,7 +884,7 @@ export function MenuAlergiasView({
               <button
                 type="button"
                 onClick={addEventItem}
-                className="border border-black bg-white px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-neutral-100 flex items-center gap-1 cursor-pointer"
+                className="rounded-full border border-white/[0.1] bg-white/[0.04] text-[#CBD5E1] px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-white/[0.08] hover:text-[#F4F1EA] transition-all flex items-center gap-1 cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>Nuevo Tiempo</span>
@@ -893,7 +893,7 @@ export function MenuAlergiasView({
                 type="button"
                 disabled={saving}
                 onClick={() => void handleSaveEventMenu()}
-                className="bg-black text-white px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-neutral-800 flex items-center gap-1.5 cursor-pointer"
+                className="rounded-full bg-[#D4AF37] text-[#111317] font-semibold px-4 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-[#E5C76B] disabled:opacity-50 transition-all shadow-lg shadow-[#D4AF37]/15 flex items-center gap-1.5 cursor-pointer"
               >
                 <Save className="h-3.5 w-3.5" />
                 <span>{saving ? "Guardando..." : "Guardar Menú Evento"}</span>
@@ -901,24 +901,24 @@ export function MenuAlergiasView({
             </div>
           </div>
 
-          <div className="border border-neutral-300 bg-white overflow-x-auto">
+          <div className="rounded-2xl border border-white/[0.08] bg-[#191D26] overflow-x-auto shadow-xl shadow-black/25">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-black bg-neutral-50 font-mono text-[10px] uppercase tracking-wider text-neutral-600">
-                  <th className="py-2 px-3 w-20">Orden</th>
-                  <th className="py-2 px-3 w-32">Sección</th>
-                  <th className="py-2 px-3">Platillo</th>
-                  <th className="py-2 px-3 w-36">Firma / Chef</th>
-                  <th className="py-2 px-3 w-52">Alérgenos</th>
-                  <th className="py-2 px-3 w-10"></th>
+                <tr className="border-b border-white/[0.08] bg-[#151820] font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
+                  <th className="py-3 px-3 w-20">Orden</th>
+                  <th className="py-3 px-3 w-32">Sección</th>
+                  <th className="py-3 px-3">Platillo</th>
+                  <th className="py-3 px-3 w-36">Firma / Chef</th>
+                  <th className="py-3 px-3 w-52">Alérgenos</th>
+                  <th className="py-3 px-3 w-10"></th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-neutral-200">
+              <tbody className="divide-y divide-white/[0.06]">
                 {eventItems.length === 0 ? (
                   <tr>
                     <td
                       colSpan={6}
-                      className="py-8 text-center text-neutral-500"
+                      className="py-10 text-center text-[#9CA3AF]"
                     >
                       Sin tiempos en este Menú Evento. Usa &quot;PEGAR MENÚ
                       RÁPIDO (TEXTO / PDF)&quot; o &quot;Nuevo Tiempo&quot;.
@@ -926,7 +926,7 @@ export function MenuAlergiasView({
                   </tr>
                 ) : (
                   eventItems.map((it) => (
-                    <tr key={it.id}>
+                    <tr key={it.id} className="hover:bg-white/[0.02] transition-colors">
                       <td className="p-2">
                         <input
                           type="number"
@@ -941,7 +941,7 @@ export function MenuAlergiasView({
                               )
                             )
                           }
-                          className="w-16 border border-neutral-300 px-2 py-1 font-mono text-xs"
+                          className="w-16 rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] px-2.5 py-1.5 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                         />
                       </td>
                       <td className="p-2">
@@ -957,7 +957,7 @@ export function MenuAlergiasView({
                               )
                             )
                           }
-                          className="w-full border border-neutral-300 px-2 py-1 text-xs"
+                          className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                         />
                       </td>
                       <td className="p-2">
@@ -973,7 +973,7 @@ export function MenuAlergiasView({
                               )
                             )
                           }
-                          className="w-full border border-neutral-300 px-2 py-1 text-xs"
+                          className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                         />
                       </td>
                       <td className="p-2">
@@ -989,7 +989,7 @@ export function MenuAlergiasView({
                               )
                             )
                           }
-                          className="w-full border border-neutral-300 px-2 py-1 text-xs"
+                          className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                         />
                       </td>
                       <td className="p-2">
@@ -1006,7 +1006,7 @@ export function MenuAlergiasView({
                             )
                           }
                           placeholder="mariscos, cerdo, lacteos..."
-                          className="w-full border border-neutral-300 px-2 py-1 text-xs font-mono"
+                          className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] placeholder:text-[#64748B] px-2.5 py-1.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                         />
                       </td>
                       <td className="p-2 text-right">
@@ -1017,7 +1017,7 @@ export function MenuAlergiasView({
                               prev.filter((m) => m.id !== it.id)
                             )
                           }
-                          className="p-1 text-neutral-500 hover:text-black cursor-pointer"
+                          className="p-1.5 rounded-lg text-[#9CA3AF] hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -1032,16 +1032,16 @@ export function MenuAlergiasView({
       )}
 
       {showQuickEventModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white border border-black w-full max-w-lg p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-neutral-200 pb-3">
-              <h3 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="bg-[#191D26] border border-white/[0.1] rounded-3xl shadow-2xl w-full max-w-lg p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
+              <h3 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold text-[#F4F1EA]">
                 Pegar Menú Rápido · Gemini IA
               </h3>
               <button
                 type="button"
                 onClick={() => setShowQuickEventModal(false)}
-                className="p-1 hover:bg-neutral-100 cursor-pointer"
+                className="p-1.5 rounded-full text-[#9CA3AF] hover:text-[#F4F1EA] hover:bg-white/[0.06] transition-colors cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1051,10 +1051,10 @@ export function MenuAlergiasView({
               value={quickEventText}
               onChange={(e) => setQuickEventText(e.target.value)}
               placeholder="Pega aquí la lista de tiempos del menú del evento..."
-              className="w-full border border-neutral-300 p-3 text-xs font-mono"
+              className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] placeholder:text-[#64748B] p-3 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
             />
-            <div className="space-y-1">
-              <label className="block font-mono text-[10px] uppercase text-neutral-600">
+            <div className="space-y-1.5">
+              <label className="block font-mono text-[10px] uppercase text-[#9CA3AF]">
                 O subir PDF del menú del chef invitado
               </label>
               <input
@@ -1063,14 +1063,14 @@ export function MenuAlergiasView({
                 onChange={(e) =>
                   setQuickEventPdf(e.target.files?.[0] ?? null)
                 }
-                className="w-full border border-neutral-300 px-3 py-2 text-xs"
+                className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] text-[#CBD5E1] px-3 py-2 text-xs file:mr-3 file:rounded-full file:border-0 file:bg-[#D4AF37]/15 file:px-3 file:py-1 file:text-[10px] file:font-mono file:uppercase file:text-[#E5C76B]"
               />
             </div>
-            <div className="flex justify-end gap-2">
+            <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setShowQuickEventModal(false)}
-                className="border border-neutral-300 px-4 py-2 font-mono text-[11px] uppercase cursor-pointer"
+                className="rounded-full border border-white/[0.1] bg-white/[0.04] text-[#CBD5E1] px-4 py-2 font-mono text-[11px] uppercase hover:bg-white/[0.08] transition-colors cursor-pointer"
               >
                 Cancelar
               </button>
@@ -1078,7 +1078,7 @@ export function MenuAlergiasView({
                 type="button"
                 disabled={parsingEvent || (!quickEventText.trim() && !quickEventPdf)}
                 onClick={() => void handleQuickParseEventMenu()}
-                className="bg-black text-white px-4 py-2 font-mono text-[11px] uppercase disabled:bg-neutral-400 cursor-pointer"
+                className="rounded-full bg-[#D4AF37] text-[#111317] font-semibold px-5 py-2 font-mono text-[11px] uppercase hover:bg-[#E5C76B] disabled:opacity-50 transition-all shadow-lg shadow-[#D4AF37]/15 cursor-pointer"
               >
                 {parsingEvent ? "Extrayendo con IA..." : "Extraer Tiempos"}
               </button>

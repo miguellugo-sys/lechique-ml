@@ -240,69 +240,62 @@ export function ComandasDiaView({
     }
   }
 
-  // Vista restringida para cocinero / mesero (solo PAX del día y PAX futuros)
   if (restrictedPax) {
     return (
       <div className="space-y-5">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="bg-white rounded-sm p-4 border border-neutral-200 flex items-baseline justify-between">
-            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-500">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="rounded-2xl bg-[#191D26] border border-[#D4AF37]/30 p-4 flex items-baseline justify-between shadow-xl shadow-black/25">
+            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#E5C76B]">
               PAX del día ({initialDate})
             </span>
-            <span className="font-mono text-2xl font-semibold tabular-nums text-black">
+            <span className="font-mono text-2xl font-semibold tabular-nums text-[#F4F1EA]">
               {paxSummary.paxHoy}
             </span>
           </div>
-          <div className="bg-white rounded-sm p-4 border border-neutral-200 flex items-baseline justify-between">
-            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-500">
+          <div className="rounded-2xl bg-[#191D26] border border-white/[0.07] p-4 flex items-baseline justify-between shadow-xl shadow-black/25">
+            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#9CA3AF]">
               PAX futuros (&gt; hoy)
             </span>
-            <span className="font-mono text-2xl font-semibold tabular-nums text-black">
+            <span className="font-mono text-2xl font-semibold tabular-nums text-[#F4F1EA]">
               {paxSummary.paxFuturosTotal}
             </span>
           </div>
-          <div className="bg-white rounded-sm p-4 border border-neutral-200 flex items-baseline justify-between">
-            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-500">
+          <div className="rounded-2xl bg-[#191D26] border border-white/[0.07] p-4 flex items-baseline justify-between shadow-xl shadow-black/25">
+            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#9CA3AF]">
               PAX fecha ({fecha})
             </span>
-            <span className="font-mono text-2xl font-semibold tabular-nums text-black">
+            <span className="font-mono text-2xl font-semibold tabular-nums text-[#F4F1EA]">
               {totalPaxSelected}
             </span>
           </div>
         </div>
 
-        <div className="bg-white rounded-sm p-5 space-y-3">
-          <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold border-b border-neutral-200 pb-2">
+        <div className="rounded-2xl bg-[#191D26] border border-white/[0.08] p-5 space-y-3 shadow-xl shadow-black/25">
+          <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold text-[#E5C76B] border-b border-white/[0.08] pb-2.5">
             Proyección de PAX Futuros
           </h2>
           {paxSummary.futureDays.length === 0 ? (
-            <p className="text-xs text-neutral-500">
+            <p className="text-xs text-[#9CA3AF]">
               Sin fechas futuras cargadas por el momento.
             </p>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {paxSummary.futureDays.map((day) => (
                 <button
                   key={day.fecha}
                   type="button"
                   onClick={() => onFechaChange(day.fecha)}
-                  className={`border px-3.5 py-2.5 text-left transition-colors cursor-pointer space-y-1 rounded-sm ${
+                  className={`rounded-2xl border px-4 py-3 text-left transition-all cursor-pointer space-y-1.5 ${
                     fecha === day.fecha
-                      ? "border-[#1C2127] bg-[#1C2127] text-white"
-                      : "border-neutral-200 bg-white hover:border-black"
+                      ? "border-[#D4AF37]/40 bg-[#D4AF37]/15 text-[#F4F1EA]"
+                      : "border-white/[0.07] bg-[#202531] text-[#F4F1EA] hover:border-white/20"
                   }`}
                 >
                   <div className="flex items-center justify-between font-mono text-xs font-semibold">
                     <span>{day.fecha}</span>
-                    <span>{day.pax} PAX</span>
+                    <span className="text-[#E5C76B]">{day.pax} PAX</span>
                   </div>
-                  <div
-                    className={`flex gap-2 font-mono text-[10px] uppercase ${
-                      fecha === day.fecha
-                        ? "text-neutral-300"
-                        : "text-neutral-500"
-                    }`}
-                  >
+                  <div className="flex gap-2 font-mono text-[10px] uppercase text-[#9CA3AF]">
                     <span>Comida: {day.byTurno.comida}</span>
                     <span>· Cena: {day.byTurno.cena}</span>
                     <span>· Privado: {day.byTurno.evento_privado}</span>
@@ -317,16 +310,16 @@ export function ComandasDiaView({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {activeEventMenu && (
-        <div className="bg-black text-white rounded-sm px-4 py-3 flex flex-wrap items-center justify-between gap-3 border border-neutral-700">
+        <div className="rounded-2xl bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-[#F4F1EA] px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 print:hidden">
           <div className="flex items-center gap-2.5">
-            <Sparkles className="h-4 w-4 shrink-0" />
+            <Sparkles className="h-4 w-4 shrink-0 text-[#E5C76B]" />
             <div className="text-xs">
-              <span className="font-mono uppercase tracking-wider font-semibold">
+              <span className="font-mono uppercase tracking-wider font-semibold text-[#E5C76B]">
                 EVENTO ESPECIAL ACTIVO: {activeEventMenu.event_name}
               </span>
-              <span className="text-neutral-300 ml-2 font-mono text-[11px]">
+              <span className="text-[#CBD5E1] ml-2 font-mono text-[11px]">
                 ·{" "}
                 {useEventMenu
                   ? "Usando Menú Evento automáticamente"
@@ -337,20 +330,20 @@ export function ComandasDiaView({
           <button
             type="button"
             onClick={onToggleEventMenu}
-            className="border border-white px-3 py-1 font-mono text-[10px] uppercase tracking-wider hover:bg-white hover:text-black transition-colors cursor-pointer"
+            className="rounded-xl border border-[#D4AF37]/40 bg-[#191D26] px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider text-[#E5C76B] hover:bg-[#D4AF37] hover:text-[#111317] transition-all cursor-pointer"
           >
             {useEventMenu ? "Cambiar a Menú Base" : "Usar Menú Evento"}
           </button>
         </div>
       )}
 
-      {/* Barra operativa blanca sobre lienzo #232931 */}
-      <div className="bg-white rounded-sm p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+      {/* Barra operativa elevada */}
+      <div className="rounded-2xl bg-[#191D26] border border-white/[0.08] p-4 flex flex-wrap items-center justify-between gap-3 shadow-xl shadow-black/25 print:hidden">
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={onOpenNewModal}
-            className="bg-[#1C2127] text-white px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-black flex items-center gap-1.5 cursor-pointer rounded-sm"
+            className="rounded-xl bg-[#D4AF37] text-[#111317] px-3.5 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider hover:bg-[#E5C76B] flex items-center gap-1.5 cursor-pointer transition-all"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>+ Agregar Manual</span>
@@ -359,18 +352,18 @@ export function ComandasDiaView({
           <button
             type="button"
             onClick={() => setShowBriefingModal(true)}
-            className="border border-neutral-300 bg-white px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:border-black flex items-center gap-1.5 cursor-pointer rounded-sm"
+            className="rounded-xl border border-white/[0.08] bg-[#202531] text-[#F4F1EA] px-3.5 py-2 font-mono text-[11px] uppercase tracking-wider hover:border-white/20 flex items-center gap-1.5 cursor-pointer transition-all"
           >
-            <ClipboardList className="h-3.5 w-3.5" />
+            <ClipboardList className="h-3.5 w-3.5 text-[#E5C76B]" />
             <span>Pre-Briefing</span>
           </button>
 
           <button
             type="button"
             onClick={() => setShowBlank3Modal(true)}
-            className="border border-neutral-300 bg-white px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:border-black flex items-center gap-1.5 cursor-pointer rounded-sm"
+            className="rounded-xl border border-white/[0.08] bg-[#202531] text-[#F4F1EA] px-3.5 py-2 font-mono text-[11px] uppercase tracking-wider hover:border-white/20 flex items-center gap-1.5 cursor-pointer transition-all"
           >
-            <Printer className="h-3.5 w-3.5" />
+            <Printer className="h-3.5 w-3.5 text-[#9CA3AF]" />
             <span>3 en Blanco PDF</span>
           </button>
 
@@ -378,7 +371,7 @@ export function ComandasDiaView({
             type="button"
             disabled={comandas.length === 0}
             onClick={() => setShowTurno3Modal(true)}
-            className="border border-black bg-white px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-black hover:text-white disabled:opacity-40 transition-colors flex items-center gap-1.5 cursor-pointer rounded-sm"
+            className="rounded-xl border border-[#D4AF37]/30 bg-[#D4AF37]/15 text-[#E5C76B] px-3.5 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-[#D4AF37] hover:text-[#111317] disabled:opacity-40 transition-all flex items-center gap-1.5 cursor-pointer"
           >
             <Printer className="h-3.5 w-3.5" />
             <span>IMPRIMIR COMANDAS DEL TURNO (3 POR HOJA)</span>
@@ -388,7 +381,7 @@ export function ComandasDiaView({
             <button
               type="button"
               onClick={() => void onClearAll()}
-              className="border border-neutral-300 bg-white px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:border-black hover:bg-black hover:text-white transition-colors flex items-center gap-1.5 cursor-pointer rounded-sm"
+              className="rounded-xl border border-amber-400/25 bg-amber-500/10 text-amber-300 px-3.5 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-amber-500/20 transition-all flex items-center gap-1.5 cursor-pointer"
             >
               <Trash2 className="h-3.5 w-3.5" />
               <span>Limpiar Todas</span>
@@ -400,9 +393,9 @@ export function ComandasDiaView({
           type="button"
           disabled={recalculating || comandas.length === 0}
           onClick={() => void handleRecalculate()}
-          className="border border-black bg-white px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider hover:bg-black hover:text-white disabled:opacity-40 transition-colors flex items-center gap-1.5 cursor-pointer rounded-sm"
+          className="rounded-xl border border-white/[0.08] bg-[#202531] text-[#F4F1EA] px-3.5 py-2 font-mono text-[10px] uppercase tracking-wider hover:border-[#D4AF37]/40 disabled:opacity-40 transition-all flex items-center gap-1.5 cursor-pointer"
         >
-          <Sparkles className="h-3.5 w-3.5" />
+          <Sparkles className="h-3.5 w-3.5 text-[#E5C76B]" />
           <span>
             {recalculating
               ? "RE-ANALIZANDO..."
@@ -411,19 +404,19 @@ export function ComandasDiaView({
         </button>
       </div>
 
-      {/* Tarjetas blancas de detalle (sin mapa de mesas) */}
+      {/* Tarjetas de detalle Editorial Michelin */}
       {visibleComandas.length === 0 ? (
-        <div className="bg-white rounded-sm p-10 text-center space-y-2">
-          <p className="text-sm font-medium text-black">
+        <div className="rounded-2xl bg-[#191D26] border border-white/[0.08] p-12 text-center space-y-2 shadow-xl shadow-black/25 print:hidden">
+          <p className="text-sm font-medium text-[#F4F1EA]">
             No hay reservaciones cargadas para {fecha}.
           </p>
-          <p className="text-xs text-neutral-500">
+          <p className="text-xs text-[#9CA3AF]">
             Usa &quot;SUBIR PDF&quot; en la columna izquierda o &quot;+ Agregar
             Manual&quot;.
           </p>
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-4 print:hidden">
           {visibleComandas.map((comanda) => {
             const draft = getDraft(comanda);
             const allergies = comanda.alergias_limpias ?? [];
@@ -452,26 +445,26 @@ export function ComandasDiaView({
             return (
               <article
                 key={comanda.id}
-                className="bg-white rounded-sm border border-neutral-200 overflow-hidden"
+                className="rounded-2xl bg-[#191D26] border border-white/[0.08] shadow-xl shadow-black/25 overflow-hidden"
               >
-                <div className="px-5 py-3.5 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-3 bg-neutral-50">
+                <div className="px-6 py-4 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-3 bg-[#202531]/70">
                   <div className="flex flex-wrap items-center gap-2.5">
-                    <span className="font-mono text-xs font-semibold bg-[#1C2127] text-white px-2.5 py-1 rounded-sm">
+                    <span className="rounded-xl bg-[#D4AF37]/15 text-[#E5C76B] border border-[#D4AF37]/30 font-mono text-xs font-semibold px-3 py-1">
                       Mesa {comanda.mesa}
                     </span>
-                    <h3 className="text-base font-semibold tracking-tight">
+                    <h3 className="text-base font-semibold tracking-tight text-[#F4F1EA]">
                       {comanda.huesped}
                     </h3>
-                    <span className="font-mono text-xs text-neutral-600">
+                    <span className="font-mono text-xs text-[#9CA3AF]">
                       · {comanda.hora || "20:00"} ({comanda.pax} PAX)
                     </span>
                     {celebrationText && (
-                      <span className="inline-flex items-center gap-1 border border-black bg-white px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/25 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider">
                         <span>🥂 {celebrationText}</span>
                       </span>
                     )}
                     {hasAllergyAlert && (
-                      <span className="inline-flex items-center gap-1 bg-black text-white px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/25 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider">
                         <AlertTriangle className="h-3 w-3" />
                         <span>
                           {guestProfiles.length > 1
@@ -485,7 +478,7 @@ export function ComandasDiaView({
                       </span>
                     )}
                     {appliedChanges > 0 && (
-                      <span className="inline-flex items-center gap-1 border border-black bg-white px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#D4AF37]/15 text-[#E5C76B] border border-[#D4AF37]/30 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider">
                         <CheckCircle2 className="h-3 w-3" />
                         <span>{appliedChanges} cambios aplicados</span>
                       </span>
@@ -497,9 +490,9 @@ export function ComandasDiaView({
                       <button
                         type="button"
                         onClick={() => void onOpenPdf(comanda)}
-                        className="border border-neutral-300 bg-white px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider hover:border-black inline-flex items-center gap-1 cursor-pointer"
+                        className="rounded-xl border border-white/[0.1] bg-[#191D26] px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider text-[#F4F1EA] hover:bg-[#202531] inline-flex items-center gap-1 cursor-pointer"
                       >
-                        <FileText className="h-3 w-3" />
+                        <FileText className="h-3 w-3 text-[#E5C76B]" />
                         <span>VER PDF</span>
                       </button>
                     )}
@@ -513,7 +506,7 @@ export function ComandasDiaView({
                           "shift_comanda.status_updated"
                         )
                       }
-                      className="border border-black bg-white px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider"
+                      className="rounded-xl border border-white/[0.1] bg-[#12151C] px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider text-[#F4F1EA] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                     >
                       {COMANDA_ESTADOS.map((est) => (
                         <option key={est} value={est}>
@@ -526,7 +519,7 @@ export function ComandasDiaView({
                       <button
                         type="button"
                         onClick={() => void onDeleteComanda(comanda)}
-                        className="border border-neutral-300 bg-white p-1.5 text-neutral-600 hover:border-black hover:text-black cursor-pointer"
+                        className="rounded-xl border border-white/[0.08] bg-[#191D26] p-1.5 text-[#9CA3AF] hover:text-amber-300 hover:border-amber-400/30 cursor-pointer transition-colors"
                         title="Eliminar reserva"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -535,10 +528,10 @@ export function ComandasDiaView({
                   </div>
                 </div>
 
-                <div className="p-5 space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                <div className="p-6 space-y-5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                     <div className="space-y-1">
-                      <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-500">
+                      <label className="block font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                         Mesa
                       </label>
                       <input
@@ -547,11 +540,11 @@ export function ComandasDiaView({
                         onChange={(e) =>
                           updateDraft(comanda.id, { mesa: e.target.value })
                         }
-                        className="w-full border border-neutral-300 px-2.5 py-1.5 text-xs font-mono focus:border-black focus:outline-none"
+                        className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] px-3.5 py-2 text-xs font-mono text-[#F4F1EA] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-500">
+                      <label className="block font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                         Hora
                       </label>
                       <input
@@ -560,11 +553,11 @@ export function ComandasDiaView({
                         onChange={(e) =>
                           updateDraft(comanda.id, { hora: e.target.value })
                         }
-                        className="w-full border border-neutral-300 px-2.5 py-1.5 text-xs font-mono focus:border-black focus:outline-none"
+                        className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] px-3.5 py-2 text-xs font-mono text-[#F4F1EA] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-500">
+                      <label className="block font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                         Categoría
                       </label>
                       <select
@@ -572,14 +565,14 @@ export function ComandasDiaView({
                         onChange={(e) =>
                           updateDraft(comanda.id, { categoria: e.target.value })
                         }
-                        className="w-full border border-neutral-300 px-2.5 py-1.5 text-xs font-mono bg-white focus:border-black focus:outline-none"
+                        className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] px-3.5 py-2 text-xs font-mono text-[#F4F1EA] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                       >
                         <option value="HUÉSPED XCARET">HUÉSPED XCARET</option>
                         <option value="PREFERENTE">PREFERENTE</option>
                       </select>
                     </div>
                     <div className="space-y-1">
-                      <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-500">
+                      <label className="block font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                         Habitación
                       </label>
                       <input
@@ -590,12 +583,12 @@ export function ComandasDiaView({
                             habitacion: e.target.value,
                           })
                         }
-                        placeholder="Ej. 4120"
-                        className="w-full border border-neutral-300 px-2.5 py-1.5 text-xs font-mono focus:border-black focus:outline-none"
+                        placeholder="Ej. 4460"
+                        className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] px-3.5 py-2 text-xs font-mono text-[#F4F1EA] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-500">
+                      <label className="block font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                         Mesero
                       </label>
                       <input
@@ -605,11 +598,11 @@ export function ComandasDiaView({
                           updateDraft(comanda.id, { mesero: e.target.value })
                         }
                         placeholder="Asignado"
-                        className="w-full border border-neutral-300 px-2.5 py-1.5 text-xs focus:border-black focus:outline-none"
+                        className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] px-3.5 py-2 text-xs text-[#F4F1EA] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-500">
+                      <label className="block font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                         Alergias / Preferencias
                       </label>
                       <input
@@ -623,12 +616,12 @@ export function ComandasDiaView({
                               .filter(Boolean),
                           })
                         }
-                        placeholder="Ej. 1 no come cerdo, 1 alergia camaron..."
-                        className="w-full border border-neutral-300 px-2.5 py-1.5 text-xs focus:border-black focus:outline-none"
+                        placeholder="Ej. 1 no come cerdo..."
+                        className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] px-3.5 py-2 text-xs text-[#F4F1EA] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-500">
+                      <label className="block font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                         Celebración
                       </label>
                       <input
@@ -639,12 +632,12 @@ export function ComandasDiaView({
                             celebraciones: e.target.value,
                           })
                         }
-                        placeholder="Aniversario, Luna de miel, Cumpleaños..."
-                        className="w-full border border-neutral-300 px-2.5 py-1.5 text-xs focus:border-black focus:outline-none"
+                        placeholder="Aniversario, Luna de miel..."
+                        className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] px-3.5 py-2 text-xs text-[#F4F1EA] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-500">
+                      <label className="block font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                         Notas Administrativas
                       </label>
                       <input
@@ -653,120 +646,123 @@ export function ComandasDiaView({
                         onChange={(e) =>
                           updateDraft(comanda.id, { notas: e.target.value })
                         }
-                        className="w-full border border-neutral-300 px-2.5 py-1.5 text-xs focus:border-black focus:outline-none"
+                        className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] px-3.5 py-2 text-xs text-[#F4F1EA] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                       />
                     </div>
                   </div>
 
                   {/* Desglose por Comensal */}
-                  <div className="space-y-3">
-                    <p className="font-mono text-[10px] uppercase tracking-[0.16em] font-semibold text-neutral-700">
-                      Desglose por Comensal ({comanda.pax} PAX)
-                    </p>
+                  {(standardPax > 0 || guestProfiles.length > 0) && (
+                    <div className="space-y-3">
+                      <p className="font-mono text-[10px] uppercase tracking-[0.16em] font-semibold text-[#E5C76B]">
+                        Desglose por Comensal ({comanda.pax} PAX)
+                      </p>
 
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                      {standardPax > 0 && (
-                        <div className="border border-neutral-300 bg-neutral-50 p-3 space-y-1.5">
-                          <div className="flex items-center justify-between border-b border-neutral-200 pb-1.5 font-mono text-[11px] font-semibold">
-                            <span>
-                              {standardPax} PAX · Menú Degustación Estándar
-                            </span>
-                            <span className="text-neutral-500">SIN CAMBIOS</span>
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                        {standardPax > 0 && (
+                          <div className="rounded-2xl border border-white/[0.07] bg-[#202531] p-4 space-y-1.5">
+                            <div className="flex items-center justify-between border-b border-white/[0.08] pb-2 font-mono text-[11px] font-semibold text-[#F4F1EA]">
+                              <span>
+                                {standardPax} PAX · Menú Degustación Estándar
+                              </span>
+                              <span className="text-[#9CA3AF]">SIN CAMBIOS</span>
+                            </div>
+                            <p className="text-[11px] text-[#9CA3AF]">
+                              Menú completo de {activeMenu.length} tiempos sin
+                              restricciones.
+                            </p>
                           </div>
-                          <p className="text-[11px] text-neutral-600">
-                            Menú completo de {activeMenu.length} tiempos sin
-                            restricciones.
-                          </p>
-                        </div>
-                      )}
+                        )}
 
-                      {guestProfiles.map((gp, gpIdx) => (
-                        <div
-                          key={`${gp.guest_label}-${gpIdx}`}
-                          className="border border-black bg-white p-3 space-y-2"
-                        >
-                          <div className="flex items-center justify-between border-b border-black pb-1.5">
-                            <span className="font-mono text-[11px] font-semibold uppercase">
-                              {gp.guest_label} · {gp.allergy}
-                            </span>
-                            <span className="bg-black text-white font-mono text-[9px] px-1.5 py-0.5 uppercase">
-                              {gp.changes.length} cambios
-                            </span>
-                          </div>
+                        {guestProfiles.map((gp, gpIdx) => (
+                          <div
+                            key={`${gp.guest_label}-${gpIdx}`}
+                            className="rounded-2xl border border-amber-400/25 bg-[#202531] p-4 space-y-2"
+                          >
+                            <div className="flex items-center justify-between border-b border-white/[0.08] pb-2">
+                              <span className="font-mono text-[11px] font-semibold uppercase text-amber-300">
+                                {gp.guest_label} · {gp.allergy}
+                              </span>
+                              <span className="rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/25 font-mono text-[9px] px-2 py-0.5 uppercase">
+                                {gp.changes.length} cambios
+                              </span>
+                            </div>
 
-                          <div className="space-y-1 text-[11px]">
-                            {activeMenu.map((dish) => {
-                              const change = gp.changes.find(
-                                (ch) =>
-                                  Number(ch.sort_order) === Number(dish.orden) ||
-                                  ch.original_dish.toLowerCase() ===
-                                    dish.platillo.toLowerCase()
-                              );
-                              return (
-                                <div
-                                  key={dish.id}
-                                  className={`flex items-baseline justify-between gap-2 px-1.5 py-0.5 ${
-                                    change ? "bg-neutral-100" : ""
-                                  }`}
-                                >
-                                  <span className="font-mono text-[10px] text-neutral-500 shrink-0">
-                                    #{dish.orden}
-                                  </span>
-                                  {change ? (
-                                    <div className="flex-1 text-right">
-                                      <span className="line-through text-neutral-400 mr-1.5">
+                            <div className="space-y-1 text-[11px]">
+                              {activeMenu.map((dish) => {
+                                const change = gp.changes.find(
+                                  (ch) =>
+                                    Number(ch.sort_order) ===
+                                      Number(dish.orden) ||
+                                    ch.original_dish.toLowerCase() ===
+                                      dish.platillo.toLowerCase()
+                                );
+                                return (
+                                  <div
+                                    key={dish.id}
+                                    className={`flex items-baseline justify-between gap-2 px-2 py-0.5 rounded-lg ${
+                                      change ? "bg-amber-500/10" : ""
+                                    }`}
+                                  >
+                                    <span className="font-mono text-[10px] text-[#9CA3AF] shrink-0">
+                                      #{dish.orden}
+                                    </span>
+                                    {change ? (
+                                      <div className="flex-1 text-right">
+                                        <span className="line-through text-neutral-500 mr-1.5">
+                                          {dish.platillo}
+                                        </span>
+                                        <span className="font-semibold text-[#E5C76B]">
+                                          → {change.replacement_dish}
+                                        </span>
+                                      </div>
+                                    ) : (
+                                      <span className="flex-1 text-right text-[#CBD5E1] truncate">
                                         {dish.platillo}
                                       </span>
-                                      <span className="font-semibold text-black">
-                                        → {change.replacement_dish}
-                                      </span>
-                                    </div>
-                                  ) : (
-                                    <span className="flex-1 text-right text-neutral-700 truncate">
-                                      {dish.platillo}
-                                    </span>
-                                  )}
-                                </div>
-                              );
-                            })}
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        ))}
+                      </div>
                     </div>
-                  </div>
+                  )}
 
-                  {/* Tiempos del menú degustación agrupados por sección (edición directa) */}
-                  <div className="space-y-2">
-                    <p className="font-mono text-[10px] uppercase tracking-[0.16em] font-semibold text-neutral-700">
+                  {/* Cambios por Platillo agrupados por sección */}
+                  <div className="space-y-2.5">
+                    <p className="font-mono text-[10px] uppercase tracking-[0.16em] font-semibold text-[#E5C76B]">
                       Cambios por Platillo · Menú Degustación (
                       {activeMenu.length} tiempos)
                     </p>
                     {activeMenu.length === 0 ? (
-                      <p className="text-xs text-neutral-500 border border-dashed border-neutral-300 p-3">
+                      <p className="text-xs text-[#9CA3AF] rounded-xl border border-dashed border-white/15 p-4">
                         No hay platillos cargados en{" "}
                         <code className="font-mono">menu_items</code>. Agrégalos
                         en &quot;Menú y Alergias&quot;.
                       </p>
                     ) : (
-                      <div className="border border-neutral-200 divide-y divide-neutral-200">
+                      <div className="rounded-2xl border border-white/[0.08] bg-[#12151C] divide-y divide-white/[0.06] overflow-hidden">
                         {groupedMenuSections.map(([sectionName, dishes]) => (
                           <div key={sectionName}>
-                            <div className="bg-neutral-100 px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-neutral-700 border-b border-neutral-200">
+                            <div className="bg-[#202531] px-4 py-2 font-mono text-[10px] font-bold uppercase tracking-wider text-[#E5C76B]">
                               {sectionName}
                             </div>
-                            <div className="divide-y divide-neutral-100">
+                            <div className="divide-y divide-white/[0.05]">
                               {dishes.map((item) => {
                                 const subVal =
                                   (draft.sustituciones ?? {})[item.id] ?? "";
                                 return (
                                   <div
                                     key={item.id}
-                                    className="px-3 py-2 grid grid-cols-1 md:grid-cols-12 gap-2 items-center text-xs"
+                                    className="px-4 py-2.5 grid grid-cols-1 md:grid-cols-12 gap-2 items-center text-xs"
                                   >
-                                    <div className="md:col-span-1 font-mono text-[11px] text-neutral-500">
+                                    <div className="md:col-span-1 font-mono text-[11px] text-[#9CA3AF]">
                                       #{item.orden}
                                     </div>
-                                    <div className="md:col-span-5 font-medium">
+                                    <div className="md:col-span-5 font-medium text-[#F4F1EA]">
                                       {item.platillo}
                                     </div>
                                     <div className="md:col-span-6">
@@ -782,7 +778,7 @@ export function ComandasDiaView({
                                           })
                                         }
                                         placeholder="Ej. * sin castacan, * solo pulpo..."
-                                        className="w-full border border-neutral-200 px-2.5 py-1 text-xs focus:border-black focus:outline-none"
+                                        className="w-full rounded-xl border border-white/[0.08] bg-[#191D26] px-3 py-1.5 text-xs text-[#F4F1EA] placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                                       />
                                     </div>
                                   </div>
@@ -799,7 +795,7 @@ export function ComandasDiaView({
                     <button
                       type="button"
                       onClick={() => void handleSaveCard(comanda)}
-                      className="bg-[#1C2127] text-white px-4 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-black cursor-pointer rounded-sm"
+                      className="rounded-xl bg-[#D4AF37] text-[#111317] px-5 py-2.5 font-mono text-[11px] font-semibold uppercase tracking-wider hover:bg-[#E5C76B] cursor-pointer transition-all shadow-lg shadow-black/25"
                     >
                       GUARDAR CAMBIOS
                     </button>
@@ -813,9 +809,9 @@ export function ComandasDiaView({
 
       {/* Modal: Pre-Briefing */}
       {fullAccess && showBriefingModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white border border-black w-full max-w-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-black pb-3">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="bg-white text-black rounded-2xl border border-neutral-300 w-full max-w-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-black pb-3 print:hidden">
               <div>
                 <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold">
                   PRE-BRIEFING DE SERVICIO · {fecha}
@@ -832,7 +828,7 @@ export function ComandasDiaView({
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="bg-black text-white px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer"
+                  className="rounded-xl bg-black text-white px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer"
                 >
                   <Printer className="h-3 w-3" />
                   <span>Imprimir</span>
@@ -868,23 +864,6 @@ export function ComandasDiaView({
                       🥂 <strong>Celebración:</strong> {c.celebraciones}
                     </p>
                   )}
-                  {(c.guest_profiles ?? []).length > 0 && (
-                    <div className="mt-1.5 space-y-1 border-t border-neutral-200 pt-1.5">
-                      {(c.guest_profiles ?? []).map((gp, idx) => (
-                        <div key={idx} className="text-[11px]">
-                          <span className="font-mono font-semibold">
-                            {gp.guest_label} ({gp.allergy}):
-                          </span>{" "}
-                          {gp.changes
-                            .map(
-                              (ch) =>
-                                `${ch.original_dish} → ${ch.replacement_dish}`
-                            )
-                            .join(" · ") || "Sin sustituciones"}
-                        </div>
-                      ))}
-                    </div>
-                  )}
                 </div>
               ))}
             </div>
@@ -892,11 +871,11 @@ export function ComandasDiaView({
         </div>
       )}
 
-      {/* Modal: 3 en Blanco PDF (estilo Comandas_Le_Chique) */}
+      {/* Modal: 3 en Blanco PDF (fondo blanco limpio para impresión económica) */}
       {fullAccess && showBlank3Modal && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-center justify-center p-4">
           <style>{`@media print { @page { size: letter landscape; margin: 6mm; } }`}</style>
-          <div className="bg-white border border-black w-full max-w-6xl p-5 space-y-4 max-h-[92vh] overflow-y-auto">
+          <div className="bg-white text-black rounded-2xl w-full max-w-6xl p-5 space-y-4 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-black pb-3 print:hidden">
               <div>
                 <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold">
@@ -913,7 +892,7 @@ export function ComandasDiaView({
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="bg-black text-white px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer"
+                  className="rounded-xl bg-black text-white px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer"
                 >
                   <Printer className="h-3 w-3" />
                   <span>Imprimir / Guardar PDF</span>
@@ -985,9 +964,9 @@ export function ComandasDiaView({
 
       {/* Modal: IMPRIMIR COMANDAS DEL TURNO (3 POR HOJA) */}
       {fullAccess && showTurno3Modal && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-center justify-center p-4">
           <style>{`@media print { @page { size: letter landscape; margin: 6mm; } }`}</style>
-          <div className="bg-white border border-black w-full max-w-6xl p-5 space-y-5 max-h-[92vh] overflow-y-auto">
+          <div className="bg-white text-black rounded-2xl w-full max-w-6xl p-5 space-y-5 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-black pb-3 print:hidden">
               <div>
                 <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold">
@@ -1005,7 +984,7 @@ export function ComandasDiaView({
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="bg-black text-white px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer"
+                  className="rounded-xl bg-black text-white px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer"
                 >
                   <Printer className="h-3 w-3" />
                   <span>Imprimir / Guardar PDF</span>
@@ -1096,8 +1075,6 @@ export function ComandasDiaView({
           </div>
         </div>
       )}
-
-      {/* Fin modales */}
     </div>
   );
 }

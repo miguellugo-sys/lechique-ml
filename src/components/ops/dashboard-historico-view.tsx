@@ -161,32 +161,34 @@ export function DashboardHistoricoView({
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 print:bg-white print:text-black">
       {/* Selector de periodo + descarga */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] pb-4 print:hidden">
         <div className="flex flex-wrap items-center gap-2">
-          {(
-            [
-              { key: "hoy", label: "Hoy" },
-              { key: "ayer", label: "Ayer" },
-              { key: "7d", label: "Últimos 7 días" },
-              { key: "30d", label: "Últimos 30 días" },
-              { key: "custom", label: "Rango personalizado" },
-            ] as const
-          ).map((p) => (
-            <button
-              key={p.key}
-              type="button"
-              onClick={() => applyPreset(p.key)}
-              className={`border px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider cursor-pointer ${
-                preset === p.key
-                  ? "border-black bg-black text-white"
-                  : "border-neutral-300 bg-white text-black hover:border-black"
-              }`}
-            >
-              {p.label}
-            </button>
-          ))}
+          <div className="flex flex-wrap items-center rounded-full bg-white/[0.04] p-1 border border-white/[0.06] gap-1">
+            {(
+              [
+                { key: "hoy", label: "Hoy" },
+                { key: "ayer", label: "Ayer" },
+                { key: "7d", label: "Últimos 7 días" },
+                { key: "30d", label: "Últimos 30 días" },
+                { key: "custom", label: "Rango personalizado" },
+              ] as const
+            ).map((p) => (
+              <button
+                key={p.key}
+                type="button"
+                onClick={() => applyPreset(p.key)}
+                className={`rounded-full px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-wider transition-all duration-200 cursor-pointer ${
+                  preset === p.key
+                    ? "bg-[#202531] text-[#F4F1EA] shadow-sm border border-white/[0.08]"
+                    : "text-[#9CA3AF] hover:text-[#F4F1EA]"
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
 
           {preset === "custom" && (
             <div className="flex items-center gap-1.5">
@@ -194,14 +196,14 @@ export function DashboardHistoricoView({
                 type="date"
                 value={fromDate}
                 onChange={(e) => setFromDate(e.target.value)}
-                className="border border-neutral-300 px-2 py-1 text-xs font-mono"
+                className="rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] px-2.5 py-1.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
               />
-              <span className="font-mono text-xs">—</span>
+              <span className="font-mono text-xs text-[#9CA3AF]">—</span>
               <input
                 type="date"
                 value={toDate}
                 onChange={(e) => setToDate(e.target.value)}
-                className="border border-neutral-300 px-2 py-1 text-xs font-mono"
+                className="rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] px-2.5 py-1.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
               />
             </div>
           )}
@@ -211,7 +213,7 @@ export function DashboardHistoricoView({
           <button
             type="button"
             onClick={() => void fetchHistory()}
-            className="border border-neutral-300 bg-white p-2 hover:border-black cursor-pointer"
+            className="rounded-full border border-white/[0.1] bg-white/[0.04] text-[#CBD5E1] p-2.5 hover:bg-white/[0.08] hover:text-[#F4F1EA] transition-colors cursor-pointer"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
@@ -220,7 +222,7 @@ export function DashboardHistoricoView({
           <button
             type="button"
             onClick={() => window.print()}
-            className="bg-black text-white px-3.5 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-neutral-800 flex items-center gap-1.5 cursor-pointer"
+            className="rounded-full bg-[#D4AF37] text-[#111317] font-semibold px-4 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-[#E5C76B] transition-all shadow-lg shadow-[#D4AF37]/15 flex items-center gap-1.5 cursor-pointer"
           >
             <Printer className="h-3.5 w-3.5" />
             <span>DESCARGAR REPORTE GENERAL (PDF)</span>
@@ -229,14 +231,14 @@ export function DashboardHistoricoView({
       </div>
 
       {/* Pestañas */}
-      <div className="grid grid-cols-2 max-w-md border border-black">
+      <div className="inline-flex rounded-full bg-white/[0.04] p-1 border border-white/[0.06] print:hidden">
         <button
           type="button"
           onClick={() => setTab("cierre")}
-          className={`py-2 font-mono text-[11px] uppercase tracking-wider cursor-pointer ${
+          className={`rounded-full px-4 py-2 font-mono text-[11px] uppercase tracking-wider transition-all duration-200 cursor-pointer ${
             tab === "cierre"
-              ? "bg-black text-white"
-              : "bg-white text-black hover:bg-neutral-100"
+              ? "bg-[#202531] text-[#F4F1EA] shadow-sm border border-white/[0.08]"
+              : "text-[#9CA3AF] hover:text-[#F4F1EA]"
           }`}
         >
           Cierre General (Cocina)
@@ -244,10 +246,10 @@ export function DashboardHistoricoView({
         <button
           type="button"
           onClick={() => setTab("caja")}
-          className={`py-2 font-mono text-[11px] uppercase tracking-wider border-l border-black cursor-pointer ${
+          className={`rounded-full px-4 py-2 font-mono text-[11px] uppercase tracking-wider transition-all duration-200 cursor-pointer ${
             tab === "caja"
-              ? "bg-black text-white"
-              : "bg-white text-black hover:bg-neutral-100"
+              ? "bg-[#202531] text-[#F4F1EA] shadow-sm border border-white/[0.08]"
+              : "text-[#9CA3AF] hover:text-[#F4F1EA]"
           }`}
         >
           Historial Caja / Hostess
@@ -255,54 +257,54 @@ export function DashboardHistoricoView({
       </div>
 
       {/* KPIs globales */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="border border-neutral-300 bg-white p-3.5">
-          <p className="font-mono text-[10px] uppercase tracking-wider text-neutral-500">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="rounded-2xl border border-white/[0.08] bg-[#191D26] p-4 shadow-xl shadow-black/25 print:border-neutral-300 print:bg-white print:shadow-none">
+          <p className="font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF] print:text-neutral-600">
             Comensales PAX
           </p>
-          <p className="font-mono text-xl font-semibold tabular-nums mt-1">
+          <p className="font-mono text-xl font-semibold tabular-nums mt-1.5 text-[#F4F1EA] print:text-black">
             {summary.pax}
           </p>
         </div>
-        <div className="border border-black bg-black text-white p-3.5">
-          <p className="font-mono text-[10px] uppercase tracking-wider text-neutral-400">
+        <div className="rounded-2xl border border-[#D4AF37]/30 bg-gradient-to-br from-[#202531] to-[#191D26] p-4 shadow-xl shadow-black/25 print:border-black print:bg-white print:shadow-none">
+          <p className="font-mono text-[10px] uppercase tracking-wider text-[#E5C76B] print:text-neutral-600">
             Ingreso Total
           </p>
-          <p className="font-mono text-xl font-semibold tabular-nums mt-1">
+          <p className="font-mono text-xl font-semibold tabular-nums mt-1.5 text-[#E5C76B] print:text-black">
             ${summary.total.toLocaleString("es-MX")}
           </p>
         </div>
-        <div className="border border-neutral-300 bg-white p-3.5">
-          <p className="font-mono text-[10px] uppercase tracking-wider text-neutral-500">
+        <div className="rounded-2xl border border-white/[0.08] bg-[#191D26] p-4 shadow-xl shadow-black/25 print:border-neutral-300 print:bg-white print:shadow-none">
+          <p className="font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF] print:text-neutral-600">
             Ticket Promedio
           </p>
-          <p className="font-mono text-xl font-semibold tabular-nums mt-1">
+          <p className="font-mono text-xl font-semibold tabular-nums mt-1.5 text-[#F4F1EA] print:text-black">
             ${summary.ticket.toFixed(2)}
           </p>
         </div>
-        <div className="border border-neutral-300 bg-white p-3.5">
-          <p className="font-mono text-[10px] uppercase tracking-wider text-neutral-500">
+        <div className="rounded-2xl border border-white/[0.08] bg-[#191D26] p-4 shadow-xl shadow-black/25 print:border-neutral-300 print:bg-white print:shadow-none">
+          <p className="font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF] print:text-neutral-600">
             Ocupación Promedio
           </p>
-          <p className="font-mono text-xl font-semibold tabular-nums mt-1">
+          <p className="font-mono text-xl font-semibold tabular-nums mt-1.5 text-[#F4F1EA] print:text-black">
             {summary.ocupacion.toFixed(1)}%
           </p>
         </div>
       </div>
 
-      {/* Gráfica de barras monocromática */}
-      <section className="border border-neutral-300 bg-white p-4 space-y-3">
-        <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-[0.16em] font-semibold">
-          <BarChart3 className="h-4 w-4" />
+      {/* Gráfica de barras */}
+      <section className="rounded-2xl border border-white/[0.08] bg-[#191D26] p-5 space-y-3 shadow-xl shadow-black/25 print:border-neutral-300 print:bg-white print:shadow-none">
+        <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-[0.16em] font-semibold text-[#F4F1EA] print:text-black">
+          <BarChart3 className="h-4 w-4 text-[#D4AF37] print:text-black" />
           <span>Tendencia de Ventas Diarias</span>
         </div>
 
         {summary.bars.length === 0 ? (
-          <p className="text-xs text-neutral-500 py-6 text-center">
+          <p className="text-xs text-[#9CA3AF] py-6 text-center print:text-neutral-500">
             Sin datos en el periodo {fromDate} a {toDate}.
           </p>
         ) : (
-          <div className="h-44 flex items-end gap-2 pt-4 border-b border-black pb-2 overflow-x-auto">
+          <div className="h-44 flex items-end gap-2 pt-4 border-b border-white/[0.1] pb-2 overflow-x-auto print:border-black">
             {summary.bars.map((bar, idx) => {
               const heightPct = Math.max(
                 6,
@@ -311,16 +313,16 @@ export function DashboardHistoricoView({
               return (
                 <div
                   key={`${bar.label}-${idx}`}
-                  className="flex-1 min-w-[44px] flex flex-col items-center gap-1"
+                  className="flex-1 min-w-[44px] flex flex-col items-center gap-1.5"
                 >
-                  <span className="font-mono text-[9px] text-neutral-600 tabular-nums">
+                  <span className="font-mono text-[9px] text-[#CBD5E1] tabular-nums print:text-neutral-600">
                     ${Math.round(bar.value).toLocaleString("es-MX")}
                   </span>
                   <div
                     style={{ height: `${heightPct}%` }}
-                    className="w-full max-w-[36px] bg-black transition-all"
+                    className="w-full max-w-[36px] rounded-t-lg bg-gradient-to-t from-[#B89225] to-[#E5C76B] transition-all print:bg-black"
                   />
-                  <span className="font-mono text-[9px] text-neutral-600">
+                  <span className="font-mono text-[9px] text-[#9CA3AF] print:text-neutral-600">
                     {bar.label}
                   </span>
                 </div>
@@ -331,44 +333,44 @@ export function DashboardHistoricoView({
       </section>
 
       {/* Tabla detallada */}
-      <div className="border border-neutral-300 bg-white overflow-x-auto">
+      <div className="rounded-2xl border border-white/[0.08] bg-[#191D26] overflow-x-auto shadow-xl shadow-black/25 print:border-neutral-300 print:bg-white print:shadow-none">
         {tab === "cierre" ? (
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-black bg-neutral-50 font-mono text-[10px] uppercase tracking-wider text-neutral-600">
-                <th className="py-2.5 px-3">Fecha</th>
-                <th className="py-2.5 px-3 text-right">PAX</th>
-                <th className="py-2.5 px-3 text-right">Alimentos ($)</th>
-                <th className="py-2.5 px-3 text-right">Bebidas ($)</th>
-                <th className="py-2.5 px-3 text-right">Total ($)</th>
-                <th className="py-2.5 px-3 text-right">Ocupación</th>
-                <th className="py-2.5 px-3">Chef / Gerente</th>
+              <tr className="border-b border-white/[0.08] bg-[#151820] font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF] print:border-black print:bg-neutral-50 print:text-neutral-600">
+                <th className="py-3 px-3.5">Fecha</th>
+                <th className="py-3 px-3.5 text-right">PAX</th>
+                <th className="py-3 px-3.5 text-right">Alimentos ($)</th>
+                <th className="py-3 px-3.5 text-right">Bebidas ($)</th>
+                <th className="py-3 px-3.5 text-right">Total ($)</th>
+                <th className="py-3 px-3.5 text-right">Ocupación</th>
+                <th className="py-3 px-3.5">Chef / Gerente</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-neutral-200">
+            <tbody className="divide-y divide-white/[0.06] text-[#F4F1EA] print:divide-neutral-200 print:text-black">
               {closures.map((c) => {
                 const total =
                   (Number(c.venta_alimentos) || 0) +
                   (Number(c.venta_bebidas) || 0);
                 return (
-                  <tr key={c.fecha}>
-                    <td className="py-2.5 px-3 font-mono">{c.fecha}</td>
-                    <td className="py-2.5 px-3 text-right font-mono">
+                  <tr key={c.fecha} className="hover:bg-white/[0.02] transition-colors">
+                    <td className="py-2.5 px-3.5 font-mono">{c.fecha}</td>
+                    <td className="py-2.5 px-3.5 text-right font-mono">
                       {c.comensales_pax}
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono">
+                    <td className="py-2.5 px-3.5 text-right font-mono">
                       ${Number(c.venta_alimentos).toLocaleString("es-MX")}
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono">
+                    <td className="py-2.5 px-3.5 text-right font-mono">
                       ${Number(c.venta_bebidas).toLocaleString("es-MX")}
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono font-semibold">
+                    <td className="py-2.5 px-3.5 text-right font-mono font-semibold text-[#E5C76B] print:text-black">
                       ${total.toLocaleString("es-MX")}
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono">
+                    <td className="py-2.5 px-3.5 text-right font-mono">
                       {c.ocupacion_pct}%
                     </td>
-                    <td className="py-2.5 px-3">
+                    <td className="py-2.5 px-3.5 text-[#CBD5E1] print:text-black">
                       {c.chef_turno || "—"} / {c.gerente_turno || "—"}
                     </td>
                   </tr>
@@ -379,32 +381,32 @@ export function DashboardHistoricoView({
         ) : (
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-black bg-neutral-50 font-mono text-[10px] uppercase tracking-wider text-neutral-600">
-                <th className="py-2.5 px-3">Fecha</th>
-                <th className="py-2.5 px-3">Turno</th>
-                <th className="py-2.5 px-3 text-right">PAX</th>
-                <th className="py-2.5 px-3 text-right">Alimentos ($)</th>
-                <th className="py-2.5 px-3 text-right">Bebidas ($)</th>
-                <th className="py-2.5 px-3 text-right">Total General ($)</th>
+              <tr className="border-b border-white/[0.08] bg-[#151820] font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF] print:border-black print:bg-neutral-50 print:text-neutral-600">
+                <th className="py-3 px-3.5">Fecha</th>
+                <th className="py-3 px-3.5">Turno</th>
+                <th className="py-3 px-3.5 text-right">PAX</th>
+                <th className="py-3 px-3.5 text-right">Alimentos ($)</th>
+                <th className="py-3 px-3.5 text-right">Bebidas ($)</th>
+                <th className="py-3 px-3.5 text-right">Total General ($)</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-neutral-200">
+            <tbody className="divide-y divide-white/[0.06] text-[#F4F1EA] print:divide-neutral-200 print:text-black">
               {cashReports.map((r) => (
-                <tr key={`${r.fecha}-${r.turno}`}>
-                  <td className="py-2.5 px-3 font-mono">{r.fecha}</td>
-                  <td className="py-2.5 px-3 font-mono uppercase">
+                <tr key={`${r.fecha}-${r.turno}`} className="hover:bg-white/[0.02] transition-colors">
+                  <td className="py-2.5 px-3.5 font-mono">{r.fecha}</td>
+                  <td className="py-2.5 px-3.5 font-mono uppercase">
                     {TURNO_LABELS[r.turno]}
                   </td>
-                  <td className="py-2.5 px-3 text-right font-mono">
+                  <td className="py-2.5 px-3.5 text-right font-mono">
                     {r.pax_total}
                   </td>
-                  <td className="py-2.5 px-3 text-right font-mono">
+                  <td className="py-2.5 px-3.5 text-right font-mono">
                     ${Number(r.total_alimentos).toLocaleString("es-MX")}
                   </td>
-                  <td className="py-2.5 px-3 text-right font-mono">
+                  <td className="py-2.5 px-3.5 text-right font-mono">
                     ${Number(r.total_bebidas).toLocaleString("es-MX")}
                   </td>
-                  <td className="py-2.5 px-3 text-right font-mono font-semibold">
+                  <td className="py-2.5 px-3.5 text-right font-mono font-semibold text-[#E5C76B] print:text-black">
                     ${Number(r.total_general).toLocaleString("es-MX")}
                   </td>
                 </tr>

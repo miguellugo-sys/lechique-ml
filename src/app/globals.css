@@ -1,11 +1,11 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #000000;
-  --muted: #666666;
-  --surface: #f7f7f7;
-  --border: #e2e2e2;
+  --background: #0e1015;
+  --foreground: #f4f1ea;
+  --muted: #9ca3af;
+  --surface: #191d26;
+  --border: rgba(255, 255, 255, 0.08);
   --font-sans-stack: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono-stack: "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
 }
@@ -24,8 +24,27 @@ body {
 }
 
 input[type="date"]::-webkit-calendar-picker-indicator {
-  filter: grayscale(100%) contrast(200%);
+  filter: invert(0.85);
   cursor: pointer;
+}
+
+/* Scrollbars finos personalizados en modo oscuro */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #12151c;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(212, 175, 55, 0.45);
 }
 
 @keyframes michelin-float {
@@ -54,4 +73,11 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   transform-box: fill-box;
   transform-origin: center;
   animation: michelin-blink 4.2s ease-in-out infinite;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
 }

@@ -1180,7 +1180,7 @@ export function ComandasWorkspace({
   ];
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-screen flex flex-col bg-[#0E1015] text-[#F4F1EA]">
       {/* Vista Mobile-First (< 768px) */}
       <MobileServiceView
         profile={profile}
@@ -1202,48 +1202,48 @@ export function ComandasWorkspace({
         onSignOut={handleSignOut}
       />
 
-      {/* Vista Escritorio (>= 768px) estilo OpenTable GuestCenter */}
-      <div className="hidden md:flex md:flex-col md:flex-1 bg-[#232931] text-black">
-      {/* Header superior oscuro (#1C2127, h-12) */}
-      <header className="bg-[#1C2127] text-white h-12 px-4 border-b border-black flex items-center justify-between gap-3 shrink-0">
+      {/* Vista Escritorio (>= 768px) Hospitality Luxury / GuestCenter */}
+      <div className="hidden md:flex md:flex-col md:flex-1 bg-[#0E1015] text-[#F4F1EA]">
+      {/* Header superior Grafito Ahumado */}
+      <header className="bg-[#151820]/90 backdrop-blur-xl text-[#F4F1EA] h-14 px-5 border-b border-white/[0.06] flex items-center justify-between gap-3 shrink-0 print:hidden">
         <div className="flex items-center gap-3 min-w-0">
           <BrandLogos variant="dark" />
         </div>
 
-        {/* Centro: Selector de fecha < Fecha > + punto verde + turno */}
+        {/* Centro: Selector de fecha < Fecha > + punto esmeralda + cápsula turno */}
         <div className="hidden md:flex items-center gap-3">
-          <div className="flex items-center gap-1 bg-[#14181D] border border-neutral-700 px-2 py-1 rounded-sm">
+          <div className="flex items-center gap-1 bg-white/[0.04] border border-white/[0.08] px-2.5 py-1 rounded-full">
             <button
               type="button"
               onClick={() => handleFechaChange(addDays(fecha, -1))}
               disabled={restrictedPax && fecha <= initialDate}
-              className="p-0.5 text-neutral-300 hover:text-white disabled:opacity-30 cursor-pointer"
+              className="p-0.5 text-[#9CA3AF] hover:text-[#F4F1EA] disabled:opacity-30 cursor-pointer"
               aria-label="Día anterior"
             >
               <ChevronLeft className="h-3.5 w-3.5" />
             </button>
             <span className="h-2 w-2 rounded-full bg-emerald-400 mx-1" />
-            <span className="font-mono text-[11px] px-1">
+            <span className="font-mono text-[11px] px-1 text-[#F4F1EA]">
               {formatSpanishDate(fecha)}
             </span>
             <button
               type="button"
               onClick={() => handleFechaChange(addDays(fecha, 1))}
-              className="p-0.5 text-neutral-300 hover:text-white cursor-pointer"
+              className="p-0.5 text-[#9CA3AF] hover:text-[#F4F1EA] cursor-pointer"
               aria-label="Día siguiente"
             >
               <ChevronRight className="h-3.5 w-3.5" />
             </button>
           </div>
 
-          <div className="flex items-center border border-neutral-700 bg-[#14181D] divide-x divide-neutral-700 rounded-sm">
+          <div className="flex items-center rounded-full bg-white/[0.04] p-1 border border-white/[0.06]">
             <button
               type="button"
               onClick={() => handleTurnoChange("todos")}
-              className={`px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider cursor-pointer ${
+              className={`px-3 py-1 rounded-full font-mono text-[10px] uppercase tracking-wider transition-all duration-200 cursor-pointer ${
                 turno === "todos"
-                  ? "bg-white text-black font-semibold"
-                  : "text-neutral-300 hover:text-white"
+                  ? "bg-[#D4AF37] text-[#111317] font-semibold"
+                  : "text-[#9CA3AF] hover:text-[#F4F1EA]"
               }`}
             >
               TODOS
@@ -1253,10 +1253,10 @@ export function ComandasWorkspace({
                 key={t}
                 type="button"
                 onClick={() => handleTurnoChange(t)}
-                className={`px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider cursor-pointer ${
+                className={`px-3 py-1 rounded-full font-mono text-[10px] uppercase tracking-wider transition-all duration-200 cursor-pointer ${
                   turno === t
-                    ? "bg-white text-black font-semibold"
-                    : "text-neutral-300 hover:text-white"
+                    ? "bg-[#D4AF37] text-[#111317] font-semibold"
+                    : "text-[#9CA3AF] hover:text-[#F4F1EA]"
                 }`}
               >
                 {TURNO_LABELS[t]}
@@ -1266,25 +1266,25 @@ export function ComandasWorkspace({
         </div>
 
         {/* Derecha: ADMIN (solo admin), usuario, SALIR */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2.5 shrink-0">
           {profile.role === "admin" && (
             <Link
               href="/admin"
-              className="bg-white text-black px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider font-semibold hover:bg-neutral-200 transition-colors flex items-center gap-1 rounded-sm"
+              className="rounded-xl bg-[#D4AF37] text-[#111317] px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider font-semibold hover:bg-[#E5C76B] transition-all flex items-center gap-1"
             >
               <Shield className="h-3 w-3" />
               <span>ADMIN</span>
             </Link>
           )}
 
-          <span className="hidden xl:inline font-mono text-[10px] uppercase text-neutral-300 px-1">
+          <span className="hidden xl:inline font-mono text-[10px] uppercase text-[#9CA3AF] px-1">
             {profile.nombre || profile.email} ({profile.role})
           </span>
 
           <button
             type="button"
             onClick={handleSignOut}
-            className="border border-neutral-600 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-neutral-200 hover:bg-white hover:text-black transition-colors flex items-center gap-1 cursor-pointer rounded-sm"
+            className="rounded-xl border border-white/[0.08] bg-[#191D26] px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider text-[#CBD5E1] hover:bg-[#202531] hover:text-[#F4F1EA] transition-all flex items-center gap-1 cursor-pointer"
           >
             <LogOut className="h-3 w-3" />
             <span>SALIR</span>
@@ -1294,9 +1294,9 @@ export function ComandasWorkspace({
 
       {/* Cuerpo GuestCenter: Rail izquierdo + Columna Reservaciones + Panel principal */}
       <div className="flex-1 flex flex-col lg:flex-row min-h-0">
-        {/* Rail lateral izquierdo (#14181D, w-16 hover:w-52) */}
-        <aside className="bg-[#14181D] text-neutral-400 flex lg:flex-col justify-between lg:w-16 lg:hover:w-52 transition-all duration-200 overflow-hidden group shrink-0 border-b lg:border-b-0 lg:border-r border-black">
-          <nav className="flex lg:flex-col gap-1 p-2 w-full overflow-x-auto lg:overflow-x-visible">
+        {/* Rail lateral izquierdo */}
+        <aside className="bg-[#12151C] text-[#9CA3AF] flex lg:flex-col justify-between lg:w-16 lg:hover:w-52 transition-all duration-200 overflow-hidden group shrink-0 border-b lg:border-b-0 lg:border-r border-white/[0.06] print:hidden">
+          <nav className="flex lg:flex-col gap-1.5 p-2 w-full overflow-x-auto lg:overflow-x-visible">
             {navItems
               .filter((item) => !restrictedPax || item.id === "comandas")
               .map((item) => {
@@ -1307,10 +1307,10 @@ export function ComandasWorkspace({
                     key={item.id}
                     type="button"
                     onClick={() => setActiveSection(item.id)}
-                    className={`flex items-center gap-3 px-3 py-2.5 rounded-sm font-mono text-[11px] uppercase tracking-wider whitespace-nowrap transition-colors cursor-pointer ${
+                    className={`flex items-center gap-3 px-3 py-2.5 rounded-xl font-mono text-[11px] uppercase tracking-wider whitespace-nowrap transition-all duration-200 cursor-pointer ${
                       active
-                        ? "bg-white text-black font-semibold"
-                        : "text-neutral-400 hover:bg-[#1C2127] hover:text-white"
+                        ? "bg-[#D4AF37] text-[#111317] font-semibold shadow-md"
+                        : "text-[#9CA3AF] hover:bg-[#191D26] hover:text-[#F4F1EA]"
                     }`}
                   >
                     <Icon className="h-4 w-4 shrink-0" />
@@ -1324,7 +1324,7 @@ export function ComandasWorkspace({
             {profile.role === "admin" && (
               <Link
                 href="/admin"
-                className="flex items-center gap-3 px-3 py-2.5 rounded-sm font-mono text-[11px] uppercase tracking-wider whitespace-nowrap text-neutral-300 hover:bg-[#1C2127] hover:text-white transition-colors"
+                className="flex items-center gap-3 px-3 py-2.5 rounded-xl font-mono text-[11px] uppercase tracking-wider whitespace-nowrap text-[#E5C76B] hover:bg-[#191D26] transition-all"
               >
                 <Shield className="h-4 w-4 shrink-0" />
                 <span className="lg:opacity-0 lg:group-hover:opacity-100 transition-opacity">
@@ -1335,7 +1335,7 @@ export function ComandasWorkspace({
           </nav>
 
           {fullAccess && (
-            <div className="hidden lg:flex items-center gap-2 px-4 py-3 border-t border-neutral-800 text-[10px] font-mono text-neutral-400 whitespace-nowrap">
+            <div className="hidden lg:flex items-center gap-2 px-4 py-3 border-t border-white/[0.06] text-[10px] font-mono text-[#9CA3AF] whitespace-nowrap">
               <Users className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
               <span className="opacity-0 group-hover:opacity-100 transition-opacity">
                 {presenceUsers.length} en vivo
@@ -1344,27 +1344,27 @@ export function ComandasWorkspace({
           )}
         </aside>
 
-        {/* Columna lateral de Reservaciones (w-[340px] blanca) */}
-        <section className="w-full lg:w-[340px] shrink-0 bg-white border-r border-neutral-200 flex flex-col max-h-[420px] lg:max-h-none">
-          <div className="p-3 border-b border-neutral-200 space-y-2">
+        {/* Columna lateral de Reservaciones (w-[340px]) */}
+        <section className="w-full lg:w-[340px] shrink-0 bg-[#13161E] border-r border-white/[0.06] flex flex-col max-h-[420px] lg:max-h-none print:hidden">
+          <div className="p-3.5 border-b border-white/[0.06] space-y-2.5">
             <div className="relative">
-              <Search className="h-3.5 w-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-400" />
+              <Search className="h-3.5 w-3.5 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#9CA3AF]" />
               <input
                 type="text"
                 value={resSearch}
                 onChange={(e) => setResSearch(e.target.value)}
                 placeholder="Búsqueda por nombre, mesa o alergia..."
-                className="w-full border border-neutral-300 pl-8 pr-3 py-1.5 text-xs focus:border-black focus:outline-none rounded-sm"
+                className="w-full rounded-full bg-white/[0.05] border border-white/[0.08] pl-9 pr-3.5 py-2 text-xs text-[#F4F1EA] placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40 transition-all"
               />
             </div>
 
-            <div className="flex items-center justify-between">
-              <label className="inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-neutral-700 cursor-pointer">
+            <div className="flex items-center justify-between px-1">
+              <label className="inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-[#9CA3AF] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={resOnlyAllergies}
                   onChange={(e) => setResOnlyAllergies(e.target.checked)}
-                  className="accent-black h-3 w-3"
+                  className="accent-[#D4AF37] h-3 w-3"
                 />
                 <span>Solo con alergias/cambios</span>
               </label>
@@ -1373,7 +1373,7 @@ export function ComandasWorkspace({
                 <button
                   type="button"
                   onClick={() => setSelectedComandaId(null)}
-                  className="font-mono text-[10px] uppercase underline text-neutral-600 hover:text-black cursor-pointer"
+                  className="font-mono text-[10px] uppercase text-[#E5C76B] hover:underline cursor-pointer"
                 >
                   Ver todas
                 </button>
@@ -1381,20 +1381,19 @@ export function ComandasWorkspace({
             </div>
           </div>
 
-          {/* Encabezado Reservaciones */}
-          <div className="px-3.5 py-2.5 border-b border-neutral-200 bg-neutral-50 flex items-center justify-between">
-            <span className="font-semibold text-xs tracking-tight">
+          <div className="px-4 py-2.5 border-b border-white/[0.06] flex items-center justify-between">
+            <span className="font-semibold text-xs tracking-tight text-[#F4F1EA]">
               Reservaciones
             </span>
-            <span className="font-mono text-[11px] text-neutral-600 tabular-nums">
+            <span className="font-mono text-[11px] text-[#9CA3AF] tabular-nums">
               👥 {sidebarReservations.length} mesas · 👤 {totalSidebarPax} PAX
             </span>
           </div>
 
-          {/* Lista compacta estilo OpenTable */}
-          <div className="flex-1 overflow-y-auto divide-y divide-neutral-200">
+          {/* Lista de tarjetas burbuja */}
+          <div className="flex-1 overflow-y-auto p-3 space-y-2">
             {sidebarReservations.length === 0 ? (
-              <p className="p-6 text-center text-xs text-neutral-500">
+              <p className="p-6 text-center text-xs text-[#9CA3AF]">
                 Sin reservaciones para {fecha}.
               </p>
             ) : (
@@ -1425,42 +1424,38 @@ export function ComandasWorkspace({
                         setSelectedComandaId(isSelected ? null : res.id);
                       }
                     }}
-                    className={`w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer ${
-                      isSelected ? "bg-neutral-100" : "hover:bg-neutral-50"
+                    className={`w-full rounded-2xl border p-3.5 flex items-center justify-between gap-2.5 text-left transition-all duration-200 cursor-pointer ${
+                      isSelected
+                        ? "bg-[#202531] border-[#D4AF37]/40 shadow-lg shadow-black/25"
+                        : "bg-[#191D26] hover:bg-[#202531] border-white/[0.07]"
                     }`}
                   >
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-neutral-600">
-                        <span className="font-semibold text-black">
-                          {res.pax}
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-[#9CA3AF]">
+                        <span className="font-semibold text-[#F4F1EA]">
+                          {res.pax} PAX
                         </span>
                         <span>· {res.hora || "20:00"}</span>
                         {hasAllergy && (
-                          <span
-                            className="bg-black text-white px-1 py-0.2 text-[9px]"
-                            title="Alergias / Restricciones"
-                          >
+                          <span className="rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/25 px-2 py-0.5 text-[9px]">
                             ⚠️{" "}
                             {guestProfiles.length > 1
-                              ? `${guestProfiles.length} comensales`
+                              ? `${guestProfiles.length} alergias`
                               : "Alergia"}
                           </span>
                         )}
                         {celebrationLabel && (
-                          <span
-                            className="border border-black px-1 py-0.2 text-[9px] text-black"
-                            title={celebrationLabel}
-                          >
+                          <span className="rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/25 px-2 py-0.5 text-[9px]">
                             🥂 {celebrationLabel}
                           </span>
                         )}
                       </div>
-                      <p className="text-xs font-semibold text-black truncate">
+                      <p className="text-xs font-semibold text-[#F4F1EA] truncate">
                         {res.huesped}
                       </p>
                     </div>
 
-                    <span className="bg-[#1C2127] text-white font-mono text-[11px] font-semibold px-2.5 py-1 rounded-sm shrink-0 min-w-[38px] text-center">
+                    <span className="rounded-xl bg-[#D4AF37]/15 text-[#E5C76B] border border-[#D4AF37]/25 font-mono text-[11px] font-semibold px-2.5 py-1 shrink-0 min-w-[38px] text-center">
                       {res.mesa}
                     </span>
                   </button>
@@ -1469,17 +1464,16 @@ export function ComandasWorkspace({
             )}
           </div>
 
-          {/* Tarjeta inferior: OpenTable del Día */}
           {fullAccess && (
-            <div className="p-3 border-t border-neutral-200 bg-neutral-50 space-y-2">
-              <p className="font-mono text-[10px] uppercase tracking-[0.16em] font-semibold">
+            <div className="p-3.5 border-t border-white/[0.06] bg-[#151820]/60 space-y-2.5">
+              <p className="font-mono text-[10px] uppercase tracking-[0.16em] font-semibold text-[#E5C76B]">
                 OpenTable del Día
               </p>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => setShowPdfModal(true)}
-                  className="bg-[#1C2127] text-white py-2 font-mono text-[10px] uppercase tracking-wider hover:bg-black flex items-center justify-center gap-1 cursor-pointer rounded-sm"
+                  className="rounded-xl bg-[#D4AF37] text-[#111317] py-2 font-mono text-[10px] font-semibold uppercase tracking-wider hover:bg-[#E5C76B] flex items-center justify-center gap-1 cursor-pointer transition-all"
                 >
                   <FileUp className="h-3 w-3" />
                   <span>SUBIR PDF</span>
@@ -1487,9 +1481,9 @@ export function ComandasWorkspace({
                 <button
                   type="button"
                   onClick={() => void handleRecalculateAllergies()}
-                  className="border border-black bg-white text-black py-2 font-mono text-[10px] uppercase tracking-wider hover:bg-neutral-100 flex items-center justify-center gap-1 cursor-pointer rounded-sm"
+                  className="rounded-xl border border-white/[0.08] bg-[#191D26] text-[#F4F1EA] py-2 font-mono text-[10px] uppercase tracking-wider hover:bg-[#202531] flex items-center justify-center gap-1 cursor-pointer transition-all"
                 >
-                  <Sparkles className="h-3 w-3" />
+                  <Sparkles className="h-3 w-3 text-[#E5C76B]" />
                   <span>RECALCULAR</span>
                 </button>
               </div>
@@ -1497,14 +1491,14 @@ export function ComandasWorkspace({
           )}
         </section>
 
-        {/* Panel principal derecho (#232931, SIN MAPA DE MESAS) */}
-        <main className="flex-1 bg-[#232931] p-5 lg:p-6 overflow-y-auto flex flex-col gap-4">
+        {/* Panel principal derecho (#0E1015) */}
+        <main className="flex-1 bg-[#0E1015] p-6 overflow-y-auto flex flex-col gap-4">
           {feedback && (
             <div
-              className={`px-4 py-2.5 rounded-sm flex items-center justify-between text-xs ${
+              className={`rounded-xl px-4 py-3 border flex items-center justify-between text-xs print:hidden ${
                 feedback.type === "error"
-                  ? "bg-black text-white border border-neutral-600"
-                  : "bg-white text-black border border-neutral-200"
+                  ? "bg-amber-500/15 text-amber-200 border-amber-400/25"
+                  : "bg-emerald-500/15 text-emerald-200 border-emerald-400/25"
               }`}
             >
               <div className="flex items-center gap-2">
@@ -1546,7 +1540,7 @@ export function ComandasWorkspace({
           )}
 
           {fullAccess && activeSection === "caja" && (
-            <div className="bg-white rounded-sm p-5">
+            <div className="rounded-2xl bg-[#191D26] border border-white/[0.08] p-6 shadow-xl shadow-black/25">
               <ReporteCajaView
                 profile={profile}
                 fecha={fecha}
@@ -1558,7 +1552,7 @@ export function ComandasWorkspace({
           )}
 
           {fullAccess && activeSection === "cierre" && (
-            <div className="bg-white rounded-sm p-5">
+            <div className="rounded-2xl bg-[#191D26] border border-white/[0.08] p-6 shadow-xl shadow-black/25">
               <CapturaCierreView
                 profile={profile}
                 initialDate={fecha}
@@ -1570,13 +1564,13 @@ export function ComandasWorkspace({
           )}
 
           {fullAccess && activeSection === "historico" && (
-            <div className="bg-white rounded-sm p-5">
+            <div className="rounded-2xl bg-[#191D26] border border-white/[0.08] p-6 shadow-xl shadow-black/25">
               <DashboardHistoricoView initialDate={fecha} />
             </div>
           )}
 
           {fullAccess && activeSection === "menu" && (
-            <div className="bg-white rounded-sm p-5">
+            <div className="rounded-2xl bg-[#191D26] border border-white/[0.08] p-6 shadow-xl shadow-black/25">
               <MenuAlergiasView
                 fecha={fecha}
                 menuItems={menuItems}
@@ -1595,16 +1589,16 @@ export function ComandasWorkspace({
 
       {/* Modal: + Agregar Manual */}
       {fullAccess && showNewModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white border border-black w-full max-w-md p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-neutral-200 pb-3">
-              <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="bg-[#191D26] text-[#F4F1EA] border border-white/10 rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
+              <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold text-[#E5C76B]">
                 Agregar Comanda Manual
               </h2>
               <button
                 type="button"
                 onClick={() => setShowNewModal(false)}
-                className="p-1 hover:bg-neutral-100 cursor-pointer"
+                className="p-1 rounded-full hover:bg-white/10 cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1613,13 +1607,13 @@ export function ComandasWorkspace({
             <form onSubmit={handleCreateComanda} className="space-y-3.5">
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
+                  <label className="block font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                     Turno
                   </label>
                   <select
                     value={newTurno}
                     onChange={(e) => setNewTurno(e.target.value as Turno)}
-                    className="w-full border border-neutral-300 px-3 py-2 text-xs bg-white"
+                    className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] px-3.5 py-2.5 text-xs text-[#F4F1EA] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   >
                     {TURNOS.map((t) => (
                       <option key={t} value={t}>
@@ -1629,21 +1623,21 @@ export function ComandasWorkspace({
                   </select>
                 </div>
                 <div className="space-y-1">
-                  <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
+                  <label className="block font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                     Hora
                   </label>
                   <input
                     type="text"
                     value={newHora}
                     onChange={(e) => setNewHora(e.target.value)}
-                    className="w-full border border-neutral-300 px-3 py-2 text-xs font-mono"
+                    className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] px-3.5 py-2.5 text-xs font-mono text-[#F4F1EA] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-3 gap-3">
                 <div className="space-y-1">
-                  <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
+                  <label className="block font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                     Mesa
                   </label>
                   <input
@@ -1652,11 +1646,11 @@ export function ComandasWorkspace({
                     value={newMesa}
                     onChange={(e) => setNewMesa(e.target.value)}
                     placeholder="50"
-                    className="w-full border border-neutral-300 px-3 py-2 text-xs font-mono"
+                    className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] px-3.5 py-2.5 text-xs font-mono text-[#F4F1EA] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
+                  <label className="block font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                     PAX
                   </label>
                   <input
@@ -1666,11 +1660,11 @@ export function ComandasWorkspace({
                     required
                     value={newPax}
                     onChange={(e) => setNewPax(Number(e.target.value))}
-                    className="w-full border border-neutral-300 px-3 py-2 text-xs font-mono"
+                    className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] px-3.5 py-2.5 text-xs font-mono text-[#F4F1EA] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
+                  <label className="block font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                     Folio
                   </label>
                   <input
@@ -1678,27 +1672,27 @@ export function ComandasWorkspace({
                     value={newFolio}
                     onChange={(e) => setNewFolio(e.target.value)}
                     placeholder="Auto"
-                    className="w-full border border-neutral-300 px-3 py-2 text-xs font-mono"
+                    className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] px-3.5 py-2.5 text-xs font-mono text-[#F4F1EA] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
+                  <label className="block font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                     Categoría
                   </label>
                   <select
                     value={newCategoria}
                     onChange={(e) => setNewCategoria(e.target.value)}
-                    className="w-full border border-neutral-300 px-3 py-2 text-xs bg-white"
+                    className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] px-3.5 py-2.5 text-xs text-[#F4F1EA] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   >
                     <option value="HUÉSPED XCARET">HUÉSPED XCARET</option>
                     <option value="PREFERENTE">PREFERENTE</option>
                   </select>
                 </div>
                 <div className="space-y-1">
-                  <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
+                  <label className="block font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                     Huésped
                   </label>
                   <input
@@ -1706,20 +1700,20 @@ export function ComandasWorkspace({
                     required
                     value={newHuesped}
                     onChange={(e) => setNewHuesped(e.target.value)}
-                    className="w-full border border-neutral-300 px-3 py-2 text-xs"
+                    className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] px-3.5 py-2.5 text-xs text-[#F4F1EA] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                   />
                 </div>
               </div>
 
               <div className="space-y-1">
-                <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
+                <label className="block font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                   Notas / Alergias
                 </label>
                 <textarea
                   rows={2}
                   value={newNotas}
                   onChange={(e) => setNewNotas(e.target.value)}
-                  className="w-full border border-neutral-300 px-3 py-2 text-xs"
+                  className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] px-3.5 py-2.5 text-xs text-[#F4F1EA] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
                 />
               </div>
 
@@ -1727,14 +1721,14 @@ export function ComandasWorkspace({
                 <button
                   type="button"
                   onClick={() => setShowNewModal(false)}
-                  className="border border-neutral-300 px-4 py-2 font-mono text-[11px] uppercase tracking-wider cursor-pointer"
+                  className="rounded-xl border border-white/[0.1] px-4 py-2 font-mono text-[11px] uppercase tracking-wider text-[#9CA3AF] hover:text-[#F4F1EA] cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="bg-[#1C2127] text-white px-4 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-black cursor-pointer"
+                  className="rounded-xl bg-[#D4AF37] text-[#111317] px-4 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider hover:bg-[#E5C76B] cursor-pointer"
                 >
                   {submitting ? "Guardando..." : "Guardar Comanda"}
                 </button>
@@ -1746,10 +1740,10 @@ export function ComandasWorkspace({
 
       {/* Modal: SUBIR PDF */}
       {fullAccess && showPdfModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white border border-black w-full max-w-lg p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-neutral-200 pb-3">
-              <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="bg-[#191D26] text-[#F4F1EA] border border-white/10 rounded-2xl shadow-2xl w-full max-w-lg p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
+              <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold text-[#E5C76B]">
                 OpenTable del Día · Subir PDF con Gemini IA
               </h2>
               <button
@@ -1758,7 +1752,7 @@ export function ComandasWorkspace({
                   setShowPdfModal(false);
                   resetPdfModalState();
                 }}
-                className="p-1 hover:bg-neutral-100 cursor-pointer"
+                className="p-1 rounded-full hover:bg-white/10 cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1766,7 +1760,7 @@ export function ComandasWorkspace({
 
             <form onSubmit={handleUploadPdf} className="space-y-4">
               <div className="space-y-1">
-                <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
+                <label className="block font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                   Archivo PDF de OpenTable
                 </label>
                 <input
@@ -1776,55 +1770,57 @@ export function ComandasWorkspace({
                   onChange={(e) =>
                     void handlePdfFileSelected(e.target.files?.[0] ?? null)
                   }
-                  className="w-full border border-neutral-300 px-3 py-2 text-xs bg-white file:mr-3 file:border-0 file:bg-[#1C2127] file:text-white file:px-2.5 file:py-1 file:font-mono file:text-[10px] file:uppercase"
+                  className="w-full rounded-xl border border-white/[0.08] px-3 py-2 text-xs bg-[#12151C] text-[#CBD5E1] file:mr-3 file:border-0 file:rounded-lg file:bg-[#D4AF37] file:text-[#111317] file:px-3 file:py-1 file:font-mono file:text-[10px] file:font-semibold file:uppercase"
                 />
               </div>
 
               {pdfParsing && (
-                <div className="border border-black bg-[#1C2127] text-white px-3 py-2 font-mono text-[11px] uppercase tracking-wider">
+                <div className="rounded-xl border border-[#D4AF37]/30 bg-[#D4AF37]/15 text-[#E5C76B] px-3.5 py-2.5 font-mono text-[11px] uppercase tracking-wider">
                   ANALIZANDO PDF CON GEMINI IA...
                 </div>
               )}
 
               {pdfParsePreview !== null && (
-                <div className="space-y-3 border border-neutral-300 bg-neutral-50 p-3">
-                  <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-neutral-600">
+                <div className="space-y-3 rounded-2xl border border-white/[0.08] bg-[#12151C] p-3.5">
+                  <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                     <span>{pdfParsePreview}</span>
-                    <span className="font-semibold text-black">
+                    <span className="font-semibold text-[#E5C76B]">
                       {pdfDetectedList.length} mesas detectadas
                     </span>
                   </div>
 
                   {pdfDetectedList.length > 0 && (
                     <>
-                      <div className="max-h-56 overflow-y-auto border border-neutral-200 bg-white divide-y divide-neutral-200 text-xs">
+                      <div className="max-h-56 overflow-y-auto rounded-xl border border-white/[0.06] bg-[#191D26] divide-y divide-white/[0.06] text-xs">
                         {pdfDetectedList.map((item, idx) => (
                           <div
                             key={`${item.folio}-${idx}`}
                             className="p-2.5 flex items-start justify-between gap-2"
                           >
-                            <div className="min-w-0 space-y-0.5">
+                            <div className="min-w-0 space-y-1">
                               <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
-                                <span className="font-semibold text-black">
+                                <span className="font-semibold text-[#F4F1EA]">
                                   {item.hora}
                                 </span>
-                                <span>· {item.pax} PAX</span>
+                                <span className="text-[#9CA3AF]">
+                                  · {item.pax} PAX
+                                </span>
                                 {item.allergies && (
-                                  <span className="bg-black text-white px-1.5 py-0.2">
+                                  <span className="rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/25 px-2 py-0.5">
                                     ⚠️ {item.allergies}
                                   </span>
                                 )}
                                 {item.celebrations && (
-                                  <span className="border border-black px-1.5 py-0.2">
+                                  <span className="rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/25 px-2 py-0.5">
                                     🥂 {item.celebrations}
                                   </span>
                                 )}
                               </div>
-                              <p className="font-semibold text-black truncate">
+                              <p className="font-semibold text-[#F4F1EA] truncate">
                                 {item.huesped}
                               </p>
                             </div>
-                            <span className="bg-[#1C2127] text-white font-mono text-[10px] px-2 py-0.5 rounded-sm shrink-0">
+                            <span className="rounded-xl bg-[#D4AF37]/15 text-[#E5C76B] font-mono text-[10px] px-2.5 py-0.5 shrink-0">
                               {item.mesa}
                             </span>
                           </div>
@@ -1835,7 +1831,7 @@ export function ComandasWorkspace({
                         type="button"
                         disabled={submitting}
                         onClick={() => void handleImportAllDetected()}
-                        className="w-full bg-[#1C2127] text-white hover:bg-black disabled:bg-neutral-400 py-2.5 px-4 font-mono text-[11px] uppercase tracking-wider font-semibold cursor-pointer rounded-sm"
+                        className="w-full rounded-xl bg-[#D4AF37] text-[#111317] hover:bg-[#E5C76B] disabled:opacity-40 py-2.5 px-4 font-mono text-[11px] uppercase tracking-wider font-semibold cursor-pointer transition-all"
                       >
                         {submitting
                           ? "IMPORTANDO..."
@@ -1848,13 +1844,13 @@ export function ComandasWorkspace({
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
+                  <label className="block font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                     Turno
                   </label>
                   <select
                     value={pdfTurno}
                     onChange={(e) => setPdfTurno(e.target.value as Turno)}
-                    className="w-full border border-neutral-300 px-3 py-2 text-xs bg-white"
+                    className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] px-3.5 py-2 text-xs text-[#F4F1EA]"
                   >
                     {TURNOS.map((t) => (
                       <option key={t} value={t}>
@@ -1864,32 +1860,32 @@ export function ComandasWorkspace({
                   </select>
                 </div>
                 <div className="space-y-1">
-                  <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
+                  <label className="block font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                     Mesa
                   </label>
                   <input
                     type="text"
                     value={pdfMesa}
                     onChange={(e) => setPdfMesa(e.target.value)}
-                    className="w-full border border-neutral-300 px-3 py-2 text-xs font-mono"
+                    className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] px-3.5 py-2 text-xs font-mono text-[#F4F1EA]"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
+                  <label className="block font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                     Huésped
                   </label>
                   <input
                     type="text"
                     value={pdfHuesped}
                     onChange={(e) => setPdfHuesped(e.target.value)}
-                    className="w-full border border-neutral-300 px-3 py-2 text-xs"
+                    className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] px-3.5 py-2 text-xs text-[#F4F1EA]"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
+                  <label className="block font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                     PAX
                   </label>
                   <input
@@ -1897,20 +1893,20 @@ export function ComandasWorkspace({
                     min={1}
                     value={pdfPax}
                     onChange={(e) => setPdfPax(Number(e.target.value))}
-                    className="w-full border border-neutral-300 px-3 py-2 text-xs font-mono"
+                    className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] px-3.5 py-2 text-xs font-mono text-[#F4F1EA]"
                   />
                 </div>
               </div>
 
               <div className="space-y-1">
-                <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
+                <label className="block font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                   Notas
                 </label>
                 <input
                   type="text"
                   value={pdfNotas}
                   onChange={(e) => setPdfNotas(e.target.value)}
-                  className="w-full border border-neutral-300 px-3 py-2 text-xs"
+                  className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] px-3.5 py-2 text-xs text-[#F4F1EA]"
                 />
               </div>
 
@@ -1921,14 +1917,14 @@ export function ComandasWorkspace({
                     setShowPdfModal(false);
                     resetPdfModalState();
                   }}
-                  className="border border-neutral-300 px-4 py-2 font-mono text-[11px] uppercase tracking-wider cursor-pointer"
+                  className="rounded-xl border border-white/[0.1] px-4 py-2 font-mono text-[11px] uppercase tracking-wider text-[#9CA3AF] hover:text-[#F4F1EA] cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={submitting || !pdfFile}
-                  className="bg-[#1C2127] text-white px-4 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-black disabled:bg-neutral-400 cursor-pointer"
+                  className="rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/15 text-[#E5C76B] px-4 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-[#D4AF37] hover:text-[#111317] disabled:opacity-40 cursor-pointer transition-all"
                 >
                   {submitting ? "Guardando..." : "Guardar Manualmente"}
                 </button>
