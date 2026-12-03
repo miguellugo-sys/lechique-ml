@@ -23,8 +23,35 @@ body {
   font-family: var(--font-sans-stack);
 }
 
-/* Estética B&N de alto contraste para controles nativos */
 input[type="date"]::-webkit-calendar-picker-indicator {
   filter: grayscale(100%) contrast(200%);
   cursor: pointer;
+}
+
+@keyframes michelin-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes michelin-blink {
+  0%, 92%, 100% {
+    transform: scaleY(1);
+  }
+  96% {
+    transform: scaleY(0.1);
+  }
+}
+
+.animate-michelin-float {
+  animation: michelin-float 3.2s ease-in-out infinite;
+}
+
+.animate-michelin-blink {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: michelin-blink 4.2s ease-in-out infinite;
 }

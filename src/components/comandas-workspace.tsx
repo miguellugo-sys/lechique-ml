@@ -453,42 +453,37 @@ export function ComandasWorkspace({
   async function resilientInsertComandas(
     rows: Array<Record<string, unknown>>
   ): Promise<{ count: number; error: string | null }> {
-    const { data, error } = await supabase
-      .from("shift_comandas")
-      .insert(rows)
-      .select("id");
+    let workingRows = rows.map((r) => ({ ...r }));
 
-    if (!error) {
-      return { count: data?.length ?? rows.length, error: null };
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const { data, error } = await supabase
+        .from("shift_comandas")
+        .insert(workingRows)
+        .select("id");
+
+      if (!error) {
+        return { count: data?.length ?? workingRows.length, error: null };
+      }
+
+      // Si falta alguna columna opcional en Supabase, eliminar solo esa columna y reintentar
+      const colMatch =
+        error.message.match(/column "([^"]+)" of relation/i) ||
+        error.message.match(/Could not find the '([^']+)' column/i);
+
+      if (colMatch?.[1]) {
+        const missingCol = colMatch[1];
+        workingRows = workingRows.map((r) => {
+          const copy = { ...r };
+          delete copy[missingCol];
+          return copy;
+        });
+        continue;
+      }
+
+      return { count: 0, error: error.message };
     }
 
-    // Reintentar solo con columnas base si alguna columna opcional difiere en Supabase
-    const coreRows = rows.map((r) => ({
-      fecha: r.fecha,
-      turno: r.turno,
-      folio: r.folio,
-      mesa: r.mesa,
-      huesped: r.huesped,
-      pax: r.pax,
-      estado: r.estado ?? "pendiente",
-      origen: r.origen ?? "pdf_import",
-      pdf_url: r.pdf_url ?? null,
-      pdf_nombre: r.pdf_nombre ?? null,
-      notas: r.notas ?? null,
-      created_by: r.created_by ?? profile.id,
-      updated_by: r.updated_by ?? profile.id,
-    }));
-
-    const retry = await supabase
-      .from("shift_comandas")
-      .insert(coreRows)
-      .select("id");
-
-    if (retry.error) {
-      return { count: 0, error: retry.error.message };
-    }
-
-    return { count: retry.data?.length ?? coreRows.length, error: null };
+    return { count: 0, error: "No se pudo insertar en shift_comandas." };
   }
 
   async function handleSignOut() {
@@ -623,6 +618,124 @@ export function ComandasWorkspace({
   async function handleRecalculateAllergies() {
     if (!fullAccess || comandas.length === 0) return;
     let updatedCount = 0;
+
+    // Si hay un PDF guardado en pdf_url, re-analizarlo con /api/ai/parse-opentable
+    const pdfComanda = comandas.find((c) => Boolean(c.pdf_url ?? c.pdf_path));
+    const storedPdfPath = pdfComanda?.pdf_url ?? pdfComanda?.pdf_path;
+
+    if (storedPdfPath) {
+      try {
+        const { data: downloaded } = await supabase.storage
+          .from("comandas-pdfs")
+          .download(storedPdfPath);
+
+        if (downloaded) {
+          const buf = await downloaded.arrayBuffer();
+          const bytes = new Uint8Array(buf);
+          let binary = "";
+          for (let i = 0; i < bytes.byteLength; i += 1) {
+            binary += String.fromCharCode(bytes[i]);
+          }
+          const pdfBase64 = btoa(binary);
+
+          const aiRes = await fetch("/api/ai/parse-opentable", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              pdfBase64,
+              menuItems: effectiveMenuItems,
+              allergyTemplates: allergyTemplates.filter((a) => a.activo),
+            }),
+          });
+
+          if (aiRes.ok) {
+            const aiJson = (await aiRes.json()) as {
+              reservations?: Array<{
+                reservation_time?: string;
+                guest_name: string;
+                table_number?: string;
+                room_number?: string;
+                allergies?: string;
+                celebrations?: string;
+                notes?: string;
+                guest_profiles?: GuestProfile[];
+                menu_changes?: Array<{
+                  sort_order?: number;
+                  original_dish: string;
+                  replacement_dish: string;
+                }>;
+              }>;
+            };
+
+            for (const r of aiJson.reservations ?? []) {
+              const target = comandas.find(
+                (c) =>
+                  c.huesped.toLowerCase() === r.guest_name.toLowerCase() ||
+                  (r.table_number && c.mesa === r.table_number)
+              );
+              if (!target) continue;
+
+              const gps = r.guest_profiles ?? [];
+              const subs: Record<string, string> = {};
+              for (const gp of gps) {
+                for (const ch of gp.changes ?? []) {
+                  const matched = effectiveMenuItems.find(
+                    (m) =>
+                      m.platillo.toLowerCase() ===
+                        ch.original_dish.toLowerCase() ||
+                      Number(m.orden) === Number(ch.sort_order)
+                  );
+                  if (matched) subs[matched.id] = ch.replacement_dish;
+                }
+              }
+
+              const labels = r.allergies
+                ? r.allergies
+                    .split(/\/\/|,/)
+                    .map((s) => s.trim())
+                    .filter(Boolean)
+                : gps.map((g) => g.allergy).filter(Boolean);
+
+              const combinedNotes = [
+                r.celebrations ? `Celebración: ${r.celebrations}` : "",
+                r.allergies ? `Alergias: ${r.allergies}` : "",
+                r.room_number ? `Hab: ${r.room_number}` : "",
+                r.notes || "",
+              ]
+                .filter(Boolean)
+                .join(" · ");
+
+              updatedCount += 1;
+              await supabase
+                .from("shift_comandas")
+                .update({
+                  hora: r.reservation_time || target.hora || "20:00",
+                  habitacion: r.room_number || target.habitacion || null,
+                  celebraciones: r.celebrations || target.celebraciones || null,
+                  alergias_limpias: labels,
+                  guest_profiles: gps.length > 0 ? gps : target.guest_profiles,
+                  cambios_aplicados: Object.keys(subs).length,
+                  sustituciones: subs,
+                  notas: combinedNotes || target.notas,
+                  updated_by: profile.id,
+                })
+                .eq("id", target.id);
+            }
+
+            if (updatedCount > 0) {
+              await fetchComandas(fecha, turno);
+              setFeedback({
+                type: "info",
+                message: `Re-análisis IA completado en ${updatedCount} mesas desde el PDF guardado.`,
+              });
+              return;
+            }
+          }
+        }
+      } catch {
+        // Continuar con recalculo local si falla descarga o Gemini
+      }
+    }
 
     const parserMenu: ParserMenuItem[] = effectiveMenuItems.map((m) => ({
       id: m.id,
@@ -868,7 +981,14 @@ export function ComandasWorkspace({
               r.allergies ||
               (r.guest_profiles ?? []).map((gp) => gp.allergy).join(", "),
             celebrations: r.celebrations || "",
-            notas: [r.celebrations, r.notes].filter(Boolean).join(" · "),
+            notas: [
+              r.celebrations ? `Celebración: ${r.celebrations}` : "",
+              r.allergies ? `Alergias: ${r.allergies}` : "",
+              r.room_number ? `Hab: ${r.room_number}` : "",
+              r.notes || "",
+            ]
+              .filter(Boolean)
+              .join(" · "),
             menu_changes:
               profileChanges.length > 0 ? profileChanges : directChanges,
           };
@@ -1010,7 +1130,16 @@ export function ComandasWorkspace({
           origen: "pdf_import",
           pdf_url: pdfStoragePath,
           pdf_nombre: pdfFile.name,
-          notas: item.notas || `Importado de ${pdfFile.name}`,
+          notas:
+            item.notas ||
+            [
+              item.celebrations ? `Celebración: ${item.celebrations}` : "",
+              item.allergies ? `Alergias: ${item.allergies}` : "",
+              item.room_number ? `Hab: ${item.room_number}` : "",
+            ]
+              .filter(Boolean)
+              .join(" · ") ||
+            null,
           created_by: profile.id,
           updated_by: profile.id,
         };
@@ -1222,17 +1351,8 @@ export function ComandasWorkspace({
           </div>
         </div>
 
-        {/* Derecha: ASISTENTE IA, ADMIN (solo admin), usuario, SALIR */}
+        {/* Derecha: ADMIN (solo admin), usuario, SALIR */}
         <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setAssistantOpen(true)}
-            className="border border-neutral-600 bg-[#14181D] text-white px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider hover:bg-white hover:text-black transition-colors flex items-center gap-1.5 cursor-pointer rounded-sm"
-          >
-            <Sparkles className="h-3 w-3" />
-            <span>ASISTENTE IA</span>
-          </button>
-
           {profile.role === "admin" && (
             <Link
               href="/admin"
@@ -1906,6 +2026,7 @@ export function ComandasWorkspace({
 
       <AssistantDrawer
         open={assistantOpen}
+        onOpen={() => setAssistantOpen(true)}
         onClose={() => setAssistantOpen(false)}
         userId={profile.id}
         role={profile.role}

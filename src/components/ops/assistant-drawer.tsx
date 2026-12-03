@@ -6,6 +6,7 @@ import type { ActiveRole, MenuItem, ShiftComanda } from "@/types/ops";
 
 interface AssistantDrawerProps {
   open: boolean;
+  onOpen: () => void;
   onClose: () => void;
   userId: string;
   role: ActiveRole;
@@ -39,6 +40,7 @@ const QUICK_PROMPTS = [
 
 export function AssistantDrawer({
   open,
+  onOpen,
   onClose,
   userId,
   role,
@@ -197,6 +199,59 @@ export function AssistantDrawer({
 
   return (
     <>
+      {!open && (
+        <button
+          type="button"
+          onClick={onOpen}
+          className="fixed bottom-20 md:bottom-6 right-6 z-50 flex items-end gap-2.5 group cursor-pointer focus:outline-none print:hidden"
+          aria-label="Abrir Asistente IA Le Chique"
+        >
+          {/* Nube pensante */}
+          <div className="relative bg-white text-black border border-black px-3 py-1.5 rounded-sm shadow-lg font-mono text-[10px] uppercase tracking-wider whitespace-nowrap group-hover:bg-black group-hover:text-white transition-colors">
+            <span>¿En qué te puedo ayudar hoy?</span>
+            <span
+              aria-hidden="true"
+              className="absolute -right-1.5 bottom-2 h-2.5 w-2.5 rotate-45 bg-white border-r border-t border-black group-hover:bg-black transition-colors"
+            />
+          </div>
+
+          {/* Estrella Michelin 6 puntas con ojitos animados */}
+          <div className="animate-michelin-float drop-shadow-lg">
+            <svg
+              width="52"
+              height="52"
+              viewBox="0 0 64 64"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              className="transition-transform group-hover:scale-105"
+            >
+              {/* Fondo circular sutil oscuro */}
+              <circle cx="32" cy="32" r="30" fill="#1C2127" stroke="#FFFFFF" strokeWidth="2" />
+              {/* Estrella de 6 puntas estilo Michelin */}
+              <path
+                d="M32 9L37.5 22.5L52 20.5L43 32L52 43.5L37.5 41.5L32 55L26.5 41.5L12 43.5L21 32L12 20.5L26.5 22.5L32 9Z"
+                fill="#FFFFFF"
+                stroke="#14181D"
+                strokeWidth="1.5"
+                strokeLinejoin="round"
+              />
+              {/* Ojitos animados que parpadean */}
+              <g className="animate-michelin-blink">
+                <ellipse cx="27.5" cy="31" rx="2" ry="2.8" fill="#14181D" />
+                <ellipse cx="36.5" cy="31" rx="2" ry="2.8" fill="#14181D" />
+              </g>
+              {/* Sonrisa sutil */}
+              <path
+                d="M28.5 36C29.7 37.5 34.3 37.5 35.5 36"
+                stroke="#14181D"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+              />
+            </svg>
+          </div>
+        </button>
+      )}
+
       {open && (
         <div className="fixed inset-0 md:inset-y-0 md:left-auto md:right-0 z-50 w-full md:max-w-md bg-white md:border-l border-black flex flex-col shadow-2xl">
           <div className="border-b border-black px-5 py-3.5 flex items-center justify-between bg-[#1C2127] text-white">
