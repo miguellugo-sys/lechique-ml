@@ -425,15 +425,6 @@ export function ComandasDiaView({
               0,
               (comanda.pax || 0) - guestProfiles.length
             );
-            const hasAllergyAlert =
-              guestProfiles.length > 0 ||
-              allergies.length > 0 ||
-              Boolean(
-                comanda.notas &&
-                  /alerg|sin |vegan|celiac|marisco|gluten|nueces/i.test(
-                    comanda.notas
-                  )
-              );
             const celebrationText =
               comanda.celebraciones?.trim() ||
               (comanda.notas &&
@@ -463,17 +454,15 @@ export function ComandasDiaView({
                         <span>🥂 {celebrationText}</span>
                       </span>
                     )}
-                    {hasAllergyAlert && (
+                    {(allergies.length > 0 || guestProfiles.length > 0) && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/25 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider">
                         <AlertTriangle className="h-3 w-3" />
                         <span>
-                          {guestProfiles.length > 1
-                            ? `${guestProfiles.length} comensales con alergias distintas`
-                            : guestProfiles.length === 1
-                              ? guestProfiles[0].allergy
-                              : allergies.length > 0
-                                ? allergies.join(", ")
-                                : "Alergia"}
+                          {allergies.filter(Boolean).join(", ") ||
+                            guestProfiles
+                              .map((g) => g.allergy)
+                              .filter(Boolean)
+                              .join(", ")}
                         </span>
                       </span>
                     )}

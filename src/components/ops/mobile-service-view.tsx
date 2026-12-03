@@ -348,13 +348,6 @@ export function MobileServiceView({
                     /luna de miel|aniversario|cumple|vip|celebr/i.test(c.notas)
                       ? "Celebración"
                       : "");
-                  const hasAllergy =
-                    guestProfiles.length > 0 ||
-                    (c.alergias_limpias ?? []).length > 0 ||
-                    Boolean(
-                      c.notas &&
-                        /alerg|sin |vegan|celiac|marisco|gluten/i.test(c.notas)
-                    );
 
                   return (
                     <div
@@ -394,13 +387,18 @@ export function MobileServiceView({
                                   🥂 {celebrationText}
                                 </span>
                               )}
-                              {hasAllergy && (
+                              {((c.alergias_limpias ?? []).length > 0 ||
+                                guestProfiles.length > 0) && (
                                 <span className="rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/25 px-2 py-0.5 inline-flex items-center gap-1">
                                   <AlertTriangle className="h-2.5 w-2.5" />
                                   <span>
-                                    {guestProfiles.length > 0
-                                      ? `${guestProfiles.length} alergias`
-                                      : "Alergia"}
+                                    {(c.alergias_limpias ?? [])
+                                      .filter(Boolean)
+                                      .join(", ") ||
+                                      guestProfiles
+                                        .map((g) => g.allergy)
+                                        .filter(Boolean)
+                                        .join(", ")}
                                   </span>
                                 </span>
                               )}

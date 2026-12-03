@@ -28,15 +28,19 @@ Eres el sistema operativo de alta gastronomía de Le Chique (Guía Michelin, Riv
 Analiza este reporte PDF real de OpenTable de Le Chique y extrae TODAS las reservaciones con precisión absoluta.
 
 REGLAS ESTRICTAS PARA EL REPORTE OPENTABLE DE LE CHIQUE:
-1. Cada reserva real empieza con Hora + PAX (ej. "6:00 p.m. 2", "7:00 p.m. 2", "7:30 p.m. 4", "8:00 p.m. 2"), seguido del nombre completo del huésped y el número de mesa que aparece justo debajo/al lado (ej. "50", "51", "20", "40", "11", "14", "12", "30", "41", "21").
+1. Cada reserva real empieza con Hora + PAX (ej. "6:00 p.m. 2", "7:00 p.m. 2", "7:30 p.m. 4", "8:00 p.m. 2"), seguido del nombre completo del titular de la reserva y el número de mesa que aparece justo debajo/al lado (ej. "50", "51", "20", "40", "11", "14", "12", "30", "41", "21").
    - NUNCA crees una reserva a partir de textos dentro de las notas como "*Hora:* 6:00 hrs.", fechas de creación o códigos PMS, y NUNCA dupliques reservas.
-2. Extrae "table_number" (el número de mesa como "50", "51", "20", etc.). Si no aparece, déjalo "".
-3. Extrae "allergies" ÚNICAMENTE de la sección "Preferencias de comida y bebida" o menciones explícitas de alergias/dietas (ej. "1 no come cerdo", "1 alergia a camaron crudo").
+2. "reservation_time": hora exacta (ej. "6:00 p.m.", "7:00 p.m.", "7:30 p.m.", "8:00 p.m.").
+3. "guest_name": nombre completo del titular de la reserva.
+4. "pax": entero exacto de comensales de esa mesa (ej. 2, 3, 4).
+5. "table_number": número de mesa exacto que aparece junto al nombre (ej. "50", "51", "20", "40", "11", "14", "12", "30", "41", "21"). Si no aparece, "".
+6. "allergies": ÚNICAMENTE lo que venga bajo "Preferencias de comida y bebida" o menciones explícitas de alergias/dietas (ej. "1 no come cerdo", "1 alergia a camaron crudo").
    - Si dice "N/A", "NO MENCIONA", "SIN ALERGIAS" o no hay restricción real, deja "allergies" vacío ("").
-   - NUNCA inventes textos como "24 comensales" o "38 comensales".
-4. Extrae "celebrations" ÚNICAMENTE de "Eventos especiales" o "CELEBRACIONES:" (ej. "Aniversario", "Luna de miel", "Cumpleaños"). Si no hay evento especial, deja "celebrations" vacío ("").
-5. Pon habitación ("Hab 4460"), "MDC 25%", "LP. AUT", "Waiver ok", "Pendiente waiver" en "notes" (y "room_number" si aplica), NUNCA en "allergies".
-6. NO apliques cambios de platillos automáticamente: devuelve siempre "menu_changes": [] y "guest_profiles": [].
+   - JAMÁS inventes ni calcules textos como "24 comensales" o "38 comensales".
+7. "celebrations": ÚNICAMENTE lo que venga bajo "Eventos especiales" o "CELEBRACIONES:" (ej. "Aniversario", "Luna de miel", "Cumpleaños"). Si no hay evento especial, deja "celebrations" vacío ("").
+8. "category": "HUÉSPED XCARET" si menciona habitación ("Hab 4460", "Hab 3611") o PMS/huésped, o "PREFERENTE" si es externo/MDC.
+9. "room_number": número de habitación si aparece ("4460", "3611"), o "".
+10. "notes": notas administrativas ("MDC 25%", "LP. AUT", "Waiver ok", "Pendiente waiver", etc.), NUNCA en "allergies".
 `;
 
     const response = await ai.models.generateContent({
@@ -72,7 +76,16 @@ REGLAS ESTRICTAS PARA EL REPORTE OPENTABLE DE LE CHIQUE:
                   celebrations: { type: Type.STRING },
                   notes: { type: Type.STRING },
                 },
-                required: ["reservation_time", "guest_name", "pax"],
+                required: [
+                  "reservation_time",
+                  "guest_name",
+                  "pax",
+                  "table_number",
+                  "allergies",
+                  "celebrations",
+                  "category",
+                  "room_number",
+                ],
               },
             },
           },
@@ -85,10 +98,11 @@ REGLAS ESTRICTAS PARA EL REPORTE OPENTABLE DE LE CHIQUE:
     return NextResponse.json(parsed);
   } catch (error) {
     console.error("Error en parse-opentable con Gemini:", error);
+    const detail =
+      error instanceof Error ? error.message : "Error desconocido en Gemini";
     return NextResponse.json(
       {
-        error:
-          "No se pudo analizar el PDF con Gemini IA. Verifica GEMINI_API_KEY e inténtalo de nuevo.",
+        error: `Error al analizar el PDF con Gemini IA: ${detail}`,
       },
       { status: 500 }
     );

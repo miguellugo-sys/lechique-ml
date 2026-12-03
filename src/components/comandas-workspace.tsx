@@ -35,11 +35,6 @@ import { DashboardHistoricoView } from "@/components/ops/dashboard-historico-vie
 import { MenuAlergiasView } from "@/components/ops/menu-alergias-view";
 import { MobileServiceView } from "@/components/ops/mobile-service-view";
 import { ReporteCajaView } from "@/components/ops/reporte-caja-view";
-import {
-  applyAllergyRules,
-  type ParserAllergyTemplate,
-  type ParserMenuItem,
-} from "@/lib/opentableParser";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
   canDeleteComanda,
@@ -428,10 +423,7 @@ export function ComandasWorkspace({
     return comandas.filter((item) => {
       const allergies = item.alergias_limpias ?? [];
       const changes = item.cambios_aplicados ?? 0;
-      const hasAlert =
-        allergies.length > 0 ||
-        changes > 0 ||
-        Boolean(item.notas && /alerg|sin |vegan|celiac|no /i.test(item.notas));
+      const hasAlert = allergies.length > 0 || changes > 0;
 
       if (resOnlyAllergies && !hasAlert) return false;
       if (!q) return true;
@@ -737,29 +729,8 @@ export function ComandasWorkspace({
       }
     }
 
-    const parserMenu: ParserMenuItem[] = effectiveMenuItems.map((m) => ({
-      id: m.id,
-      sort_order: Number(m.orden) || 1,
-      section: m.seccion,
-      dish_name: m.platillo,
-      active: m.activo,
-    }));
-
-    const parserTemplates: ParserAllergyTemplate[] = allergyTemplates
-      .filter((a) => a.activo)
-      .map((a) => ({
-        id: a.id,
-        keyword: a.keyword,
-        replacement_rule: a.sustitucion_sugerida,
-      }));
-
     for (const c of comandas) {
       const noteText = `${c.huesped} ${c.notas ?? ""}`.toLowerCase();
-      const { cleanAllergies, changes } = applyAllergyRules(
-        noteText,
-        parserTemplates,
-        parserMenu
-      );
 
       const nextSubs: Record<string, string> = { ...(c.sustituciones ?? {}) };
       const generatedProfiles: GuestProfile[] = [];
@@ -804,18 +775,9 @@ export function ComandasWorkspace({
         guestCounter += 1;
       }
 
-      for (const ch of changes) {
-        const matchedDish = effectiveMenuItems.find(
-          (m) => m.platillo === ch.original_dish
-        );
-        if (matchedDish && !nextSubs[matchedDish.id]) {
-          nextSubs[matchedDish.id] = ch.replacement_dish;
-        }
-      }
-
-      const labels = cleanAllergies
-        ? cleanAllergies.split(" // ").filter(Boolean)
-        : [];
+      const labels = generatedProfiles
+        .map((gp) => gp.allergy)
+        .filter(Boolean);
       const totalGuestChanges = generatedProfiles.reduce(
         (sum, gp) => sum + gp.changes.length,
         0
@@ -955,14 +917,14 @@ export function ComandasWorkspace({
       const mapped = reservations.map((r, idx) => ({
         folio: r.folio || `OT-${String(idx + 1).padStart(2, "0")}`,
         hora: r.reservation_time || "20:00",
-        mesa: r.table_number || "S/M",
+        mesa: (r.table_number ?? "").trim() || "S/M",
         huesped: r.guest_name,
         pax: Number(r.pax) || 2,
         categoria:
           r.category === "PREFERENTE" ? "PREFERENTE" : "HUÉSPED XCARET",
         room_number: r.room_number || "",
-        allergies: r.allergies || "",
-        celebrations: r.celebrations || "",
+        allergies: (r.allergies ?? "").trim(),
+        celebrations: (r.celebrations ?? "").trim(),
         notas: [
           r.celebrations ? `Celebración: ${r.celebrations}` : "",
           r.allergies ? `Alergias: ${r.allergies}` : "",
@@ -1030,11 +992,14 @@ export function ComandasWorkspace({
             item.folio ||
             `OT-${baseCode}-${String(idx + 1).padStart(2, "0")}`,
           mesa: item.mesa || "S/M",
+          table_number: item.mesa || "S/M",
           hora: item.hora || "20:00",
           categoria: item.categoria || "HUÉSPED XCARET",
           habitacion: item.room_number || null,
           celebraciones: item.celebrations || null,
           guest_profiles: guestProfiles,
+          alergias: item.allergies || null,
+          allergies: item.allergies || null,
           alergias_limpias: labels,
           cambios_aplicados: Object.keys(subs).length,
           sustituciones: subs,
@@ -1400,19 +1365,11 @@ export function ComandasWorkspace({
               sidebarReservations.map((res) => {
                 const isSelected = selectedComandaId === res.id;
                 const guestProfiles = res.guest_profiles ?? [];
-                const hasAllergy =
-                  guestProfiles.length > 0 ||
-                  (res.alergias_limpias ?? []).length > 0 ||
-                  Boolean(
-                    res.notas &&
-                      /alerg|sin |vegan|celiac|marisco|gluten/i.test(res.notas)
-                  );
-                const celebrationLabel =
-                  res.celebraciones?.trim() ||
-                  (res.notas &&
-                  /luna de miel|aniversario|cumple|vip|celebr/i.test(res.notas)
-                    ? "Celebración"
-                    : "");
+                const allergyText =
+                  (res.alergias_limpias ?? []).filter(Boolean).join(", ") ||
+                  guestProfiles.map((g) => g.allergy).filter(Boolean).join(", ") ||
+                  "";
+                const celebrationLabel = res.celebraciones?.trim() || "";
 
                 return (
                   <button
@@ -1436,12 +1393,9 @@ export function ComandasWorkspace({
                           {res.pax} PAX
                         </span>
                         <span>· {res.hora || "20:00"}</span>
-                        {hasAllergy && (
+                        {allergyText && (
                           <span className="rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/25 px-2 py-0.5 text-[9px]">
-                            ⚠️{" "}
-                            {guestProfiles.length > 1
-                              ? `${guestProfiles.length} alergias`
-                              : "Alergia"}
+                            ⚠️ {allergyText}
                           </span>
                         )}
                         {celebrationLabel && (

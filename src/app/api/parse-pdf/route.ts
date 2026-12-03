@@ -1,15 +1,9 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { NextResponse } from "next/server";
-import {
-  parseOpenTableText,
-  type ParsedComanda,
-  type ParserAllergyTemplate,
-  type ParserMenuItem,
-} from "@/lib/opentable-parser";
 import { hasFullComandasAccess, isActiveRole } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/server";
-import type { AllergyTemplate, MenuItem, Turno } from "@/types/ops";
+import type { Turno } from "@/types/ops";
 
 function detectTurnoFromText(text: string): Turno {
   const lower = text.toLowerCase();
@@ -133,67 +127,18 @@ export async function POST(request: Request) {
 
     const rawText = pageTexts.join("\n").trim();
 
-    // Cargar menu_items y allergy_templates para cruzar alergias automáticamente
-    const [menuRes, allergyRes] = await Promise.all([
-      supabase
-        .from("menu_items")
-        .select("*")
-        .order("orden", { ascending: true }),
-      supabase.from("allergy_templates").select("*"),
-    ]);
-
-    const parserMenu: ParserMenuItem[] = (
-      (menuRes.data as MenuItem[]) ?? []
-    ).map((m) => ({
-      id: m.id,
-      sort_order: Number(m.orden) || 1,
-      section: m.seccion,
-      dish_name: m.platillo,
-      active: m.activo,
-    }));
-
-    const parserAllergies: ParserAllergyTemplate[] = (
-      (allergyRes.data as AllergyTemplate[]) ?? []
-    )
-      .filter((a) => a.activo)
-      .map((a) => ({
-        id: a.id,
-        keyword: a.keyword,
-        replacement_rule: a.sustitucion_sugerida,
-      }));
-
-    const parsedComandas: ParsedComanda[] = parseOpenTableText(
-      rawText,
-      parserAllergies,
-      parserMenu
-    );
-
     const turno = detectTurnoFromText(rawText);
-    const first = parsedComandas[0];
 
     return NextResponse.json({
       fileName,
       pageCount: pdfDoc.numPages,
       rawTextPreview: rawText.slice(0, 1500),
-      parsedComandas,
-      detectedComandas: parsedComandas.map((p) => ({
-        folio: p.folio,
-        hora: p.reservation_time,
-        mesa: p.table_number || "PDF",
-        huesped: p.guest_name,
-        pax: p.pax,
-        turno,
-        categoria: p.category,
-        allergies: p.allergies,
-        notas: p.notes,
-        menu_changes: p.menu_changes,
-      })),
       suggested: {
-        mesa: first?.table_number || "PDF",
-        huesped: first?.guest_name || fileName.replace(/\.pdf$/i, ""),
-        pax: first?.pax || 2,
+        mesa: "PDF",
+        huesped: fileName.replace(/\.pdf$/i, ""),
+        pax: 2,
         turno,
-        notas: first?.notes || rawText.split(/\r?\n/).slice(0, 2).join(" · ").slice(0, 200),
+        notas: rawText.split(/\r?\n/).slice(0, 2).join(" · ").slice(0, 200),
       },
     });
   } catch (err) {
