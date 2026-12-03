@@ -13,6 +13,8 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { BrandLogos } from "@/components/brand-logos";
+import { EditorialFooter } from "@/components/editorial-footer";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
 import { ROLE_META } from "@/lib/roles";
 import {
@@ -252,14 +254,9 @@ export default function AdminPage() {
     <div className="min-h-screen bg-white text-black flex flex-col">
       {/* Header */}
       <header className="border-b border-black px-6 py-4 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-4">
-          <div className="flex items-center gap-2.5">
-            <span className="inline-block h-2.5 w-2.5 bg-black" />
-            <span className="font-mono text-xs uppercase tracking-[0.22em] font-semibold">
-              LE CHIQUE // ADMIN
-            </span>
-          </div>
-          <span className="border border-neutral-300 px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-700">
+        <div className="flex items-center gap-4 min-w-0">
+          <BrandLogos contextLabel="ADMIN" />
+          <span className="hidden xl:inline-block border border-neutral-300 px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-700 shrink-0">
             GESTIÓN DE EQUIPO Y ROLES
           </span>
         </div>
@@ -543,6 +540,7 @@ export default function AdminPage() {
           </table>
         </div>
       </main>
+      <EditorialFooter />
     </div>
   );
 }

@@ -72,7 +72,7 @@ create table if not exists public.shift_comandas (
   pax integer not null default 2 check (pax > 0),
   estado text not null default 'pendiente' check (estado in ('pendiente', 'en_preparacion', 'servida', 'cerrada')),
   origen text not null default 'manual' check (origen in ('manual', 'pdf_import')),
-  pdf_path text,
+  pdf_url text,
   pdf_nombre text,
   notas text,
   created_by uuid references auth.users (id) on delete set null,

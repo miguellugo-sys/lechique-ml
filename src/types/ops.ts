@@ -56,7 +56,8 @@ export interface ShiftComanda {
   pax: number;
   estado: ComandaEstado;
   origen: "manual" | "pdf_import";
-  pdf_path: string | null;
+  pdf_url?: string | null;
+  pdf_path?: string | null;
   pdf_nombre: string | null;
   notas: string | null;
   created_by: string | null;

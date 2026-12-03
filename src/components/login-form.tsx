@@ -10,6 +10,8 @@ import {
   ShieldCheck,
   UserPlus,
 } from "lucide-react";
+import { BrandLogos } from "@/components/brand-logos";
+import { EditorialFooter } from "@/components/editorial-footer";
 import { getSupabaseClient } from "@/lib/supabase";
 import { isActiveRole, ROLE_META } from "@/lib/roles";
 import {
@@ -205,14 +207,9 @@ export function LoginForm({
   return (
     <div className="min-h-screen bg-white text-black flex flex-col justify-between">
       {/* Top bar */}
-      <header className="border-b border-black px-6 py-4 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <span className="inline-block h-2.5 w-2.5 bg-black" />
-          <span className="font-mono text-xs uppercase tracking-[0.22em] font-semibold">
-            LE CHIQUE // OPS
-          </span>
-        </div>
-        <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-600">
+      <header className="border-b border-black px-6 py-4 flex items-center justify-between gap-4">
+        <BrandLogos contextLabel="OPS" />
+        <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-600 shrink-0">
           SUPABASE · LECHIQUE-OPS
         </span>
       </header>
@@ -488,10 +485,7 @@ export function LoginForm({
         </section>
       </main>
 
-      <footer className="border-t border-neutral-200 px-6 py-3 flex items-center justify-between font-mono text-[11px] text-neutral-500">
-        <span>LE CHIQUE // OPERACIÓN INTERNA</span>
-        <span>B&amp;N EDITION</span>
-      </footer>
+      <EditorialFooter />
     </div>
   );
 }

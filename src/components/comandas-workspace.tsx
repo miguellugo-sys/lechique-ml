@@ -25,6 +25,8 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { BrandLogos } from "@/components/brand-logos";
+import { EditorialFooter } from "@/components/editorial-footer";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
   canDeleteComanda,
@@ -103,8 +105,21 @@ export function ComandasWorkspace({
   const [newPax, setNewPax] = useState(2);
   const [newNotas, setNewNotas] = useState("");
 
-  // Carga PDF
+  // Carga PDF + lectura automática
   const [pdfFile, setPdfFile] = useState<File | null>(null);
+  const [pdfStoragePath, setPdfStoragePath] = useState<string | null>(null);
+  const [pdfParsing, setPdfParsing] = useState(false);
+  const [pdfParsePreview, setPdfParsePreview] = useState<string | null>(null);
+  const [pdfPageCount, setPdfPageCount] = useState<number | null>(null);
+  const [pdfDetectedList, setPdfDetectedList] = useState<
+    Array<{
+      mesa: string;
+      huesped: string;
+      pax: number;
+      turno: Turno;
+      notas: string;
+    }>
+  >([]);
   const [pdfTurno, setPdfTurno] = useState<Turno>("cena");
   const [pdfFolio, setPdfFolio] = useState("");
   const [pdfMesa, setPdfMesa] = useState("PDF");
@@ -296,7 +311,7 @@ export function ComandasWorkspace({
     const total = comandas.length;
     const pax = comandas.reduce((acc, c) => acc + (c.pax || 0), 0);
     const pendientes = comandas.filter((c) => c.estado === "pendiente").length;
-    const conPdf = comandas.filter((c) => Boolean(c.pdf_path)).length;
+    const conPdf = comandas.filter((c) => Boolean(c.pdf_url || c.pdf_path)).length;
     return { total, pax, pendientes, conPdf };
   }, [comandas]);
 
@@ -422,6 +437,183 @@ export function ComandasWorkspace({
     }
   }
 
+  function resetPdfModalState() {
+    setPdfFile(null);
+    setPdfStoragePath(null);
+    setPdfParsing(false);
+    setPdfParsePreview(null);
+    setPdfPageCount(null);
+    setPdfDetectedList([]);
+    setPdfFolio("");
+    setPdfMesa("PDF");
+    setPdfHuesped("");
+    setPdfPax(2);
+    setPdfNotas("");
+  }
+
+  async function handlePdfFileSelected(file: File | null) {
+    setPdfFile(file);
+    setPdfStoragePath(null);
+    setPdfParsePreview(null);
+    setPdfPageCount(null);
+    setPdfDetectedList([]);
+
+    if (!file || !fullAccess) return;
+
+    if (
+      file.type !== "application/pdf" &&
+      !file.name.toLowerCase().endsWith(".pdf")
+    ) {
+      setFeedback({
+        type: "error",
+        message: "Solo se permiten archivos PDF (.pdf).",
+      });
+      return;
+    }
+
+    setPdfParsing(true);
+    setFeedback(null);
+    try {
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+      const storagePath = `${fecha}/${Date.now()}_${safeName}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from("comandas-pdfs")
+        .upload(storagePath, file, {
+          contentType: "application/pdf",
+          upsert: false,
+        });
+
+      if (uploadError) {
+        setFeedback({
+          type: "error",
+          message: `Error al subir PDF a Storage: ${uploadError.message}`,
+        });
+        return;
+      }
+
+      setPdfStoragePath(storagePath);
+
+      const parseRes = await fetch("/api/parse-pdf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          pdf_path: storagePath,
+          pdf_nombre: file.name,
+        }),
+      });
+
+      const parseJson = (await parseRes.json()) as {
+        error?: string;
+        pageCount?: number;
+        rawTextPreview?: string;
+        detectedComandas?: Array<{
+          mesa: string;
+          huesped: string;
+          pax: number;
+          turno: Turno;
+          notas: string;
+        }>;
+        suggested?: {
+          mesa: string;
+          huesped: string;
+          pax: number;
+          turno: Turno;
+          notas: string;
+        };
+      };
+
+      if (!parseRes.ok) {
+        setFeedback({
+          type: "error",
+          message:
+            parseJson.error ??
+            "El PDF se subió al bucket, pero no pudo extraerse el texto.",
+        });
+        return;
+      }
+
+      setPdfPageCount(parseJson.pageCount ?? null);
+      setPdfParsePreview(parseJson.rawTextPreview ?? "");
+      setPdfDetectedList(parseJson.detectedComandas ?? []);
+
+      if (parseJson.suggested) {
+        setPdfTurno(parseJson.suggested.turno);
+        setPdfMesa(parseJson.suggested.mesa);
+        setPdfHuesped(parseJson.suggested.huesped);
+        setPdfPax(parseJson.suggested.pax);
+        setPdfNotas(parseJson.suggested.notas);
+      }
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message:
+          err instanceof Error
+            ? err.message
+            : "Error al subir y procesar el PDF.",
+      });
+    } finally {
+      setPdfParsing(false);
+    }
+  }
+
+  async function handleImportDetectedPdfRows() {
+    if (!fullAccess || !pdfFile || !pdfStoragePath || pdfDetectedList.length === 0) {
+      return;
+    }
+
+    setSubmitting(true);
+    setFeedback(null);
+    try {
+      const baseCode = fecha.replaceAll("-", "").slice(2);
+      const rowsToInsert = pdfDetectedList.map((item, idx) => ({
+        fecha,
+        turno: item.turno || pdfTurno,
+        folio: `PDF-${baseCode}-${String(idx + 1).padStart(2, "0")}${Math.floor(
+          10 + Math.random() * 89
+        )}`,
+        mesa: item.mesa || "PDF",
+        huesped: item.huesped,
+        pax: item.pax || 2,
+        estado: "pendiente" as const,
+        origen: "pdf_import" as const,
+        pdf_url: pdfStoragePath,
+        pdf_nombre: pdfFile.name,
+        notas: item.notas || `Importado de ${pdfFile.name}`,
+        created_by: profile.id,
+        updated_by: profile.id,
+      }));
+
+      const { data, error } = await supabase
+        .from("shift_comandas")
+        .insert(rowsToInsert)
+        .select("*");
+
+      if (error) {
+        setFeedback({ type: "error", message: error.message });
+        return;
+      }
+
+      await recordAudit("shift_comanda.pdf_batch_imported", null, {
+        pdf_nombre: pdfFile.name,
+        pdf_path: pdfStoragePath,
+        count: data?.length ?? rowsToInsert.length,
+        fecha,
+      });
+
+      setShowPdfModal(false);
+      resetPdfModalState();
+      await fetchComandas(fecha, turno);
+      await fetchAuditLogs();
+      setFeedback({
+        type: "info",
+        message: `Se importaron ${data?.length ?? rowsToInsert.length} comandas desde "${pdfFile.name}".`,
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   async function handleUploadPdf(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!fullAccess || !pdfFile) return;
@@ -440,22 +632,25 @@ export function ComandasWorkspace({
     setSubmitting(true);
     setFeedback(null);
     try {
-      const safeName = pdfFile.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-      const storagePath = `${fecha}/${pdfTurno}/${Date.now()}-${safeName}`;
+      let storagePath = pdfStoragePath;
+      if (!storagePath) {
+        const safeName = pdfFile.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+        storagePath = `${fecha}/${Date.now()}_${safeName}`;
 
-      const { error: uploadError } = await supabase.storage
-        .from("comandas-pdfs")
-        .upload(storagePath, pdfFile, {
-          contentType: "application/pdf",
-          upsert: false,
-        });
+        const { error: uploadError } = await supabase.storage
+          .from("comandas-pdfs")
+          .upload(storagePath, pdfFile, {
+            contentType: "application/pdf",
+            upsert: false,
+          });
 
-      if (uploadError) {
-        setFeedback({
-          type: "error",
-          message: `Error al subir PDF a Storage: ${uploadError.message}`,
-        });
-        return;
+        if (uploadError) {
+          setFeedback({
+            type: "error",
+            message: `Error al subir PDF a Storage: ${uploadError.message}`,
+          });
+          return;
+        }
       }
 
       const folioValue =
@@ -475,7 +670,7 @@ export function ComandasWorkspace({
           pax: Number(pdfPax) || 1,
           estado: "pendiente",
           origen: "pdf_import",
-          pdf_path: storagePath,
+          pdf_url: storagePath,
           pdf_nombre: pdfFile.name,
           notas:
             pdfNotas.trim() ||
@@ -501,12 +696,7 @@ export function ComandasWorkspace({
       });
 
       setShowPdfModal(false);
-      setPdfFile(null);
-      setPdfFolio("");
-      setPdfMesa("PDF");
-      setPdfHuesped("");
-      setPdfPax(2);
-      setPdfNotas("");
+      resetPdfModalState();
       await fetchComandas(fecha, turno);
       await fetchAuditLogs();
       setFeedback({
@@ -572,10 +762,11 @@ export function ComandasWorkspace({
   }
 
   async function handleOpenPdf(comanda: ShiftComanda) {
-    if (!fullAccess || !comanda.pdf_path) return;
+    const path = comanda.pdf_url ?? comanda.pdf_path;
+    if (!fullAccess || !path) return;
     const { data, error } = await supabase.storage
       .from("comandas-pdfs")
-      .createSignedUrl(comanda.pdf_path, 120);
+      .createSignedUrl(path, 120);
 
     if (error || !data?.signedUrl) {
       setFeedback({
@@ -592,14 +783,11 @@ export function ComandasWorkspace({
     <div className="min-h-screen bg-white text-black flex flex-col">
       {/* Header */}
       <header className="border-b border-black px-6 py-4 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-4">
-          <div className="flex items-center gap-2.5">
-            <span className="inline-block h-2.5 w-2.5 bg-black" />
-            <span className="font-mono text-xs uppercase tracking-[0.22em] font-semibold">
-              LE CHIQUE // {restrictedPax ? "PAX EN SERVICIO" : "SHIFT_COMANDAS"}
-            </span>
-          </div>
-          <span className="border border-neutral-300 px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-700">
+        <div className="flex items-center gap-4 min-w-0">
+          <BrandLogos
+            contextLabel={restrictedPax ? "PAX EN SERVICIO" : "SHIFT_COMANDAS"}
+          />
+          <span className="hidden xl:inline-block border border-neutral-300 px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-700 shrink-0">
             {restrictedPax
               ? "SOLO LECTURA · HOY Y FUTURO"
               : "OPERACIÓN DIRECTA · PDF & MANUAL"}
@@ -1083,7 +1271,7 @@ export function ComandasWorkspace({
                         </td>
                         <td className="py-3 px-3 whitespace-nowrap text-right">
                           <div className="inline-flex items-center gap-1.5">
-                            {comanda.pdf_path && (
+                            {(comanda.pdf_url || comanda.pdf_path) && (
                               <button
                                 type="button"
                                 onClick={() => void handleOpenPdf(comanda)}
@@ -1091,7 +1279,7 @@ export function ComandasWorkspace({
                                 title={comanda.pdf_nombre ?? "Ver PDF"}
                               >
                                 <FileText className="h-3 w-3" />
-                                <span>PDF</span>
+                                <span>VER PDF</span>
                               </button>
                             )}
                             {allowDelete && (
@@ -1371,14 +1559,17 @@ export function ComandasWorkspace({
       {/* Modal: Subir PDF */}
       {fullAccess && showPdfModal && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white border border-black w-full max-w-md p-6 space-y-5">
+          <div className="bg-white border border-black w-full max-w-lg p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-neutral-200 pb-3">
               <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold">
-                Cargar PDF · Le Chique
+                Cargar y Leer PDF · Le Chique
               </h2>
               <button
                 type="button"
-                onClick={() => setShowPdfModal(false)}
+                onClick={() => {
+                  setShowPdfModal(false);
+                  resetPdfModalState();
+                }}
                 className="p-1 hover:bg-neutral-100 cursor-pointer"
               >
                 <X className="h-4 w-4" />
@@ -1386,9 +1577,9 @@ export function ComandasWorkspace({
             </div>
 
             <p className="text-xs text-neutral-600">
-              Sube un archivo PDF al bucket{" "}
-              <code className="font-mono">comandas-pdfs</code> y registra la
-              entrada en <code className="font-mono">shift_comandas</code>.
+              Al seleccionar un PDF se sube al bucket privado{" "}
+              <code className="font-mono">comandas-pdfs</code> y se extrae su
+              texto automáticamente con <code className="font-mono">/api/parse-pdf</code>.
             </p>
 
             <form onSubmit={handleUploadPdf} className="space-y-4">
@@ -1400,10 +1591,44 @@ export function ComandasWorkspace({
                   type="file"
                   accept="application/pdf,.pdf"
                   required
-                  onChange={(e) => setPdfFile(e.target.files?.[0] ?? null)}
+                  onChange={(e) =>
+                    void handlePdfFileSelected(e.target.files?.[0] ?? null)
+                  }
                   className="w-full border border-neutral-300 px-3 py-2 text-xs bg-white file:mr-3 file:border-0 file:bg-black file:text-white file:px-2.5 file:py-1 file:font-mono file:text-[10px] file:uppercase"
                 />
               </div>
+
+              {pdfParsing && (
+                <div className="border border-black bg-neutral-100 px-3 py-2 font-mono text-[11px] uppercase tracking-wider">
+                  Subiendo a comandas-pdfs y extrayendo texto...
+                </div>
+              )}
+
+              {pdfParsePreview !== null && (
+                <div className="border border-neutral-300 bg-neutral-50 p-3 space-y-2">
+                  <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-neutral-600">
+                    <span>
+                      Lectura automática ({pdfPageCount ?? 1} pág.)
+                    </span>
+                    <span>
+                      {pdfDetectedList.length} líneas detectadas
+                    </span>
+                  </div>
+                  <pre className="text-[11px] font-mono text-neutral-800 whitespace-pre-wrap max-h-28 overflow-y-auto border-t border-neutral-200 pt-2">
+                    {pdfParsePreview || "Sin texto legible en el PDF."}
+                  </pre>
+                  {pdfDetectedList.length > 1 && (
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => void handleImportDetectedPdfRows()}
+                      className="w-full border border-black bg-white text-black hover:bg-black hover:text-white transition-colors py-2 font-mono text-[10px] uppercase tracking-wider cursor-pointer"
+                    >
+                      Importar {pdfDetectedList.length} comandas detectadas
+                    </button>
+                  )}
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
@@ -1512,6 +1737,7 @@ export function ComandasWorkspace({
           </div>
         </div>
       )}
+      <EditorialFooter />
     </div>
   );
 }
