@@ -103,6 +103,47 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   animation: michelin-halo 2.8s ease-in-out infinite;
 }
 
+@keyframes ml-heartbeat {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.08);
+  }
+}
+
+@keyframes ml-glow-blink {
+  0%, 100% {
+    opacity: 1;
+    filter: drop-shadow(0 0 18px rgba(244, 241, 234, 0.35));
+  }
+  50% {
+    opacity: 0.55;
+    filter: drop-shadow(0 0 6px rgba(196, 30, 58, 0.25));
+  }
+}
+
+@keyframes ml-progress-fill {
+  0% {
+    width: 0%;
+  }
+  100% {
+    width: 100%;
+  }
+}
+
+.animate-ml-heartbeat {
+  animation: ml-heartbeat 1.2s ease-in-out infinite;
+}
+
+.animate-ml-glow-blink {
+  animation: ml-glow-blink 1.2s ease-in-out infinite;
+}
+
+.animate-ml-progress {
+  animation: ml-progress-fill 3000ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 @media print {
   body {
     background: #ffffff !important;

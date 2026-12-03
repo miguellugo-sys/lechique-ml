@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
@@ -45,8 +45,18 @@ export function LoginForm({
     useState<RequestableRole>("hostess");
 
   const [loading, setLoading] = useState(false);
+  const [loginSuccessTransition, setLoginSuccessTransition] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!loginSuccessTransition) return;
+    const timer = setTimeout(() => {
+      router.replace(nextPath);
+      router.refresh();
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [loginSuccessTransition, nextPath, router]);
 
   function switchTab(nextTab: AuthTab) {
     setTab(nextTab);
@@ -107,8 +117,7 @@ export function LoginForm({
         return;
       }
 
-      router.replace(nextPath);
-      router.refresh();
+      setLoginSuccessTransition(true);
     } catch (err) {
       setError(
         err instanceof Error
@@ -173,8 +182,7 @@ export function LoginForm({
           profileData.role !== "pendiente" &&
           isActiveRole(profileData.role)
         ) {
-          router.replace(nextPath);
-          router.refresh();
+          setLoginSuccessTransition(true);
           return;
         }
 
@@ -203,7 +211,52 @@ export function LoginForm({
   const activeBg = BG_SOURCES[bgIndex];
 
   return (
-    <div className="min-h-screen w-full bg-[#FAF9F5] text-[#18181B] grid grid-cols-1 lg:grid-cols-2">
+    <>
+      {loginSuccessTransition && (
+        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#11131A] text-[#F4F1EA] overflow-hidden px-6">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute h-80 w-80 rounded-full bg-[#C41E3A]/20 blur-3xl animate-ml-heartbeat"
+          />
+          <div className="relative z-10 flex flex-col items-center text-center gap-6">
+            <div className="animate-ml-heartbeat">
+              <div className="animate-ml-glow-blink relative flex flex-col items-center justify-center rounded-3xl border border-white/15 bg-white/[0.04] px-10 py-8 shadow-[0_0_50px_rgba(244,241,234,0.12)] backdrop-blur-md">
+                <span className="text-6xl sm:text-7xl font-bold tracking-[0.22em] text-[#F4F1EA] select-none pl-[0.22em]">
+                  ML
+                </span>
+                <span className="mt-1 font-mono text-[10px] uppercase tracking-[0.35em] text-white/60">
+                  by ML
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 opacity-85">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/logos/michelin.png"
+                alt="Guía Michelin"
+                className="h-6 w-auto object-contain select-none"
+              />
+              <span className="h-4 w-px bg-white/20" />
+              <span className="font-mono text-xs uppercase tracking-[0.28em] text-[#F4F1EA]">
+                LE CHIQUE
+              </span>
+            </div>
+
+            <div className="w-64 space-y-2.5 pt-2">
+              <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-white/75">
+                Iniciando sesión · Le Chique
+              </p>
+              <div className="h-1 w-full overflow-hidden rounded-full bg-white/10">
+                <div className="h-full rounded-full bg-gradient-to-r from-[#C41E3A] via-[#F4F1EA] to-[#C41E3A] animate-ml-progress" />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {!loginSuccessTransition && (
+        <div className="min-h-screen w-full bg-[#FAF9F5] text-[#18181B] grid grid-cols-1 lg:grid-cols-2">
       {/* Mitad Izquierda Editorial (oculta en móvil, visible en desktop) */}
       <div className="relative hidden lg:flex flex-col justify-between p-10 bg-[#18181B] text-white overflow-hidden">
         {activeBg && (
@@ -470,5 +523,7 @@ export function LoginForm({
         </div>
       </div>
     </div>
+      )}
+    </>
   );
 }
