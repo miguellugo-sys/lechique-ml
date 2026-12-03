@@ -1743,6 +1743,7 @@ export function ComandasWorkspace({
       <AssistantDrawer
         open={assistantOpen}
         onClose={() => setAssistantOpen(false)}
+        userId={profile.id}
         role={profile.role}
         currentDate={fecha}
         comandasToday={comandas}

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, Type } from "@google/genai";
 
 export async function POST(req: NextRequest) {
   try {
@@ -13,6 +13,7 @@ export async function POST(req: NextRequest) {
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
     const {
+      mode,
       question,
       role,
       currentDate,
@@ -20,13 +21,75 @@ export async function POST(req: NextRequest) {
       futurePax = [],
       menuItems = [],
     } = (await req.json()) as {
+      mode?: string;
       question?: string;
       role?: string;
       currentDate?: string;
-      comandasToday?: unknown[];
+      comandasToday?: Array<{ pax?: number }>;
       futurePax?: unknown[];
       menuItems?: unknown[];
     };
+
+    const isRestrictedRole = role === "cocinero" || role === "mesero";
+
+    if (mode === "lucky_day") {
+      const totalPaxToday = comandasToday.reduce(
+        (sum, c) => sum + (Number(c?.pax) || 0),
+        0
+      );
+      const totalMesasToday = comandasToday.length;
+
+      const luckyPrompt = `
+Eres el mentor de excelencia gastronómica de Le Chique (Guía Michelin, Riviera Maya).
+Genera un impulso motivacional único ("Lucky Day") para este integrante del equipo antes o durante su turno.
+
+Datos del turno:
+- Puesto del integrante: ${role || "equipo"}
+- Fecha: ${currentDate}
+- Volumen del día: ${totalMesasToday} mesas, ${totalPaxToday} PAX.
+${
+  isRestrictedRole
+    ? "REGLA: No menciones precios, ventas ni datos financieros."
+    : ""
+}
+
+Devuelve un JSON con:
+- lucky_number: entero aleatorio entre 1 y 99.
+- number_meaning: significado corto y positivo ligado al servicio de hoy (máx. 12 palabras).
+- motivational_quote: frase motivacional potente de excelencia, trabajo en equipo y orgullo por el oficio (máx. 22 palabras).
+- daily_mission: misión concreta, positiva y accionable para mejorar el turno hoy (ej. apoyar a otra estación, anticipar un detalle en el pase o salón).
+- power_word: palabra clave del día en MAYÚSCULAS (ej. PRECISIÓN, SINERGIA, TEMPLE, EXCELENCIA).
+`;
+
+      const luckyRes = await ai.models.generateContent({
+        model: "gemini-2.5-flash",
+        contents: luckyPrompt,
+        config: {
+          temperature: 0.95,
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              lucky_number: { type: Type.INTEGER },
+              number_meaning: { type: Type.STRING },
+              motivational_quote: { type: Type.STRING },
+              daily_mission: { type: Type.STRING },
+              power_word: { type: Type.STRING },
+            },
+            required: [
+              "lucky_number",
+              "number_meaning",
+              "motivational_quote",
+              "daily_mission",
+              "power_word",
+            ],
+          },
+        },
+      });
+
+      const parsed = JSON.parse(luckyRes.text || "{}");
+      return NextResponse.json(parsed);
+    }
 
     if (!question?.trim()) {
       return NextResponse.json(
@@ -34,8 +97,6 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-
-    const isRestrictedRole = role === "cocinero" || role === "mesero";
 
     const systemInstruction = `
 Eres el Asistente Operativo IA de Le Chique (Guía Michelin, Riviera Maya).
