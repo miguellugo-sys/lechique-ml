@@ -23,6 +23,7 @@ import {
   COMANDA_ESTADOS,
   type AllergyTemplate,
   type ComandaEstado,
+  type EventMenu,
   type MenuItem,
   type ShiftComanda,
   type Turno,
@@ -38,6 +39,9 @@ interface ComandasDiaViewProps {
   selectedComandaId: string | null;
   menuItems: MenuItem[];
   allergyTemplates: AllergyTemplate[];
+  activeEventMenu: EventMenu | null;
+  useEventMenu: boolean;
+  onToggleEventMenu: () => void;
   onFechaChange: (nextFecha: string) => void;
   onOpenNewModal: () => void;
   onUpdateComanda: (
@@ -60,6 +64,9 @@ export function ComandasDiaView({
   selectedComandaId,
   menuItems,
   allergyTemplates,
+  activeEventMenu,
+  useEventMenu,
+  onToggleEventMenu,
   onFechaChange,
   onOpenNewModal,
   onUpdateComanda,
@@ -266,6 +273,32 @@ export function ComandasDiaView({
 
   return (
     <div className="space-y-4">
+      {activeEventMenu && (
+        <div className="bg-black text-white rounded-sm px-4 py-3 flex flex-wrap items-center justify-between gap-3 border border-neutral-700">
+          <div className="flex items-center gap-2.5">
+            <Sparkles className="h-4 w-4 shrink-0" />
+            <div className="text-xs">
+              <span className="font-mono uppercase tracking-wider font-semibold">
+                EVENTO ESPECIAL ACTIVO: {activeEventMenu.event_name}
+              </span>
+              <span className="text-neutral-300 ml-2 font-mono text-[11px]">
+                ·{" "}
+                {useEventMenu
+                  ? "Usando Menú Evento automáticamente"
+                  : "Usando Menú Base (manual)"}
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onToggleEventMenu}
+            className="border border-white px-3 py-1 font-mono text-[10px] uppercase tracking-wider hover:bg-white hover:text-black transition-colors cursor-pointer"
+          >
+            {useEventMenu ? "Cambiar a Menú Base" : "Usar Menú Evento"}
+          </button>
+        </div>
+      )}
+
       {/* Barra operativa blanca sobre lienzo #232931 */}
       <div className="bg-white rounded-sm p-3.5 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2">
@@ -339,7 +372,13 @@ export function ComandasDiaView({
           {visibleComandas.map((comanda) => {
             const draft = getDraft(comanda);
             const allergies = comanda.alergias_limpias ?? [];
+            const guestProfiles = comanda.guest_profiles ?? [];
+            const standardPax = Math.max(
+              0,
+              (comanda.pax || 0) - guestProfiles.length
+            );
             const hasAllergyAlert =
+              guestProfiles.length > 0 ||
               allergies.length > 0 ||
               Boolean(
                 comanda.notas &&
@@ -347,6 +386,12 @@ export function ComandasDiaView({
                     comanda.notas
                   )
               );
+            const celebrationText =
+              comanda.celebraciones?.trim() ||
+              (comanda.notas &&
+              /luna de miel|aniversario|cumple|vip|celebr/i.test(comanda.notas)
+                ? "Celebración"
+                : "");
             const appliedChanges = comanda.cambios_aplicados ?? 0;
 
             return (
@@ -365,13 +410,22 @@ export function ComandasDiaView({
                     <span className="font-mono text-xs text-neutral-600">
                       · {comanda.hora || "20:00"} ({comanda.pax} PAX)
                     </span>
+                    {celebrationText && (
+                      <span className="inline-flex items-center gap-1 border border-black bg-white px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider">
+                        <span>🥂 {celebrationText}</span>
+                      </span>
+                    )}
                     {hasAllergyAlert && (
                       <span className="inline-flex items-center gap-1 bg-black text-white px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider">
                         <AlertTriangle className="h-3 w-3" />
                         <span>
-                          {allergies.length > 0
-                            ? allergies.join(", ")
-                            : "Alergia"}
+                          {guestProfiles.length > 1
+                            ? `${guestProfiles.length} comensales con alergias distintas`
+                            : guestProfiles.length === 1
+                              ? guestProfiles[0].allergy
+                              : allergies.length > 0
+                                ? allergies.join(", ")
+                                : "Alergia"}
                         </span>
                       </span>
                     )}
@@ -514,7 +568,84 @@ export function ComandasDiaView({
                     </div>
                   </div>
 
-                  {/* Tiempos del menú degustación */}
+                  {/* Desglose por Comensal */}
+                  <div className="space-y-3">
+                    <p className="font-mono text-[10px] uppercase tracking-[0.16em] font-semibold text-neutral-700">
+                      Desglose por Comensal ({comanda.pax} PAX)
+                    </p>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                      {standardPax > 0 && (
+                        <div className="border border-neutral-300 bg-neutral-50 p-3 space-y-1.5">
+                          <div className="flex items-center justify-between border-b border-neutral-200 pb-1.5 font-mono text-[11px] font-semibold">
+                            <span>
+                              {standardPax} PAX · Menú Degustación Estándar
+                            </span>
+                            <span className="text-neutral-500">SIN CAMBIOS</span>
+                          </div>
+                          <p className="text-[11px] text-neutral-600">
+                            Menú completo de {activeMenu.length} tiempos sin
+                            restricciones.
+                          </p>
+                        </div>
+                      )}
+
+                      {guestProfiles.map((gp, gpIdx) => (
+                        <div
+                          key={`${gp.guest_label}-${gpIdx}`}
+                          className="border border-black bg-white p-3 space-y-2"
+                        >
+                          <div className="flex items-center justify-between border-b border-black pb-1.5">
+                            <span className="font-mono text-[11px] font-semibold uppercase">
+                              {gp.guest_label} · {gp.allergy}
+                            </span>
+                            <span className="bg-black text-white font-mono text-[9px] px-1.5 py-0.5 uppercase">
+                              {gp.changes.length} cambios
+                            </span>
+                          </div>
+
+                          <div className="space-y-1 text-[11px]">
+                            {activeMenu.map((dish) => {
+                              const change = gp.changes.find(
+                                (ch) =>
+                                  Number(ch.sort_order) === Number(dish.orden) ||
+                                  ch.original_dish.toLowerCase() ===
+                                    dish.platillo.toLowerCase()
+                              );
+                              return (
+                                <div
+                                  key={dish.id}
+                                  className={`flex items-baseline justify-between gap-2 px-1.5 py-0.5 ${
+                                    change ? "bg-neutral-100" : ""
+                                  }`}
+                                >
+                                  <span className="font-mono text-[10px] text-neutral-500 shrink-0">
+                                    #{dish.orden}
+                                  </span>
+                                  {change ? (
+                                    <div className="flex-1 text-right">
+                                      <span className="line-through text-neutral-400 mr-1.5">
+                                        {dish.platillo}
+                                      </span>
+                                      <span className="font-semibold text-black">
+                                        → {change.replacement_dish}
+                                      </span>
+                                    </div>
+                                  ) : (
+                                    <span className="flex-1 text-right text-neutral-700 truncate">
+                                      {dish.platillo}
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Tiempos del menú degustación (edición directa) */}
                   <div className="space-y-2">
                     <p className="font-mono text-[10px] uppercase tracking-[0.16em] font-semibold text-neutral-700">
                       Menú Degustación &amp; Sustituciones por Tiempo (
@@ -594,6 +725,9 @@ export function ComandasDiaView({
               <div>
                 <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold">
                   PRE-BRIEFING DE SERVICIO · {fecha}
+                  {activeEventMenu && useEventMenu
+                    ? ` · ${activeEventMenu.event_name}`
+                    : ""}
                 </h2>
                 <p className="font-mono text-[10px] text-neutral-500">
                   {comandas.length} mesas · {totalPaxSelected} PAX ·{" "}
@@ -635,6 +769,28 @@ export function ComandasDiaView({
                       ? c.alergias_limpias?.join(", ")
                       : c.notas || "Sin observaciones"}
                   </p>
+                  {c.celebraciones && (
+                    <p className="font-mono text-[11px]">
+                      🥂 <strong>Celebración:</strong> {c.celebraciones}
+                    </p>
+                  )}
+                  {(c.guest_profiles ?? []).length > 0 && (
+                    <div className="mt-1.5 space-y-1 border-t border-neutral-200 pt-1.5">
+                      {(c.guest_profiles ?? []).map((gp, idx) => (
+                        <div key={idx} className="text-[11px]">
+                          <span className="font-mono font-semibold">
+                            {gp.guest_label} ({gp.allergy}):
+                          </span>{" "}
+                          {gp.changes
+                            .map(
+                              (ch) =>
+                                `${ch.original_dish} → ${ch.replacement_dish}`
+                            )
+                            .join(" · ") || "Sin sustituciones"}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -650,6 +806,9 @@ export function ComandasDiaView({
               <div>
                 <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold">
                   HOJA IMPRIMIBLE: 3 COMANDAS EN BLANCO · {fecha}
+                  {activeEventMenu && useEventMenu
+                    ? ` · ${activeEventMenu.event_name}`
+                    : ""}
                 </h2>
                 <p className="font-mono text-[10px] text-neutral-500">
                   Generada con {activeMenu.length} tiempos actuales de menu_items
@@ -682,7 +841,11 @@ export function ComandasDiaView({
                 >
                   <div className="border-b border-black pb-2 font-mono space-y-1">
                     <div className="flex justify-between font-semibold">
-                      <span>LE CHIQUE // COMANDA #{slot}</span>
+                      <span>
+                        {activeEventMenu && useEventMenu
+                          ? activeEventMenu.event_name
+                          : `LE CHIQUE // COMANDA #${slot}`}
+                      </span>
                       <span>{fecha}</span>
                     </div>
                     <div className="grid grid-cols-2 gap-1 text-[10px] text-neutral-600 pt-1">

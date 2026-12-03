@@ -53,6 +53,18 @@ export interface ProfileRow {
   created_at: string;
 }
 
+export interface GuestMenuChange {
+  sort_order: number;
+  original_dish: string;
+  replacement_dish: string;
+}
+
+export interface GuestProfile {
+  guest_label: string;
+  allergy: string;
+  changes: GuestMenuChange[];
+}
+
 export interface ShiftComanda {
   id: string;
   fecha: string;
@@ -64,6 +76,8 @@ export interface ShiftComanda {
   categoria?: string | null;
   habitacion?: string | null;
   mesero?: string | null;
+  celebraciones?: string | null;
+  guest_profiles?: GuestProfile[] | null;
   alergias_limpias?: string[] | null;
   cambios_aplicados?: number | null;
   sustituciones?: Record<string, string> | null;
@@ -106,6 +120,7 @@ export interface MenuItem {
   orden: number;
   seccion: string;
   platillo: string;
+  alergenos?: string | null;
   descripcion: string | null;
   activo: boolean;
 }
@@ -115,7 +130,26 @@ export interface AllergyTemplate {
   keyword: string;
   alergia_limpia: string;
   sustitucion_sugerida: string;
+  sustituciones_por_tiempo?: Record<string, string> | null;
   activo: boolean;
+}
+
+export interface EventMenu {
+  id: string;
+  event_date: string;
+  event_name: string;
+  guest_chef: string;
+  active: boolean;
+}
+
+export interface EventMenuItem {
+  id: string;
+  event_menu_id: string;
+  orden: number;
+  seccion: string;
+  platillo: string;
+  firma: string;
+  alergenos?: string | null;
 }
 
 export interface CashMesaRow {

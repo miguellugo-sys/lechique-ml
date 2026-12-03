@@ -1,14 +1,30 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Download, Plus, Save, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import {
+  ChevronDown,
+  ChevronRight,
+  Download,
+  Plus,
+  Save,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
 import { getSupabaseClient } from "@/lib/supabase";
-import type { AllergyTemplate, MenuItem } from "@/types/ops";
+import type {
+  AllergyTemplate,
+  EventMenu,
+  EventMenuItem,
+  MenuItem,
+} from "@/types/ops";
 
 interface MenuAlergiasViewProps {
+  fecha: string;
   menuItems: MenuItem[];
   allergyTemplates: AllergyTemplate[];
   onReloadMenuAndAllergies: () => Promise<void>;
+  onReloadEventMenu: () => Promise<void>;
   onNotify: (type: "info" | "error", message: string) => void;
   onAudit: (
     action: string,
@@ -18,20 +34,84 @@ interface MenuAlergiasViewProps {
 }
 
 export function MenuAlergiasView({
+  fecha,
   menuItems,
   allergyTemplates,
   onReloadMenuAndAllergies,
+  onReloadEventMenu,
   onNotify,
   onAudit,
 }: MenuAlergiasViewProps) {
   const supabase = useMemo(() => getSupabaseClient(), []);
-  const [tab, setTab] = useState<"menu" | "alergias">("menu");
+  const [tab, setTab] = useState<"menu" | "alergias" | "evento">("menu");
   const [draftMenu, setDraftMenu] = useState<MenuItem[]>(() =>
     [...menuItems].sort((a, b) => a.orden - b.orden)
   );
   const [draftAllergies, setDraftAllergies] =
     useState<AllergyTemplate[]>(allergyTemplates);
+  const [expandedAllergies, setExpandedAllergies] = useState<
+    Record<string, boolean>
+  >({});
   const [saving, setSaving] = useState(false);
+
+  // Estado Menú Evento
+  const [eventDate, setEventDate] = useState(fecha);
+  const [eventMenuId, setEventMenuId] = useState<string | null>(null);
+  const [eventName, setEventName] = useState("Le Chique × Chef Invitado");
+  const [guestChef, setGuestChef] = useState("");
+  const [eventActive, setEventActive] = useState(true);
+  const [eventItems, setEventItems] = useState<EventMenuItem[]>([]);
+  const [showQuickEventModal, setShowQuickEventModal] = useState(false);
+  const [quickEventText, setQuickEventText] = useState("");
+  const [quickEventPdf, setQuickEventPdf] = useState<File | null>(null);
+  const [parsingEvent, setParsingEvent] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    async function loadEventForDate() {
+      const { data: ev } = await supabase
+        .from("event_menus")
+        .select("*")
+        .eq("event_date", eventDate)
+        .maybeSingle();
+
+      if (!active) return;
+      if (ev) {
+        const evTyped = ev as EventMenu;
+        setEventMenuId(evTyped.id);
+        setEventName(evTyped.event_name);
+        setGuestChef(evTyped.guest_chef);
+        setEventActive(evTyped.active);
+
+        const { data: itemsData } = await supabase
+          .from("event_menu_items")
+          .select("*")
+          .eq("event_menu_id", evTyped.id)
+          .order("orden", { ascending: true });
+        if (active) {
+          setEventItems((itemsData as EventMenuItem[]) ?? []);
+        }
+      } else {
+        setEventMenuId(null);
+        setEventName("Le Chique × Chef Invitado");
+        setGuestChef("");
+        setEventActive(true);
+        setEventItems([]);
+      }
+    }
+    void loadEventForDate();
+    return () => {
+      active = false;
+    };
+  }, [eventDate, supabase]);
+
+  const sortedActiveMenu = useMemo(
+    () =>
+      [...draftMenu]
+        .filter((m) => m.activo)
+        .sort((a, b) => a.orden - b.orden),
+    [draftMenu]
+  );
 
   function addMenuItem() {
     const nextOrden =
@@ -45,6 +125,7 @@ export function MenuAlergiasView({
         orden: nextOrden,
         seccion: "Degustación",
         platillo: "",
+        alergenos: "",
         descripcion: "",
         activo: true,
       },
@@ -52,16 +133,19 @@ export function MenuAlergiasView({
   }
 
   function addAllergyTemplate() {
+    const id = crypto.randomUUID();
     setDraftAllergies((prev) => [
       ...prev,
       {
-        id: crypto.randomUUID(),
+        id,
         keyword: "",
         alergia_limpia: "",
         sustitucion_sugerida: "",
+        sustituciones_por_tiempo: {},
         activo: true,
       },
     ]);
+    setExpandedAllergies((prev) => ({ ...prev, [id]: true }));
   }
 
   async function handleSaveMenu() {
@@ -70,20 +154,33 @@ export function MenuAlergiasView({
       const sorted = [...draftMenu].sort((a, b) => a.orden - b.orden);
       setDraftMenu(sorted);
 
-      const { error } = await supabase.from("menu_items").upsert(
-        sorted.map((item) => ({
-          id: item.id,
-          orden: Number(item.orden) || 1,
-          seccion: item.seccion.trim() || "Degustación",
-          platillo: item.platillo.trim() || "Tiempo sin nombre",
-          descripcion: item.descripcion ?? null,
-          activo: item.activo,
-        }))
-      );
+      const fullRows = sorted.map((item) => ({
+        id: item.id,
+        orden: Number(item.orden) || 1,
+        seccion: item.seccion.trim() || "Degustación",
+        platillo: item.platillo.trim() || "Tiempo sin nombre",
+        alergenos: item.alergenos?.trim() || null,
+        descripcion: item.descripcion ?? null,
+        activo: item.activo,
+      }));
+
+      const { error } = await supabase.from("menu_items").upsert(fullRows);
 
       if (error) {
-        onNotify("error", error.message);
-        return;
+        const retry = await supabase.from("menu_items").upsert(
+          sorted.map((item) => ({
+            id: item.id,
+            orden: Number(item.orden) || 1,
+            seccion: item.seccion.trim() || "Degustación",
+            platillo: item.platillo.trim() || "Tiempo sin nombre",
+            descripcion: item.descripcion ?? null,
+            activo: item.activo,
+          }))
+        );
+        if (retry.error) {
+          onNotify("error", retry.error.message);
+          return;
+        }
       }
 
       await onAudit("menu_items.saved", null, { count: sorted.length });
@@ -102,19 +199,33 @@ export function MenuAlergiasView({
   async function handleSaveAllergies() {
     setSaving(true);
     try {
-      const { error } = await supabase.from("allergy_templates").upsert(
-        draftAllergies.map((t) => ({
-          id: t.id,
-          keyword: t.keyword.trim(),
-          alergia_limpia: t.alergia_limpia.trim(),
-          sustitucion_sugerida: t.sustitucion_sugerida.trim(),
-          activo: t.activo,
-        }))
-      );
+      const fullRows = draftAllergies.map((t) => ({
+        id: t.id,
+        keyword: t.keyword.trim(),
+        alergia_limpia: t.alergia_limpia.trim(),
+        sustitucion_sugerida: t.sustitucion_sugerida.trim(),
+        sustituciones_por_tiempo: t.sustituciones_por_tiempo ?? {},
+        activo: t.activo,
+      }));
+
+      const { error } = await supabase
+        .from("allergy_templates")
+        .upsert(fullRows);
 
       if (error) {
-        onNotify("error", error.message);
-        return;
+        const retry = await supabase.from("allergy_templates").upsert(
+          draftAllergies.map((t) => ({
+            id: t.id,
+            keyword: t.keyword.trim(),
+            alergia_limpia: t.alergia_limpia.trim(),
+            sustitucion_sugerida: t.sustitucion_sugerida.trim(),
+            activo: t.activo,
+          }))
+        );
+        if (retry.error) {
+          onNotify("error", retry.error.message);
+          return;
+        }
       }
 
       await onAudit("allergy_templates.saved", null, {
@@ -147,15 +258,172 @@ export function MenuAlergiasView({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `lechique-menu-alergias-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `lechique-menu-alergias-${new Date()
+      .toISOString()
+      .slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
+  }
+
+  function addEventItem() {
+    const nextOrden =
+      eventItems.length > 0
+        ? Math.max(...eventItems.map((m) => m.orden)) + 1
+        : 1;
+    setEventItems((prev) => [
+      ...prev,
+      {
+        id: crypto.randomUUID(),
+        event_menu_id: eventMenuId ?? "",
+        orden: nextOrden,
+        seccion: "Degustación",
+        platillo: "",
+        firma: guestChef.trim() ? guestChef.trim() : "Le Chique",
+        alergenos: "",
+      },
+    ]);
+  }
+
+  async function handleQuickParseEventMenu() {
+    if (!quickEventText.trim() && !quickEventPdf) return;
+    setParsingEvent(true);
+    try {
+      let pdfBase64: string | undefined;
+      if (quickEventPdf) {
+        const buf = await quickEventPdf.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        let bin = "";
+        for (let i = 0; i < bytes.byteLength; i += 1) {
+          bin += String.fromCharCode(bytes[i]);
+        }
+        pdfBase64 = btoa(bin);
+      }
+
+      const res = await fetch("/api/ai/parse-event-menu", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          rawText: quickEventText.trim() || undefined,
+          pdfBase64,
+          eventName,
+          guestChef,
+        }),
+      });
+      const json = (await res.json()) as {
+        error?: string;
+        items?: Array<{
+          orden: number;
+          seccion: string;
+          platillo: string;
+          firma: string;
+          alergenos?: string;
+        }>;
+      };
+
+      if (!res.ok) {
+        onNotify("error", json.error ?? "No se pudo extraer el menú evento.");
+        return;
+      }
+
+      const parsedItems: EventMenuItem[] = (json.items ?? []).map((it) => ({
+        id: crypto.randomUUID(),
+        event_menu_id: eventMenuId ?? "",
+        orden: Number(it.orden) || 1,
+        seccion: it.seccion || "Degustación",
+        platillo: it.platillo,
+        firma: it.firma || "Le Chique",
+        alergenos: it.alergenos ?? "",
+      }));
+
+      setEventItems(parsedItems);
+      setShowQuickEventModal(false);
+      setQuickEventText("");
+      setQuickEventPdf(null);
+      onNotify(
+        "info",
+        `Gemini IA extrajo ${parsedItems.length} tiempos para el Menú Evento.`
+      );
+    } finally {
+      setParsingEvent(false);
+    }
+  }
+
+  async function handleSaveEventMenu() {
+    setSaving(true);
+    try {
+      const sorted = [...eventItems].sort((a, b) => a.orden - b.orden);
+      setEventItems(sorted);
+
+      const { data: savedEv, error: evError } = await supabase
+        .from("event_menus")
+        .upsert(
+          {
+            event_date: eventDate,
+            event_name: eventName.trim() || "Evento Especial Le Chique",
+            guest_chef: guestChef.trim(),
+            active: eventActive,
+          },
+          { onConflict: "event_date" }
+        )
+        .select("*")
+        .single();
+
+      if (evError || !savedEv) {
+        onNotify(
+          "error",
+          evError?.message ?? "No se pudo guardar el Menú Evento."
+        );
+        return;
+      }
+
+      const evId = (savedEv as EventMenu).id;
+      setEventMenuId(evId);
+
+      await supabase
+        .from("event_menu_items")
+        .delete()
+        .eq("event_menu_id", evId);
+
+      if (sorted.length > 0) {
+        const { error: itemsErr } = await supabase
+          .from("event_menu_items")
+          .insert(
+            sorted.map((it) => ({
+              event_menu_id: evId,
+              orden: Number(it.orden) || 1,
+              seccion: it.seccion.trim() || "Degustación",
+              platillo: it.platillo.trim() || "Tiempo Especial",
+              firma: it.firma.trim() || "Le Chique",
+              alergenos: it.alergenos?.trim() || null,
+            }))
+          );
+
+        if (itemsErr) {
+          onNotify("error", itemsErr.message);
+          return;
+        }
+      }
+
+      await onAudit("event_menu.saved", evId, {
+        event_date: eventDate,
+        event_name: eventName,
+        items_count: sorted.length,
+        active: eventActive,
+      });
+      await onReloadEventMenu();
+      onNotify(
+        "info",
+        `Menú Evento "${eventName}" guardado (${sorted.length} tiempos).`
+      );
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-4">
-        <div className="grid grid-cols-2 border border-black">
+        <div className="grid grid-cols-3 border border-black">
           <button
             type="button"
             onClick={() => setTab("menu")}
@@ -178,6 +446,17 @@ export function MenuAlergiasView({
           >
             Plantillas de Alergias
           </button>
+          <button
+            type="button"
+            onClick={() => setTab("evento")}
+            className={`px-4 py-2 font-mono text-[11px] uppercase tracking-wider border-l border-black cursor-pointer ${
+              tab === "evento"
+                ? "bg-black text-white"
+                : "bg-white text-black hover:bg-neutral-100"
+            }`}
+          >
+            Menú Evento
+          </button>
         </div>
 
         <button
@@ -195,8 +474,9 @@ export function MenuAlergiasView({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs text-neutral-600">
               Usa decimales en <strong>Orden</strong> (ej.{" "}
-              <code className="font-mono">3.5</code>) para intercalar tiempos sin
-              renumerar todo el menú.
+              <code className="font-mono">3.5</code>) y define{" "}
+              <strong>Alérgenos / Ingredientes clave</strong> para cruce
+              automático con IA.
             </p>
             <div className="flex items-center gap-2">
               <button
@@ -225,11 +505,14 @@ export function MenuAlergiasView({
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-black bg-neutral-50 font-mono text-[10px] uppercase tracking-wider text-neutral-600">
-                  <th className="py-2 px-3 w-24">Orden</th>
-                  <th className="py-2 px-3 w-44">Sección</th>
+                  <th className="py-2 px-3 w-20">Orden</th>
+                  <th className="py-2 px-3 w-36">Sección</th>
                   <th className="py-2 px-3">Platillo</th>
-                  <th className="py-2 px-3 w-20 text-center">Activo</th>
-                  <th className="py-2 px-3 w-12"></th>
+                  <th className="py-2 px-3 w-64">
+                    Alérgenos / Ingredientes clave
+                  </th>
+                  <th className="py-2 px-3 w-16 text-center">Activo</th>
+                  <th className="py-2 px-3 w-10"></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-200">
@@ -249,7 +532,7 @@ export function MenuAlergiasView({
                             )
                           )
                         }
-                        className="w-20 border border-neutral-300 px-2 py-1 font-mono text-xs"
+                        className="w-16 border border-neutral-300 px-2 py-1 font-mono text-xs"
                       />
                     </td>
                     <td className="p-2">
@@ -285,6 +568,23 @@ export function MenuAlergiasView({
                         className="w-full border border-neutral-300 px-2 py-1 text-xs"
                       />
                     </td>
+                    <td className="p-2">
+                      <input
+                        type="text"
+                        value={item.alergenos ?? ""}
+                        onChange={(e) =>
+                          setDraftMenu((prev) =>
+                            prev.map((m) =>
+                              m.id === item.id
+                                ? { ...m, alergenos: e.target.value }
+                                : m
+                            )
+                          )
+                        }
+                        placeholder="mariscos, camaron, cerdo, lacteos..."
+                        className="w-full border border-neutral-300 px-2 py-1 text-xs font-mono"
+                      />
+                    </td>
                     <td className="p-2 text-center">
                       <input
                         type="checkbox"
@@ -316,12 +616,13 @@ export function MenuAlergiasView({
             </table>
           </div>
         </div>
-      ) : (
+      ) : tab === "alergias" ? (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs text-neutral-600">
-              Define palabras clave para detectar y limpiar alergias
-              automáticamente en Comandas del Día.
+              Define cada alergia o dieta (ej. <strong>Camarón / Mariscos</strong>
+              , <strong>Sin Cerdo</strong>, <strong>Vegano</strong>) y asigna
+              la sustitución exacta por tiempo afectado.
             </p>
             <div className="flex items-center gap-2">
               <button
@@ -344,20 +645,24 @@ export function MenuAlergiasView({
             </div>
           </div>
 
-          <div className="border border-neutral-300 bg-white overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-black bg-neutral-50 font-mono text-[10px] uppercase tracking-wider text-neutral-600">
-                  <th className="py-2 px-3">Palabra clave (nota)</th>
-                  <th className="py-2 px-3">Alergia limpia</th>
-                  <th className="py-2 px-3">Sustitución sugerida</th>
-                  <th className="py-2 px-3 w-12"></th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-neutral-200">
-                {draftAllergies.map((t) => (
-                  <tr key={t.id}>
-                    <td className="p-2">
+          <div className="space-y-3">
+            {draftAllergies.map((t) => {
+              const isExpanded = Boolean(expandedAllergies[t.id]);
+              const perCourseMap = t.sustituciones_por_tiempo ?? {};
+              const configuredCount = Object.values(perCourseMap).filter(
+                (v) => typeof v === "string" && v.trim().length > 0
+              ).length;
+
+              return (
+                <div
+                  key={t.id}
+                  className="border border-neutral-300 bg-white overflow-hidden"
+                >
+                  <div className="p-3 grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center text-xs">
+                    <div className="md:col-span-3">
+                      <label className="block font-mono text-[9px] uppercase text-neutral-500 mb-0.5">
+                        Palabra clave
+                      </label>
                       <input
                         type="text"
                         value={t.keyword}
@@ -370,11 +675,15 @@ export function MenuAlergiasView({
                             )
                           )
                         }
-                        placeholder="marisco, gluten, nuez..."
+                        placeholder="camaron, mariscos, cerdo..."
                         className="w-full border border-neutral-300 px-2 py-1 text-xs font-mono"
                       />
-                    </td>
-                    <td className="p-2">
+                    </div>
+
+                    <div className="md:col-span-3">
+                      <label className="block font-mono text-[9px] uppercase text-neutral-500 mb-0.5">
+                        Etiqueta / Dieta
+                      </label>
                       <input
                         type="text"
                         value={t.alergia_limpia}
@@ -387,11 +696,15 @@ export function MenuAlergiasView({
                             )
                           )
                         }
-                        placeholder="Sin Mariscos"
+                        placeholder="Camarón / Mariscos"
                         className="w-full border border-neutral-300 px-2 py-1 text-xs"
                       />
-                    </td>
-                    <td className="p-2">
+                    </div>
+
+                    <div className="md:col-span-4">
+                      <label className="block font-mono text-[9px] uppercase text-neutral-500 mb-0.5">
+                        Regla general de sustitución
+                      </label>
                       <input
                         type="text"
                         value={t.sustitucion_sugerida}
@@ -407,23 +720,369 @@ export function MenuAlergiasView({
                             )
                           )
                         }
-                        placeholder="Cambiar por proteína vegetal / res"
+                        placeholder="Versión sin mariscos / proteína vegetal"
                         className="w-full border border-neutral-300 px-2 py-1 text-xs"
                       />
-                    </td>
-                    <td className="p-2 text-right">
+                    </div>
+
+                    <div className="md:col-span-2 flex items-end justify-end gap-1.5 pt-3 md:pt-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedAllergies((prev) => ({
+                            ...prev,
+                            [t.id]: !prev[t.id],
+                          }))
+                        }
+                        className="border border-black px-2 py-1 font-mono text-[10px] uppercase hover:bg-neutral-100 flex items-center gap-1 cursor-pointer"
+                      >
+                        {isExpanded ? (
+                          <ChevronDown className="h-3 w-3" />
+                        ) : (
+                          <ChevronRight className="h-3 w-3" />
+                        )}
+                        <span>Tiempos ({configuredCount})</span>
+                      </button>
+
                       <button
                         type="button"
                         onClick={() => void handleDeleteAllergy(t.id)}
-                        className="p-1 text-neutral-500 hover:text-black cursor-pointer"
+                        className="p-1.5 text-neutral-500 hover:text-black cursor-pointer"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
+                    </div>
+                  </div>
+
+                  {isExpanded && (
+                    <div className="border-t border-neutral-200 bg-neutral-50 p-3 space-y-2">
+                      <p className="font-mono text-[10px] uppercase tracking-wider font-semibold text-neutral-600">
+                        Sustitución exacta por tiempo afectado del menú
+                      </p>
+                      {sortedActiveMenu.length === 0 ? (
+                        <p className="text-xs text-neutral-500">
+                          Agrega platillos en &quot;Menú de Comandas&quot;
+                          primero.
+                        </p>
+                      ) : (
+                        <div className="divide-y divide-neutral-200 border border-neutral-200 bg-white">
+                          {sortedActiveMenu.map((dish) => (
+                            <div
+                              key={dish.id}
+                              className="p-2 grid grid-cols-1 md:grid-cols-12 gap-2 items-center text-xs"
+                            >
+                              <div className="md:col-span-5">
+                                <span className="font-mono text-[10px] text-neutral-500 mr-1.5">
+                                  #{dish.orden}
+                                </span>
+                                <span className="font-medium">
+                                  {dish.platillo}
+                                </span>
+                                {dish.alergenos && (
+                                  <span className="ml-2 font-mono text-[10px] text-neutral-500">
+                                    [{dish.alergenos}]
+                                  </span>
+                                )}
+                              </div>
+                              <div className="md:col-span-7">
+                                <input
+                                  type="text"
+                                  value={perCourseMap[dish.id] ?? ""}
+                                  onChange={(e) =>
+                                    setDraftAllergies((prev) =>
+                                      prev.map((a) =>
+                                        a.id === t.id
+                                          ? {
+                                              ...a,
+                                              sustituciones_por_tiempo: {
+                                                ...(a.sustituciones_por_tiempo ??
+                                                  {}),
+                                                [dish.id]: e.target.value,
+                                              },
+                                            }
+                                          : a
+                                      )
+                                    )
+                                  }
+                                  placeholder="Si afecta este tiempo, escribir platillo sustituto..."
+                                  className="w-full border border-neutral-200 px-2.5 py-1 text-xs focus:border-black focus:outline-none"
+                                />
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 border border-neutral-300 bg-neutral-50 p-4">
+            <div className="space-y-1">
+              <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
+                Fecha del Evento
+              </label>
+              <input
+                type="date"
+                value={eventDate}
+                onChange={(e) => setEventDate(e.target.value)}
+                className="w-full border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-mono"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
+                Nombre del Evento
+              </label>
+              <input
+                type="text"
+                value={eventName}
+                onChange={(e) => setEventName(e.target.value)}
+                placeholder="Le Chique × Chef Invitado"
+                className="w-full border border-neutral-300 bg-white px-2.5 py-1.5 text-xs"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
+                Chef Invitado
+              </label>
+              <input
+                type="text"
+                value={guestChef}
+                onChange={(e) => setGuestChef(e.target.value)}
+                placeholder="Nombre del Chef Invitado"
+                className="w-full border border-neutral-300 bg-white px-2.5 py-1.5 text-xs"
+              />
+            </div>
+            <div className="flex items-end pb-1">
+              <label className="inline-flex items-center gap-2 font-mono text-xs uppercase cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={eventActive}
+                  onChange={(e) => setEventActive(e.target.checked)}
+                  className="accent-black h-4 w-4"
+                />
+                <span>Evento Activo</span>
+              </label>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setShowQuickEventModal(true)}
+              className="border border-black bg-white px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-black hover:text-white transition-colors flex items-center gap-1.5 cursor-pointer"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>PEGAR MENÚ RÁPIDO (TEXTO / PDF)</span>
+            </button>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={addEventItem}
+                className="border border-black bg-white px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-neutral-100 flex items-center gap-1 cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Nuevo Tiempo</span>
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSaveEventMenu()}
+                className="bg-black text-white px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-neutral-800 flex items-center gap-1.5 cursor-pointer"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>{saving ? "Guardando..." : "Guardar Menú Evento"}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="border border-neutral-300 bg-white overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-black bg-neutral-50 font-mono text-[10px] uppercase tracking-wider text-neutral-600">
+                  <th className="py-2 px-3 w-20">Orden</th>
+                  <th className="py-2 px-3 w-32">Sección</th>
+                  <th className="py-2 px-3">Platillo</th>
+                  <th className="py-2 px-3 w-36">Firma / Chef</th>
+                  <th className="py-2 px-3 w-52">Alérgenos</th>
+                  <th className="py-2 px-3 w-10"></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-neutral-200">
+                {eventItems.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={6}
+                      className="py-8 text-center text-neutral-500"
+                    >
+                      Sin tiempos en este Menú Evento. Usa &quot;PEGAR MENÚ
+                      RÁPIDO (TEXTO / PDF)&quot; o &quot;Nuevo Tiempo&quot;.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  eventItems.map((it) => (
+                    <tr key={it.id}>
+                      <td className="p-2">
+                        <input
+                          type="number"
+                          step="0.1"
+                          value={it.orden}
+                          onChange={(e) =>
+                            setEventItems((prev) =>
+                              prev.map((m) =>
+                                m.id === it.id
+                                  ? { ...m, orden: Number(e.target.value) }
+                                  : m
+                              )
+                            )
+                          }
+                          className="w-16 border border-neutral-300 px-2 py-1 font-mono text-xs"
+                        />
+                      </td>
+                      <td className="p-2">
+                        <input
+                          type="text"
+                          value={it.seccion}
+                          onChange={(e) =>
+                            setEventItems((prev) =>
+                              prev.map((m) =>
+                                m.id === it.id
+                                  ? { ...m, seccion: e.target.value }
+                                  : m
+                              )
+                            )
+                          }
+                          className="w-full border border-neutral-300 px-2 py-1 text-xs"
+                        />
+                      </td>
+                      <td className="p-2">
+                        <input
+                          type="text"
+                          value={it.platillo}
+                          onChange={(e) =>
+                            setEventItems((prev) =>
+                              prev.map((m) =>
+                                m.id === it.id
+                                  ? { ...m, platillo: e.target.value }
+                                  : m
+                              )
+                            )
+                          }
+                          className="w-full border border-neutral-300 px-2 py-1 text-xs"
+                        />
+                      </td>
+                      <td className="p-2">
+                        <input
+                          type="text"
+                          value={it.firma}
+                          onChange={(e) =>
+                            setEventItems((prev) =>
+                              prev.map((m) =>
+                                m.id === it.id
+                                  ? { ...m, firma: e.target.value }
+                                  : m
+                              )
+                            )
+                          }
+                          className="w-full border border-neutral-300 px-2 py-1 text-xs"
+                        />
+                      </td>
+                      <td className="p-2">
+                        <input
+                          type="text"
+                          value={it.alergenos ?? ""}
+                          onChange={(e) =>
+                            setEventItems((prev) =>
+                              prev.map((m) =>
+                                m.id === it.id
+                                  ? { ...m, alergenos: e.target.value }
+                                  : m
+                              )
+                            )
+                          }
+                          placeholder="mariscos, cerdo, lacteos..."
+                          className="w-full border border-neutral-300 px-2 py-1 text-xs font-mono"
+                        />
+                      </td>
+                      <td className="p-2 text-right">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEventItems((prev) =>
+                              prev.filter((m) => m.id !== it.id)
+                            )
+                          }
+                          className="p-1 text-neutral-500 hover:text-black cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {showQuickEventModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white border border-black w-full max-w-lg p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-neutral-200 pb-3">
+              <h3 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold">
+                Pegar Menú Rápido · Gemini IA
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowQuickEventModal(false)}
+                className="p-1 hover:bg-neutral-100 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <textarea
+              rows={6}
+              value={quickEventText}
+              onChange={(e) => setQuickEventText(e.target.value)}
+              placeholder="Pega aquí la lista de tiempos del menú del evento..."
+              className="w-full border border-neutral-300 p-3 text-xs font-mono"
+            />
+            <div className="space-y-1">
+              <label className="block font-mono text-[10px] uppercase text-neutral-600">
+                O subir PDF del menú del chef invitado
+              </label>
+              <input
+                type="file"
+                accept="application/pdf,.pdf"
+                onChange={(e) =>
+                  setQuickEventPdf(e.target.files?.[0] ?? null)
+                }
+                className="w-full border border-neutral-300 px-3 py-2 text-xs"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowQuickEventModal(false)}
+                className="border border-neutral-300 px-4 py-2 font-mono text-[11px] uppercase cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={parsingEvent || (!quickEventText.trim() && !quickEventPdf)}
+                onClick={() => void handleQuickParseEventMenu()}
+                className="bg-black text-white px-4 py-2 font-mono text-[11px] uppercase disabled:bg-neutral-400 cursor-pointer"
+              >
+                {parsingEvent ? "Extrayendo con IA..." : "Extraer Tiempos"}
+              </button>
+            </div>
           </div>
         </div>
       )}

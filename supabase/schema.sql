@@ -73,6 +73,8 @@ create table if not exists public.shift_comandas (
   categoria text default 'HUÉSPED XCARET',
   habitacion text,
   mesero text,
+  celebraciones text,
+  guest_profiles jsonb not null default '[]'::jsonb,
   alergias_limpias text[] default '{}',
   cambios_aplicados integer not null default 0,
   sustituciones jsonb not null default '{}'::jsonb,
@@ -175,6 +177,7 @@ create table if not exists public.menu_items (
   orden numeric not null default 1,
   seccion text not null,
   platillo text not null,
+  alergenos text,
   descripcion text,
   activo boolean not null default true,
   created_at timestamptz not null default now()
@@ -203,6 +206,7 @@ create table if not exists public.allergy_templates (
   keyword text not null,
   alergia_limpia text not null,
   sustitucion_sugerida text not null,
+  sustituciones_por_tiempo jsonb not null default '{}'::jsonb,
   activo boolean not null default true,
   created_at timestamptz not null default now()
 );
@@ -216,6 +220,62 @@ create policy "Roles activos leen allergy_templates"
 
 create policy "Roles operativos gestionan allergy_templates"
   on public.allergy_templates for all
+  to authenticated
+  using (
+    exists (
+      select 1 from public.profiles p
+      where p.id = auth.uid()
+        and p.role in ('admin', 'gerente_capitan', 'hostess')
+    )
+  );
+
+-- 4b. Menús de Evento Especial (event_menus y event_menu_items)
+create table if not exists public.event_menus (
+  id uuid primary key default gen_random_uuid(),
+  event_date date not null unique,
+  event_name text not null,
+  guest_chef text not null default '',
+  active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+alter table public.event_menus enable row level security;
+
+create policy "Roles activos leen event_menus"
+  on public.event_menus for select
+  to authenticated
+  using (true);
+
+create policy "Roles operativos gestionan event_menus"
+  on public.event_menus for all
+  to authenticated
+  using (
+    exists (
+      select 1 from public.profiles p
+      where p.id = auth.uid()
+        and p.role in ('admin', 'gerente_capitan', 'hostess')
+    )
+  );
+
+create table if not exists public.event_menu_items (
+  id uuid primary key default gen_random_uuid(),
+  event_menu_id uuid not null references public.event_menus (id) on delete cascade,
+  orden numeric not null default 1,
+  seccion text not null default 'Degustación',
+  platillo text not null,
+  firma text not null default 'Le Chique',
+  alergenos text
+);
+
+alter table public.event_menu_items enable row level security;
+
+create policy "Roles activos leen event_menu_items"
+  on public.event_menu_items for select
+  to authenticated
+  using (true);
+
+create policy "Roles operativos gestionan event_menu_items"
+  on public.event_menu_items for all
   to authenticated
   using (
     exists (

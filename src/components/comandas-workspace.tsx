@@ -33,6 +33,7 @@ import { CapturaCierreView } from "@/components/ops/captura-cierre-view";
 import { ComandasDiaView } from "@/components/ops/comandas-dia-view";
 import { DashboardHistoricoView } from "@/components/ops/dashboard-historico-view";
 import { MenuAlergiasView } from "@/components/ops/menu-alergias-view";
+import { MobileServiceView } from "@/components/ops/mobile-service-view";
 import { ReporteCajaView } from "@/components/ops/reporte-caja-view";
 import {
   applyAllergyRules,
@@ -49,6 +50,9 @@ import {
 import {
   TURNOS,
   type AllergyTemplate,
+  type EventMenu,
+  type EventMenuItem,
+  type GuestProfile,
   type MenuItem,
   type OpsSection,
   type PresenceUser,
@@ -129,6 +133,11 @@ export function ComandasWorkspace({
   const [menuItems, setMenuItems] = useState<MenuItem[]>(initialMenuItems);
   const [allergyTemplates, setAllergyTemplates] =
     useState<AllergyTemplate[]>(initialAllergies);
+  const [activeEventMenu, setActiveEventMenu] = useState<EventMenu | null>(
+    null
+  );
+  const [eventMenuItems, setEventMenuItems] = useState<MenuItem[]>([]);
+  const [useEventMenu, setUseEventMenu] = useState(true);
   const [presenceUsers, setPresenceUsers] = useState<PresenceUser[]>([]);
   const [feedback, setFeedback] = useState<{
     type: "error" | "info";
@@ -234,6 +243,98 @@ export function ComandasWorkspace({
     if (mRes.data) setMenuItems(mRes.data as MenuItem[]);
     if (aRes.data) setAllergyTemplates(aRes.data as AllergyTemplate[]);
   }, [fullAccess, supabase]);
+
+  const reloadEventMenuForDate = useCallback(
+    async (targetFecha: string) => {
+      const { data: ev } = await supabase
+        .from("event_menus")
+        .select("*")
+        .eq("event_date", targetFecha)
+        .eq("active", true)
+        .maybeSingle();
+
+      if (!ev) {
+        setActiveEventMenu(null);
+        setEventMenuItems([]);
+        return;
+      }
+
+      const evTyped = ev as EventMenu;
+      setActiveEventMenu(evTyped);
+      const { data: items } = await supabase
+        .from("event_menu_items")
+        .select("*")
+        .eq("event_menu_id", evTyped.id)
+        .order("orden", { ascending: true });
+
+      const mapped: MenuItem[] = ((items as EventMenuItem[]) ?? []).map(
+        (it) => ({
+          id: it.id,
+          orden: Number(it.orden) || 1,
+          seccion: `${it.seccion}${it.firma ? ` · ${it.firma}` : ""}`,
+          platillo: it.platillo,
+          alergenos: it.alergenos ?? null,
+          descripcion: null,
+          activo: true,
+        })
+      );
+      setEventMenuItems(mapped);
+    },
+    [supabase]
+  );
+
+  useEffect(() => {
+    let active = true;
+    async function run() {
+      const { data: ev } = await supabase
+        .from("event_menus")
+        .select("*")
+        .eq("event_date", fecha)
+        .eq("active", true)
+        .maybeSingle();
+
+      if (!active) return;
+      if (!ev) {
+        setActiveEventMenu(null);
+        setEventMenuItems([]);
+        return;
+      }
+
+      const evTyped = ev as EventMenu;
+      setActiveEventMenu(evTyped);
+      const { data: items } = await supabase
+        .from("event_menu_items")
+        .select("*")
+        .eq("event_menu_id", evTyped.id)
+        .order("orden", { ascending: true });
+
+      if (!active) return;
+      const mapped: MenuItem[] = ((items as EventMenuItem[]) ?? []).map(
+        (it) => ({
+          id: it.id,
+          orden: Number(it.orden) || 1,
+          seccion: `${it.seccion}${it.firma ? ` · ${it.firma}` : ""}`,
+          platillo: it.platillo,
+          alergenos: it.alergenos ?? null,
+          descripcion: null,
+          activo: true,
+        })
+      );
+      setEventMenuItems(mapped);
+    }
+    void run();
+    return () => {
+      active = false;
+    };
+  }, [fecha, supabase]);
+
+  const effectiveMenuItems = useMemo(
+    () =>
+      activeEventMenu && useEventMenu && eventMenuItems.length > 0
+        ? eventMenuItems
+        : menuItems,
+    [activeEventMenu, eventMenuItems, menuItems, useEventMenu]
+  );
 
   function handleFechaChange(nextFecha: string) {
     const safeFecha =
@@ -504,7 +605,7 @@ export function ComandasWorkspace({
     if (!fullAccess || comandas.length === 0) return;
     let updatedCount = 0;
 
-    const parserMenu: ParserMenuItem[] = menuItems.map((m) => ({
+    const parserMenu: ParserMenuItem[] = effectiveMenuItems.map((m) => ({
       id: m.id,
       sort_order: Number(m.orden) || 1,
       section: m.seccion,
@@ -521,15 +622,58 @@ export function ComandasWorkspace({
       }));
 
     for (const c of comandas) {
+      const noteText = `${c.huesped} ${c.notas ?? ""}`.toLowerCase();
       const { cleanAllergies, changes } = applyAllergyRules(
-        `${c.huesped} ${c.notas ?? ""}`,
+        noteText,
         parserTemplates,
         parserMenu
       );
 
       const nextSubs: Record<string, string> = { ...(c.sustituciones ?? {}) };
+      const generatedProfiles: GuestProfile[] = [];
+      let guestCounter = 1;
+
+      for (const tpl of allergyTemplates) {
+        if (!tpl.activo || !tpl.keyword.trim()) continue;
+        if (!noteText.includes(tpl.keyword.toLowerCase())) continue;
+
+        const tplChanges: GuestProfile["changes"] = [];
+        const perCourse = tpl.sustituciones_por_tiempo ?? {};
+
+        for (const dish of effectiveMenuItems.filter((m) => m.activo)) {
+          const explicitReplacement = perCourse[dish.id]?.trim();
+          const dishAllergens = (dish.alergenos ?? "").toLowerCase();
+          const matchesAllergen =
+            dishAllergens.includes(tpl.keyword.toLowerCase()) ||
+            dish.platillo.toLowerCase().includes(tpl.keyword.toLowerCase());
+
+          if (explicitReplacement) {
+            tplChanges.push({
+              sort_order: dish.orden,
+              original_dish: dish.platillo,
+              replacement_dish: explicitReplacement,
+            });
+            if (!nextSubs[dish.id]) nextSubs[dish.id] = explicitReplacement;
+          } else if (matchesAllergen && tpl.sustitucion_sugerida.trim()) {
+            tplChanges.push({
+              sort_order: dish.orden,
+              original_dish: dish.platillo,
+              replacement_dish: tpl.sustitucion_sugerida,
+            });
+            if (!nextSubs[dish.id]) nextSubs[dish.id] = tpl.sustitucion_sugerida;
+          }
+        }
+
+        generatedProfiles.push({
+          guest_label: `Comensal ${guestCounter}`,
+          allergy: tpl.alergia_limpia || tpl.keyword,
+          changes: tplChanges,
+        });
+        guestCounter += 1;
+      }
+
       for (const ch of changes) {
-        const matchedDish = menuItems.find(
+        const matchedDish = effectiveMenuItems.find(
           (m) => m.platillo === ch.original_dish
         );
         if (matchedDish && !nextSubs[matchedDish.id]) {
@@ -540,16 +684,31 @@ export function ComandasWorkspace({
       const labels = cleanAllergies
         ? cleanAllergies.split(" // ").filter(Boolean)
         : [];
-      const appliedCount = Object.values(nextSubs).filter(
-        (v) => typeof v === "string" && v.trim().length > 0
-      ).length;
+      const totalGuestChanges = generatedProfiles.reduce(
+        (sum, gp) => sum + gp.changes.length,
+        0
+      );
+      const appliedCount = Math.max(
+        totalGuestChanges,
+        Object.values(nextSubs).filter(
+          (v) => typeof v === "string" && v.trim().length > 0
+        ).length
+      );
 
-      if (labels.length > 0 || appliedCount > 0) {
+      if (
+        labels.length > 0 ||
+        appliedCount > 0 ||
+        generatedProfiles.length > 0
+      ) {
         updatedCount += 1;
         await supabase
           .from("shift_comandas")
           .update({
             alergias_limpias: labels,
+            guest_profiles:
+              generatedProfiles.length > 0
+                ? generatedProfiles
+                : c.guest_profiles ?? [],
             cambios_aplicados: appliedCount,
             sustituciones: nextSubs,
             updated_by: profile.id,
@@ -630,7 +789,7 @@ export function ComandasWorkspace({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           pdfBase64,
-          menuItems,
+          menuItems: effectiveMenuItems,
           allergyTemplates,
         }),
       });
@@ -649,6 +808,7 @@ export function ComandasWorkspace({
             allergies?: string;
             celebrations?: string;
             notes?: string;
+            guest_profiles?: GuestProfile[];
             menu_changes?: Array<{
               original_dish: string;
               replacement_dish: string;
@@ -662,17 +822,35 @@ export function ComandasWorkspace({
           const rowsToInsert = reservations.map((r, idx) => {
             const subs: Record<string, string> = {};
             for (const ch of r.menu_changes ?? []) {
-              const matched = menuItems.find(
+              const matched = effectiveMenuItems.find(
                 (m) => m.platillo === ch.original_dish
               );
               if (matched) subs[matched.id] = ch.replacement_dish;
+            }
+            const guestProfiles = r.guest_profiles ?? [];
+            for (const gp of guestProfiles) {
+              for (const ch of gp.changes ?? []) {
+                const matched = effectiveMenuItems.find(
+                  (m) =>
+                    m.platillo === ch.original_dish ||
+                    Number(m.orden) === Number(ch.sort_order)
+                );
+                if (matched && !subs[matched.id]) {
+                  subs[matched.id] = ch.replacement_dish;
+                }
+              }
             }
             const labels = r.allergies
               ? r.allergies
                   .split(/\/\/|,/)
                   .map((s) => s.trim())
                   .filter(Boolean)
-              : [];
+              : guestProfiles.map((gp) => gp.allergy).filter(Boolean);
+
+            const totalChanges = Math.max(
+              guestProfiles.reduce((s, gp) => s + (gp.changes?.length ?? 0), 0),
+              Object.keys(subs).length
+            );
 
             return {
               fecha,
@@ -685,8 +863,10 @@ export function ComandasWorkspace({
               categoria:
                 r.category === "PREFERENTE" ? "PREFERENTE" : "HUÉSPED XCARET",
               habitacion: r.room_number || null,
+              celebraciones: r.celebrations?.trim() || null,
+              guest_profiles: guestProfiles,
               alergias_limpias: labels,
-              cambios_aplicados: Object.keys(subs).length,
+              cambios_aplicados: totalChanges,
               sustituciones: subs,
               huesped: r.guest_name,
               pax: Number(r.pax) || 2,
@@ -847,7 +1027,30 @@ export function ComandasWorkspace({
   ];
 
   return (
-    <div className="min-h-screen bg-[#232931] text-black flex flex-col">
+    <div className="min-h-screen flex flex-col">
+      {/* Vista Mobile-First (< 768px) */}
+      <MobileServiceView
+        profile={profile}
+        fecha={fecha}
+        initialDate={initialDate}
+        comandas={comandas}
+        upcomingComandas={upcomingComandas}
+        menuItems={effectiveMenuItems}
+        allergyTemplates={allergyTemplates}
+        activeEventMenu={activeEventMenu}
+        onFechaChange={handleFechaChange}
+        onOpenAssistant={() => setAssistantOpen(true)}
+        onOpenNewModal={() => setShowNewModal(true)}
+        onOpenPdfModal={() => setShowPdfModal(true)}
+        onReloadMenuAndAllergies={reloadMenuAndAllergies}
+        onReloadEventMenu={() => reloadEventMenuForDate(fecha)}
+        onNotify={notify}
+        onAudit={recordAudit}
+        onSignOut={handleSignOut}
+      />
+
+      {/* Vista Escritorio (>= 768px) estilo OpenTable GuestCenter */}
+      <div className="hidden md:flex md:flex-col md:flex-1 bg-[#232931] text-black">
       {/* Header superior oscuro (#1C2127, h-12) */}
       <header className="bg-[#1C2127] text-white h-12 px-4 border-b border-black flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
@@ -1053,18 +1256,20 @@ export function ComandasWorkspace({
             ) : (
               sidebarReservations.map((res) => {
                 const isSelected = selectedComandaId === res.id;
+                const guestProfiles = res.guest_profiles ?? [];
                 const hasAllergy =
+                  guestProfiles.length > 0 ||
                   (res.alergias_limpias ?? []).length > 0 ||
                   Boolean(
                     res.notas &&
                       /alerg|sin |vegan|celiac|marisco|gluten/i.test(res.notas)
                   );
-                const hasCelebration = Boolean(
-                  res.notas &&
-                    /luna de miel|aniversario|cumple|vip|celebr/i.test(
-                      res.notas
-                    )
-                );
+                const celebrationLabel =
+                  res.celebraciones?.trim() ||
+                  (res.notas &&
+                  /luna de miel|aniversario|cumple|vip|celebr/i.test(res.notas)
+                    ? "Celebración"
+                    : "");
 
                 return (
                   <button
@@ -1081,15 +1286,30 @@ export function ComandasWorkspace({
                     }`}
                   >
                     <div className="min-w-0 space-y-0.5">
-                      <div className="flex items-center gap-1.5 font-mono text-[11px] text-neutral-600">
+                      <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-neutral-600">
                         <span className="font-semibold text-black">
                           {res.pax}
                         </span>
                         <span>· {res.hora || "20:00"}</span>
                         {hasAllergy && (
-                          <span title="Alergia / Restricción">⚠️</span>
+                          <span
+                            className="bg-black text-white px-1 py-0.2 text-[9px]"
+                            title="Alergias / Restricciones"
+                          >
+                            ⚠️{" "}
+                            {guestProfiles.length > 1
+                              ? `${guestProfiles.length} comensales`
+                              : "Alergia"}
+                          </span>
                         )}
-                        {hasCelebration && <span title="Celebración">🥂</span>}
+                        {celebrationLabel && (
+                          <span
+                            className="border border-black px-1 py-0.2 text-[9px] text-black"
+                            title={celebrationLabel}
+                          >
+                            🥂 {celebrationLabel}
+                          </span>
+                        )}
                       </div>
                       <p className="text-xs font-semibold text-black truncate">
                         {res.huesped}
@@ -1166,8 +1386,11 @@ export function ComandasWorkspace({
               comandas={comandas}
               upcomingComandas={upcomingComandas}
               selectedComandaId={selectedComandaId}
-              menuItems={menuItems}
+              menuItems={effectiveMenuItems}
               allergyTemplates={allergyTemplates}
+              activeEventMenu={activeEventMenu}
+              useEventMenu={useEventMenu}
+              onToggleEventMenu={() => setUseEventMenu((prev) => !prev)}
               onFechaChange={handleFechaChange}
               onOpenNewModal={() => setShowNewModal(true)}
               onUpdateComanda={handleUpdateComanda}
@@ -1211,15 +1434,19 @@ export function ComandasWorkspace({
           {fullAccess && activeSection === "menu" && (
             <div className="bg-white rounded-sm p-5">
               <MenuAlergiasView
+                fecha={fecha}
                 menuItems={menuItems}
                 allergyTemplates={allergyTemplates}
                 onReloadMenuAndAllergies={reloadMenuAndAllergies}
+                onReloadEventMenu={() => reloadEventMenuForDate(fecha)}
                 onNotify={notify}
                 onAudit={recordAudit}
               />
             </div>
           )}
         </main>
+      </div>
+      <EditorialFooter />
       </div>
 
       {/* Modal: + Agregar Manual */}
@@ -1520,10 +1747,8 @@ export function ComandasWorkspace({
         currentDate={fecha}
         comandasToday={comandas}
         futurePax={upcomingComandas}
-        menuItems={menuItems}
+        menuItems={effectiveMenuItems}
       />
-
-      <EditorialFooter />
     </div>
   );
 }
