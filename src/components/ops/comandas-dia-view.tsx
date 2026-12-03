@@ -4,9 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Copy,
   FileText,
   LayoutGrid,
   List,
@@ -16,6 +18,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { BrandLogos } from "@/components/brand-logos";
 import {
   canDeleteComanda,
   ESTADO_LABELS,
@@ -110,6 +113,7 @@ export function ComandasDiaView({
     Record<string, boolean>
   >({});
   const [showBriefingModal, setShowBriefingModal] = useState(false);
+  const [copiedWhatsapp, setCopiedWhatsapp] = useState(false);
   const [showBlank3Modal, setShowBlank3Modal] = useState(false);
   const [showTurno3Modal, setShowTurno3Modal] = useState(false);
 
@@ -350,6 +354,173 @@ export function ComandasDiaView({
     }
     return Array.from(groups.entries());
   }, [filteredComandas]);
+
+  const briefingSummary = useMemo(() => {
+    let allergyPaxCount = 0;
+    let totalCelebrations = 0;
+    let xcaretTables = 0;
+    let preferenteTables = 0;
+
+    const waveMap = new Map<string, { mesas: number; pax: number }>();
+    const allergyMap = new Map<string, number>();
+    const celebrationMap = new Map<string, number>();
+    const turnoSet = new Set<string>();
+
+    for (const c of comandas) {
+      turnoSet.add(TURNO_LABELS[c.turno]);
+      const h = (c.hora || "20:00").trim();
+      const w = waveMap.get(h) ?? { mesas: 0, pax: 0 };
+      w.mesas += 1;
+      w.pax += c.pax || 0;
+      waveMap.set(h, w);
+
+      if ((c.categoria ?? "").toUpperCase().includes("PREFERENTE")) {
+        preferenteTables += 1;
+      } else {
+        xcaretTables += 1;
+      }
+
+      const gps = c.guest_profiles ?? [];
+      const alList = (c.alergias_limpias ?? []).filter(Boolean);
+
+      if (gps.length > 0) {
+        allergyPaxCount += Math.min(c.pax || 0, gps.length);
+        for (const gp of gps) {
+          const label = (gp.allergy || "").trim();
+          if (!label) continue;
+          allergyMap.set(label, (allergyMap.get(label) ?? 0) + 1);
+        }
+      } else if (alList.length > 0) {
+        let tableRestricted = 0;
+        for (const al of alList) {
+          const m = al.match(/^(\d+)\s+(.+)$/);
+          const count = m ? Math.max(1, Number(m[1])) : 1;
+          const cleanLabel = (m ? m[2] : al).trim();
+          tableRestricted += count;
+          allergyMap.set(cleanLabel, (allergyMap.get(cleanLabel) ?? 0) + count);
+        }
+        allergyPaxCount += Math.min(c.pax || 0, tableRestricted);
+      }
+
+      const celeb = (c.celebraciones ?? "").trim();
+      if (celeb) {
+        totalCelebrations += 1;
+        celebrationMap.set(celeb, (celebrationMap.get(celeb) ?? 0) + 1);
+      }
+    }
+
+    const standardPaxCount = Math.max(0, totalPaxSelected - allergyPaxCount);
+    const waves = Array.from(waveMap.entries()).map(([hora, info]) => ({
+      hora,
+      mesas: info.mesas,
+      pax: info.pax,
+    }));
+    const maxWavePax = Math.max(1, ...waves.map((w) => w.pax));
+
+    const kitchenConsolidation = activeMenu
+      .map((dish) => {
+        const counts = new Map<string, number>();
+        for (const c of comandas) {
+          const direct = (c.sustituciones ?? {})[dish.id]?.trim();
+          let label = direct || "";
+          if (!label) {
+            for (const gp of c.guest_profiles ?? []) {
+              const ch = gp.changes.find(
+                (item) =>
+                  Number(item.sort_order) === Number(dish.orden) ||
+                  item.original_dish.toLowerCase() === dish.platillo.toLowerCase()
+              );
+              if (ch?.replacement_dish) {
+                label = ch.replacement_dish.trim();
+                break;
+              }
+            }
+          }
+          if (label) {
+            counts.set(label, (counts.get(label) ?? 0) + 1);
+          }
+        }
+        return {
+          orden: dish.orden,
+          seccion: dish.seccion,
+          platillo: dish.platillo,
+          changes: Array.from(counts.entries()).map(([text, qty]) => ({
+            text,
+            qty,
+          })),
+        };
+      })
+      .filter((item) => item.changes.length > 0);
+
+    const turnoLabel =
+      turnoSet.size === 1 ? Array.from(turnoSet)[0] : "Todos los Turnos";
+
+    return {
+      totalPax: totalPaxSelected,
+      totalMesas: comandas.length,
+      standardPaxCount,
+      allergyPaxCount,
+      totalCelebrations,
+      waves,
+      maxWavePax,
+      kitchenConsolidation,
+      allergyTotals: Array.from(allergyMap.entries()),
+      celebrationTotals: Array.from(celebrationMap.entries()),
+      xcaretTables,
+      preferenteTables,
+      turnoLabel,
+    };
+  }, [activeMenu, comandas, totalPaxSelected]);
+
+  async function handleCopyBriefingWhatsapp() {
+    const menuLabel =
+      activeEventMenu && useEventMenu
+        ? activeEventMenu.event_name
+        : "Degustación Regular";
+    const lines: string[] = [
+      `*LE CHIQUE · PRE-BRIEFING DE SERVICIO (${fecha})*`,
+      `Turno: ${briefingSummary.turnoLabel} | Menú: ${menuLabel}`,
+      `PAX Totales: ${briefingSummary.totalPax} (${briefingSummary.totalMesas} mesas) · Estándar: ${briefingSummary.standardPaxCount} · Con Cambios: ${briefingSummary.allergyPaxCount}`,
+      "",
+      "*Curva de Entradas:*",
+      ...briefingSummary.waves.map(
+        (w) => `• ${w.hora}: ${w.mesas} mesas (${w.pax} PAX)`
+      ),
+      "",
+      "*Consolidado Cocina (Mise en Place):*",
+      ...(briefingSummary.kitchenConsolidation.length === 0
+        ? ["• 0 modificaciones de cocina para este turno"]
+        : briefingSummary.kitchenConsolidation.map(
+            (k) =>
+              `• #${k.orden} ${k.platillo}: ${k.changes
+                .map((c) => `${c.qty}x ${c.text}`)
+                .join(" · ")}`
+          )),
+      "",
+      `*Alergias (${briefingSummary.allergyPaxCount} PAX):* ${
+        briefingSummary.allergyTotals.length === 0
+          ? "Sin alergias"
+          : briefingSummary.allergyTotals
+              .map(([label, qty]) => `${label}: ${qty} PAX`)
+              .join(" | ")
+      }`,
+      `*Pastelería / Celebraciones (${briefingSummary.totalCelebrations}):* ${
+        briefingSummary.celebrationTotals.length === 0
+          ? "Sin celebraciones"
+          : briefingSummary.celebrationTotals
+              .map(([label, qty]) => `${label}: ${qty}`)
+              .join(" | ")
+      }`,
+    ];
+
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      setCopiedWhatsapp(true);
+      setTimeout(() => setCopiedWhatsapp(false), 2500);
+    } catch {
+      // ignore clipboard errors
+    }
+  }
 
   function getDraft(comanda: ShiftComanda): ShiftComanda {
     return { ...comanda, ...(draftEdits[comanda.id] ?? {}) };
@@ -1310,65 +1481,238 @@ export function ComandasDiaView({
         );
       })()}
 
-      {/* Modal: Pre-Briefing */}
+      {/* Modal: Pre-Briefing Ejecutivo Consolidado (1 página) */}
       {fullAccess && showBriefingModal && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-white text-black rounded-2xl border border-neutral-300 w-full max-w-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-black pb-3 print:hidden">
-              <div>
-                <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold">
-                  PRE-BRIEFING DE SERVICIO Â· {fecha}
-                  {activeEventMenu && useEventMenu
-                    ? ` Â· ${activeEventMenu.event_name}`
-                    : ""}
-                </h2>
-                <p className="font-mono text-[10px] text-neutral-500">
-                  {comandas.length} mesas Â· {totalPaxSelected} PAX Â·{" "}
-                  {allergyTemplates.length} plantillas activas
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <style>{`@media print { @page { size: letter portrait; margin: 10mm; } }`}</style>
+          <div className="bg-white text-black rounded-2xl border border-[#E7E5DE] w-full max-w-4xl p-6 space-y-4 max-h-[92vh] overflow-y-auto print:max-w-none print:max-h-none print:overflow-visible print:border-0 print:rounded-none print:p-0 print:space-y-3">
+            {/* Barra de acciones (oculta al imprimir) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E7E5DE] pb-3 print:hidden">
+              <p className="font-mono text-[11px] uppercase tracking-wider text-[#71717A]">
+                Resumen Ejecutivo Consolidado (Sin datos personales)
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyBriefingWhatsapp()}
+                  className="rounded-full border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-3.5 py-1.5 font-mono text-[10px] uppercase tracking-wider hover:bg-[#EFECE4] flex items-center gap-1.5 cursor-pointer"
+                >
+                  {copiedWhatsapp ? (
+                    <Check className="h-3 w-3 text-[#065F46]" />
+                  ) : (
+                    <Copy className="h-3 w-3" />
+                  )}
+                  <span>
+                    {copiedWhatsapp
+                      ? "COPIADO PARA WHATSAPP"
+                      : "COPIAR RESUMEN PARA WHATSAPP"}
+                  </span>
+                </button>
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="rounded-xl bg-black text-white px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer"
+                  className="rounded-full bg-[#18181B] text-white px-4 py-1.5 font-mono text-[10px] uppercase tracking-wider hover:bg-[#27272A] flex items-center gap-1.5 cursor-pointer"
                 >
                   <Printer className="h-3 w-3" />
-                  <span>Imprimir</span>
+                  <span>IMPRIMIR HOJA DE BRIEFING (1 PÁGINA)</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowBriefingModal(false)}
-                  className="p-1 hover:bg-neutral-100 cursor-pointer"
+                  className="p-1.5 rounded-full hover:bg-[#F6F5F0] cursor-pointer"
+                  aria-label="Cerrar Pre-Briefing"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
             </div>
-            <div className="divide-y divide-neutral-200 border border-neutral-200 text-xs">
-              {comandas.map((c) => (
-                <div key={c.id} className="p-3 space-y-1">
-                  <div className="flex items-center justify-between font-mono">
-                    <span className="font-semibold">
-                      Mesa {c.mesa} Â· {c.huesped} ({c.pax} PAX)
-                    </span>
-                    <span className="text-[11px] uppercase">
-                      {c.hora || "20:00"} Â· {TURNO_LABELS[c.turno]}
-                    </span>
-                  </div>
-                  <p className="text-neutral-700">
-                    <strong>Alergias / Notas:</strong>{" "}
-                    {(c.alergias_limpias ?? []).length > 0
-                      ? c.alergias_limpias?.join(", ")
-                      : c.notas || "Sin observaciones"}
-                  </p>
-                  {c.celebraciones && (
-                    <p className="font-mono text-[11px]">
-                      ðŸ¥‚ <strong>CelebraciÃ³n:</strong> {c.celebraciones}
-                    </p>
-                  )}
+
+            {/* Encabezado Oficial */}
+            <div className="border-b-2 border-black pb-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="bg-black rounded-xl px-3 py-1.5 print:bg-black">
+                <BrandLogos variant="dark" />
+              </div>
+              <div className="text-right font-mono space-y-0.5">
+                <h2 className="text-xs font-bold uppercase tracking-[0.16em]">
+                  HOJA DE PRE-BRIEFING · RESUMEN DE SERVICIO
+                </h2>
+                <p className="text-[10px] uppercase">
+                  {formattedShortDate} · {briefingSummary.turnoLabel} ·{" "}
+                  {activeEventMenu && useEventMenu
+                    ? activeEventMenu.event_name
+                    : "Degustación Regular"}
+                </p>
+              </div>
+            </div>
+
+            {/* Bloque 1 — KPIs Globales del Servicio */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 font-mono">
+              <div className="border border-black p-2.5">
+                <p className="text-[9px] uppercase text-neutral-600">
+                  PAX Totales / Mesas
+                </p>
+                <p className="text-lg font-bold tabular-nums">
+                  {briefingSummary.totalPax}{" "}
+                  <span className="text-xs font-normal">
+                    ({briefingSummary.totalMesas} mesas)
+                  </span>
+                </p>
+              </div>
+              <div className="border border-black p-2.5">
+                <p className="text-[9px] uppercase text-neutral-600">
+                  Menús Estándar
+                </p>
+                <p className="text-lg font-bold tabular-nums">
+                  {briefingSummary.standardPaxCount}{" "}
+                  <span className="text-xs font-normal">PAX</span>
+                </p>
+              </div>
+              <div className="border border-black p-2.5">
+                <p className="text-[9px] uppercase text-neutral-600">
+                  Con Alergias / Cambios
+                </p>
+                <p className="text-lg font-bold tabular-nums">
+                  {briefingSummary.allergyPaxCount}{" "}
+                  <span className="text-xs font-normal">PAX</span>
+                </p>
+              </div>
+              <div className="border border-black p-2.5">
+                <p className="text-[9px] uppercase text-neutral-600">
+                  Total Celebraciones
+                </p>
+                <p className="text-lg font-bold tabular-nums">
+                  {briefingSummary.totalCelebrations}
+                </p>
+              </div>
+            </div>
+
+            {/* Bloque 2 — Curva de Entrada por Horario */}
+            <section className="space-y-1.5">
+              <h3 className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] border-b border-black pb-1">
+                Curva de Entrada por Horario (Olas de Servicio)
+              </h3>
+              {briefingSummary.waves.length === 0 ? (
+                <p className="text-xs text-neutral-500 font-mono">
+                  Sin reservaciones en este turno.
+                </p>
+              ) : (
+                <div className="space-y-1 font-mono text-[10px]">
+                  {briefingSummary.waves.map((w) => {
+                    const pct = Math.max(
+                      8,
+                      Math.round((w.pax / briefingSummary.maxWavePax) * 100)
+                    );
+                    return (
+                      <div
+                        key={w.hora}
+                        className="grid grid-cols-12 items-center gap-2"
+                      >
+                        <span className="col-span-2 font-bold">{w.hora}</span>
+                        <span className="col-span-2 text-neutral-700">
+                          {w.mesas} mesas
+                        </span>
+                        <span className="col-span-2 font-semibold">
+                          {w.pax} PAX
+                        </span>
+                        <div className="col-span-6 h-2.5 bg-neutral-100 border border-neutral-300">
+                          <div
+                            style={{ width: `${pct}%` }}
+                            className="h-full bg-black"
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-              ))}
+              )}
+            </section>
+
+            {/* Bloque 3 — Consolidado de Cocina / Mise en Place por Tiempo */}
+            <section className="space-y-1.5">
+              <h3 className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] border-b border-black pb-1">
+                Consolidado de Cocina / Mise en Place por Tiempo
+              </h3>
+              {briefingSummary.kitchenConsolidation.length === 0 ? (
+                <p className="font-mono text-xs py-2">
+                  0 modificaciones de cocina para este turno.
+                </p>
+              ) : (
+                <table className="w-full text-left border-collapse text-[10px] font-mono border border-black">
+                  <thead>
+                    <tr className="border-b border-black bg-neutral-100 uppercase">
+                      <th className="py-1.5 px-2 w-14"># Tiempo</th>
+                      <th className="py-1.5 px-2 w-28">Sección</th>
+                      <th className="py-1.5 px-2">Platillo</th>
+                      <th className="py-1.5 px-2">Total Cambios a Preparar</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-300">
+                    {briefingSummary.kitchenConsolidation.map((row) => (
+                      <tr key={row.orden}>
+                        <td className="py-1.5 px-2 font-bold">#{row.orden}</td>
+                        <td className="py-1.5 px-2 uppercase">{row.seccion}</td>
+                        <td className="py-1.5 px-2 font-semibold">
+                          {row.platillo}
+                        </td>
+                        <td className="py-1.5 px-2 font-bold">
+                          {row.changes
+                            .map((ch) => `${ch.qty}x ${ch.text}`)
+                            .join(" · ")}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </section>
+
+            {/* Bloques 4 y 5 — Totales de Alergias + Resumen de Pastelería & Hospitalidad */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono text-[10px]">
+              <div className="border border-black p-3 space-y-1.5">
+                <h3 className="font-bold uppercase tracking-[0.14em] border-b border-neutral-300 pb-1">
+                  Totales de Alergias y Restricciones
+                </h3>
+                {briefingSummary.allergyTotals.length === 0 ? (
+                  <p className="text-neutral-600">
+                    Sin alergias registradas en este turno.
+                  </p>
+                ) : (
+                  <ul className="space-y-0.5">
+                    {briefingSummary.allergyTotals.map(([label, qty]) => (
+                      <li key={label} className="flex justify-between">
+                        <span>{label}</span>
+                        <span className="font-bold">{qty} PAX</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="border border-black p-3 space-y-1.5">
+                <h3 className="font-bold uppercase tracking-[0.14em] border-b border-neutral-300 pb-1">
+                  Pastelería &amp; Hospitalidad
+                </h3>
+                {briefingSummary.celebrationTotals.length === 0 ? (
+                  <p className="text-neutral-600">
+                    Sin celebraciones en este turno.
+                  </p>
+                ) : (
+                  <ul className="space-y-0.5">
+                    {briefingSummary.celebrationTotals.map(([label, qty]) => (
+                      <li key={label} className="flex justify-between">
+                        <span>{label}</span>
+                        <span className="font-bold">{qty}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className="border-t border-neutral-300 pt-1.5 mt-1.5 flex justify-between text-neutral-700">
+                  <span>Huésped Xcaret: {briefingSummary.xcaretTables} mesas</span>
+                  <span>
+                    Preferente / Ext: {briefingSummary.preferenteTables} mesas
+                  </span>
+                </div>
+              </div>
             </div>
           </div>
         </div>
