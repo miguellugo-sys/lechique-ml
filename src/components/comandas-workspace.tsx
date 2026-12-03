@@ -1029,12 +1029,17 @@ export function ComandasWorkspace({
         fecha,
       });
 
+      const totalImportedPax = rowsToInsert.reduce(
+        (sum, r) => sum + (Number(r.pax) || 0),
+        0
+      );
+
       setShowPdfModal(false);
       resetPdfModalState();
       await fetchComandas(fecha, turno);
       setFeedback({
         type: "info",
-        message: `Se importaron ${count} reservaciones a shift_comandas desde "${pdfFile.name}".`,
+        message: `Se cargaron ${count} mesas (${totalImportedPax} PAX) en shift_comandas desde "${pdfFile.name}".`,
       });
     } finally {
       setSubmitting(false);

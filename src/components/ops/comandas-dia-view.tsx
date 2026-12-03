@@ -84,6 +84,7 @@ export function ComandasDiaView({
   >({});
   const [showBriefingModal, setShowBriefingModal] = useState(false);
   const [showBlank3Modal, setShowBlank3Modal] = useState(false);
+  const [showTurno3Modal, setShowTurno3Modal] = useState(false);
   const [recalculating, setRecalculating] = useState(false);
 
   const activeMenu = useMemo(
@@ -133,6 +134,48 @@ export function ComandasDiaView({
       futureDays: Array.from(byDateMap.values()),
     };
   }, [initialDate, upcomingComandas]);
+
+  const formattedShortDate = useMemo(() => {
+    const parts = fecha.split("-");
+    if (parts.length !== 3) return fecha;
+    return `${parts[2]}/${parts[1]}/${parts[0].slice(2)}`;
+  }, [fecha]);
+
+  const groupedMenuSections = useMemo(() => {
+    const map = new Map<string, MenuItem[]>();
+    for (const item of activeMenu) {
+      const sec = (item.seccion || "DEGUSTACIÓN").toUpperCase();
+      const list = map.get(sec) ?? [];
+      list.push(item);
+      map.set(sec, list);
+    }
+    return Array.from(map.entries());
+  }, [activeMenu]);
+
+  function chunkComandasBy3(list: ShiftComanda[]): ShiftComanda[][] {
+    const pages: ShiftComanda[][] = [];
+    for (let i = 0; i < list.length; i += 3) {
+      pages.push(list.slice(i, i + 3));
+    }
+    return pages;
+  }
+
+  function getDishChangeLabel(
+    comanda: ShiftComanda,
+    dish: MenuItem
+  ): string | null {
+    const direct = (comanda.sustituciones ?? {})[dish.id]?.trim();
+    if (direct) return direct;
+    for (const gp of comanda.guest_profiles ?? []) {
+      const ch = gp.changes.find(
+        (c) =>
+          Number(c.sort_order) === Number(dish.orden) ||
+          c.original_dish.toLowerCase() === dish.platillo.toLowerCase()
+      );
+      if (ch?.replacement_dish) return ch.replacement_dish;
+    }
+    return null;
+  }
 
   const totalPaxSelected = useMemo(
     () => comandas.reduce((acc, c) => acc + (c.pax || 0), 0),
@@ -327,6 +370,16 @@ export function ComandasDiaView({
           >
             <Printer className="h-3.5 w-3.5" />
             <span>3 en Blanco PDF</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={comandas.length === 0}
+            onClick={() => setShowTurno3Modal(true)}
+            className="border border-black bg-white px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-black hover:text-white disabled:opacity-40 transition-colors flex items-center gap-1.5 cursor-pointer rounded-sm"
+          >
+            <Printer className="h-3.5 w-3.5" />
+            <span>IMPRIMIR COMANDAS DEL TURNO (3 POR HOJA)</span>
           </button>
 
           {allowDelete && comandas.length > 0 && (
@@ -798,20 +851,21 @@ export function ComandasDiaView({
         </div>
       )}
 
-      {/* Modal: 3 en Blanco PDF */}
+      {/* Modal: 3 en Blanco PDF (estilo Comandas_Le_Chique) */}
       {fullAccess && showBlank3Modal && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white border border-black w-full max-w-4xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-black pb-3">
+          <style>{`@media print { @page { size: letter landscape; margin: 6mm; } }`}</style>
+          <div className="bg-white border border-black w-full max-w-6xl p-5 space-y-4 max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-black pb-3 print:hidden">
               <div>
                 <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold">
-                  HOJA IMPRIMIBLE: 3 COMANDAS EN BLANCO · {fecha}
+                  3 EN BLANCO PDF · ESTILO LE CHIQUE ({formattedShortDate})
                   {activeEventMenu && useEventMenu
                     ? ` · ${activeEventMenu.event_name}`
                     : ""}
                 </h2>
                 <p className="font-mono text-[10px] text-neutral-500">
-                  Generada con {activeMenu.length} tiempos actuales de menu_items
+                  Hoja carta horizontal · 3 comandas verticales por página
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -833,46 +887,51 @@ export function ComandasDiaView({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-3 print:grid-cols-3 gap-3">
               {[1, 2, 3].map((slot) => (
                 <div
                   key={slot}
-                  className="border border-black p-3 space-y-2 text-[11px]"
+                  className="border border-black p-2.5 space-y-2 text-[10px]"
                 >
-                  <div className="border-b border-black pb-2 font-mono space-y-1">
-                    <div className="flex justify-between font-semibold">
+                  <div className="border-b border-black pb-1.5 font-mono space-y-1">
+                    <div className="flex justify-between font-bold text-[11px]">
                       <span>
                         {activeEventMenu && useEventMenu
                           ? activeEventMenu.event_name
-                          : `LE CHIQUE // COMANDA #${slot}`}
+                          : `Le Chique (${formattedShortDate})`}
                       </span>
-                      <span>{fecha}</span>
+                      <span>#{slot}</span>
                     </div>
-                    <div className="grid grid-cols-2 gap-1 text-[10px] text-neutral-600 pt-1">
-                      <span>MESA: _________</span>
-                      <span>PAX: _____</span>
-                      <span>HORA: _________</span>
+                    <div className="grid grid-cols-2 gap-1 text-[9px]">
+                      <span>SR./SRA.: ____________</span>
+                      <span>HORA: ________</span>
+                      <span>PAX: ___ | MESA: ___</span>
                       <span>MESERO: ______</span>
                     </div>
-                    <div className="text-[10px] text-neutral-600">
-                      HUÉSPED: _______________________
-                    </div>
-                    <div className="text-[10px] text-neutral-600">
-                      ALERGIAS: ______________________
-                    </div>
                   </div>
-                  <div className="space-y-1">
-                    {activeMenu.map((item) => (
-                      <div
-                        key={item.id}
-                        className="flex justify-between border-b border-neutral-200 py-0.5 text-[10px]"
-                      >
-                        <span className="truncate pr-2">
-                          {item.orden}. {item.platillo}
-                        </span>
-                        <span className="text-neutral-400 shrink-0">[___]</span>
-                      </div>
-                    ))}
+
+                  <table className="w-full border-collapse text-[9px]">
+                    <thead>
+                      <tr className="border-b border-black font-mono uppercase">
+                        <th className="py-1 text-left">CURSO</th>
+                        <th className="py-1 text-left">CAMBIO</th>
+                        <th className="py-1 text-center w-8">TRAB</th>
+                        <th className="py-1 text-center w-8">SALE</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {groupedMenuSections.map(([sectionName, dishes]) => (
+                        <FragmentBlock
+                          key={sectionName}
+                          sectionName={sectionName}
+                          dishes={dishes}
+                        />
+                      ))}
+                    </tbody>
+                  </table>
+
+                  <div className="border-t border-black pt-1.5 font-mono text-[9px] min-h-[38px]">
+                    <strong>OBSERVACIONES:</strong>
                   </div>
                 </div>
               ))}
@@ -880,6 +939,167 @@ export function ComandasDiaView({
           </div>
         </div>
       )}
+
+      {/* Modal: IMPRIMIR COMANDAS DEL TURNO (3 POR HOJA) */}
+      {fullAccess && showTurno3Modal && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <style>{`@media print { @page { size: letter landscape; margin: 6mm; } }`}</style>
+          <div className="bg-white border border-black w-full max-w-6xl p-5 space-y-5 max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-black pb-3 print:hidden">
+              <div>
+                <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold">
+                  COMANDAS DEL TURNO (3 POR HOJA) · {formattedShortDate}
+                  {activeEventMenu && useEventMenu
+                    ? ` · ${activeEventMenu.event_name}`
+                    : ""}
+                </h2>
+                <p className="font-mono text-[10px] text-neutral-500">
+                  {comandas.length} comandas · {totalPaxSelected} PAX · Hoja
+                  carta horizontal
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="bg-black text-white px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer"
+                >
+                  <Printer className="h-3 w-3" />
+                  <span>Imprimir / Guardar PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowTurno3Modal(false)}
+                  className="p-1 hover:bg-neutral-100 cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            {chunkComandasBy3(comandas).map((pageGroup, pageIdx) => (
+              <div
+                key={pageIdx}
+                className="grid grid-cols-1 md:grid-cols-3 print:grid-cols-3 gap-3 break-after-page"
+              >
+                {pageGroup.map((c) => {
+                  const gps = c.guest_profiles ?? [];
+                  const celeb = c.celebraciones?.trim();
+
+                  return (
+                    <div
+                      key={c.id}
+                      className="border border-black p-2.5 space-y-2 text-[10px]"
+                    >
+                      <div className="border-b border-black pb-1.5 font-mono space-y-0.5">
+                        <div className="flex justify-between font-bold text-[11px]">
+                          <span>
+                            {activeEventMenu && useEventMenu
+                              ? `${activeEventMenu.event_name} (${formattedShortDate})`
+                              : `Le Chique (${formattedShortDate})`}
+                          </span>
+                          <span>{c.folio}</span>
+                        </div>
+                        <div className="text-[10px] font-bold truncate">
+                          SR./SRA.: {c.huesped}
+                        </div>
+                        <div className="flex justify-between text-[9px]">
+                          <span>HORA: {c.hora || "20:00"}</span>
+                          <span>
+                            PAX: {c.pax} | MESA: {c.mesa}
+                          </span>
+                        </div>
+                        <div className="text-[9px]">
+                          MESERO: {c.mesero || "__________"}
+                        </div>
+                      </div>
+
+                      <table className="w-full border-collapse text-[9px]">
+                        <thead>
+                          <tr className="border-b border-black font-mono uppercase">
+                            <th className="py-1 text-left">CURSO</th>
+                            <th className="py-1 text-left">CAMBIO</th>
+                            <th className="py-1 text-center w-7">TRAB</th>
+                            <th className="py-1 text-center w-7">SALE</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {groupedMenuSections.map(([sectionName, dishes]) => (
+                            <FragmentBlock
+                              key={sectionName}
+                              sectionName={sectionName}
+                              dishes={dishes}
+                              comanda={c}
+                              getDishChangeLabel={getDishChangeLabel}
+                            />
+                          ))}
+                        </tbody>
+                      </table>
+
+                      <div className="border-t border-black pt-1.5 font-mono text-[9px] space-y-0.5">
+                        <p className="font-bold">OBSERVACIONES:</p>
+                        {celeb && <p>🥂 {celeb}</p>}
+                        {gps.length > 0 ? (
+                          gps.map((gp, i) => (
+                            <p key={i}>
+                              • {gp.guest_label}: {gp.allergy}
+                            </p>
+                          ))
+                        ) : (
+                          <p>{c.notas || "SIN ALERGIAS"}</p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Fin modales */}
     </div>
+  );
+}
+
+function FragmentBlock({
+  sectionName,
+  dishes,
+  comanda,
+  getDishChangeLabel,
+}: {
+  sectionName: string;
+  dishes: MenuItem[];
+  comanda?: ShiftComanda;
+  getDishChangeLabel?: (c: ShiftComanda, d: MenuItem) => string | null;
+}) {
+  return (
+    <>
+      <tr className="bg-neutral-100 border-b border-neutral-300">
+        <td
+          colSpan={4}
+          className="py-0.5 px-1 font-mono text-[8px] font-bold uppercase tracking-wider"
+        >
+          {sectionName}
+        </td>
+      </tr>
+      {dishes.map((dish) => {
+        const changeLabel =
+          comanda && getDishChangeLabel
+            ? getDishChangeLabel(comanda, dish)
+            : null;
+        return (
+          <tr key={dish.id} className="border-b border-neutral-200">
+            <td className="py-0.5 pr-1">{dish.platillo}</td>
+            <td className="py-0.5 pr-1 font-bold">
+              {changeLabel ? `* ${changeLabel}` : ""}
+            </td>
+            <td className="py-0.5 text-center text-neutral-400">[ ]</td>
+            <td className="py-0.5 text-center text-neutral-400">[ ]</td>
+          </tr>
+        );
+      })}
+    </>
   );
 }

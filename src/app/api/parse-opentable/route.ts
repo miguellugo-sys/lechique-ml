@@ -30,37 +30,29 @@ export async function POST(req: NextRequest) {
     }
 
     const prompt = `
-Eres el sistema operativo de alta gastronomía de Le Chique (Guía Michelin).
-Analiza este reporte PDF de OpenTable del turno y extrae TODAS las reservaciones con máxima precisión, incluyendo el desglose INDIVIDUAL POR COMENSAL dentro de cada mesa.
+Eres el sistema operativo de alta gastronomía de Le Chique (Guía Michelin, Riviera Maya).
+Analiza este reporte PDF real de OpenTable de Le Chique y extrae TODAS las reservaciones con máxima precisión.
 
-Catálogo actual del menú degustación (menu_items con orden, platillo y alergenos):
+ESTRUCTURA REAL DEL REPORTE OPENTABLE DE LE CHIQUE:
+- Cada bloque inicia con Hora + PAX (ej. "6:00 p.m. 2", "7:30 p.m. 4", "8:00 p.m. 2"), seguido del nombre del huésped y el número de mesa (ej. "50", "51", "20", "40", "11", "14", "12", "30", "41", "21").
+- Puede incluir número de habitación ("Hab 4460", "Hab 3611"), relación especial ("MDC 25%"), y estatus administrativo/pago/waiver ("LP. AUT", "Waiver ok", "Pendiente waiver").
+  REGLA CRÍTICA: Pon habitación, "MDC 25%", "LP. AUT", "Waiver ok", "Pendiente waiver" en "notes" (notas administrativas), NUNCA los confundas ni los pongas como alergias.
+- En "Preferencias de comida y bebida" vienen las alergias/dietas reales por comensal (ej. "1 no come cerdo", "1 alergia a camaron crudo").
+- En "Eventos especiales" vienen las celebraciones (ej. "Aniversario", "Luna de miel", "Cumpleaños").
+
+Catálogo actual del menú degustación (menu_items con orden, sección, platillo y alérgenos):
 ${JSON.stringify(menuItems)}
 
 Plantillas de alergias registradas (allergy_templates con keyword, sustitucion_sugerida y sustituciones_por_tiempo):
 ${JSON.stringify(allergyTemplates)}
 
-Instrucciones críticas:
-1. Extrae cada mesa/reserva: hora (ej. "7:00 p.m."), nombre/apellido del huésped, PAX (número entero), número de mesa (si aparece), habitación (si aparece) y categoría ("HUÉSPED XCARET" si menciona huésped/hotel/Xcaret/in-house, o "PREFERENTE" si indica externo/preferente/local).
-2. Separa claramente:
-   - "celebrations": texto limpio con ocasiones especiales (ej. "Luna de miel", "Aniversario", "Cumpleaños", "Mesa VIP"), o "" si no hay.
-   - "guest_profiles": arreglo con CADA comensal que tiene restricción o alergia distinta dentro de la mesa. Ej:
-     [
-       {
-         "guest_label": "Comensal 1",
-         "allergy": "Alergia a camarón crudo",
-         "changes": [{ "sort_order": 3.0, "original_dish": "Guacamaya + Acocil", "replacement_dish": "Versión sin mariscos" }]
-       },
-       {
-         "guest_label": "Comensal 2",
-         "allergy": "No come cerdo",
-         "changes": [{ "sort_order": 2.0, "original_dish": "Carne Apache", "replacement_dish": "Sustitución sin cerdo" }]
-       }
-     ]
-   Si la mesa tiene varios comensales sin alergias y ninguno con restricción, devuelve "guest_profiles": [].
-3. Para generar "changes" dentro de cada "guest_profile", cruza automáticamente:
-   - Los "alergenos" declarados en cada platillo de menu_items.
-   - Las reglas y "sustituciones_por_tiempo" definidas en allergy_templates.
-4. Si una mesa explícitamente dice que no tiene alergias, deja "allergies" vacío ("") y pon "SIN ALERGIAS" en "notes" junto con su celebración si aplica.
+Instrucciones de salida:
+1. Extrae todas las reservas con: folio, reservation_time, guest_name, pax (entero), table_number, category ("HUÉSPED XCARET" o "PREFERENTE"), room_number (ej. "4460"), celebrations, notes (incluyendo habitación, MDC, LP. AUT / Waiver y observaciones generales), allergies (resumen limpio o "" si no hay alergias).
+2. Para cada comensal con alergia o dieta distinta, llena "guest_profiles" con:
+   - guest_label: ej. "Comensal 1", "Comensal 2"
+   - allergy: ej. "Alergia a camarón crudo", "No come cerdo"
+   - changes: arreglo de sustituciones exactas de cocina (ej. "* sin castacan", "* solo pulpo", "* sin acocil", "* solo espuma", "* pescado") cruzando allergy_templates y menu_items.
+3. Si una mesa no tiene alergias, deja "allergies": "" y "guest_profiles": [].
 `;
 
     const response = await ai.models.generateContent({
