@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
@@ -173,20 +173,20 @@ export function MobileServiceView({
   }, [initialDate, upcomingComandas]);
 
   return (
-    <div className="flex flex-col min-h-screen bg-[#0E1015] text-[#F4F1EA] md:hidden pb-20">
+    <div className="flex flex-col min-h-screen bg-[#F6F5F0] text-[#18181B] md:hidden pb-20">
       {/* Cabecera móvil compacta */}
-      <header className="bg-[#151820]/90 backdrop-blur-xl px-4 py-3 flex items-center justify-between gap-2 sticky top-0 z-30 border-b border-white/[0.06]">
+      <header className="bg-[#FAF9F5]/95 backdrop-blur-xl px-4 py-3 flex items-center justify-between gap-2 sticky top-0 z-30 border-b border-[#E7E5DE]">
         <div className="flex items-center gap-2 min-w-0">
           <BrandLogos variant="dark" />
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <div className="flex items-center bg-white/[0.04] border border-white/[0.08] rounded-full px-1.5 py-0.5">
+          <div className="flex items-center bg-[#EFECE4] border border-[#E7E5DE] rounded-full px-1.5 py-0.5">
             <button
               type="button"
               onClick={() => onFechaChange(addDays(fecha, -1))}
               disabled={restrictedPax && fecha <= initialDate}
-              className="p-1 text-[#9CA3AF] disabled:opacity-30"
+              className="p-1 text-[#71717A] disabled:opacity-30"
               aria-label="Día anterior"
             >
               <ChevronLeft className="h-3.5 w-3.5" />
@@ -194,14 +194,14 @@ export function MobileServiceView({
             <button
               type="button"
               onClick={() => onFechaChange(initialDate)}
-              className="font-mono text-[10px] px-1.5 text-[#F4F1EA]"
+              className="font-mono text-[10px] px-1.5 text-[#18181B]"
             >
               {fecha === initialDate ? "Hoy" : fecha.slice(5)}
             </button>
             <button
               type="button"
               onClick={() => onFechaChange(addDays(fecha, 1))}
-              className="p-1 text-[#9CA3AF]"
+              className="p-1 text-[#71717A]"
               aria-label="Día siguiente"
             >
               <ChevronRight className="h-3.5 w-3.5" />
@@ -211,7 +211,7 @@ export function MobileServiceView({
           <button
             type="button"
             onClick={() => void onSignOut()}
-            className="rounded-full border border-white/[0.08] bg-[#191D26] p-2 text-[#9CA3AF]"
+            className="rounded-full border border-[#E7E5DE] bg-white p-2 text-[#71717A]"
             aria-label="Salir"
           >
             <LogOut className="h-3.5 w-3.5" />
@@ -221,11 +221,11 @@ export function MobileServiceView({
 
       {/* Pill de Menú Evento activo */}
       {activeEventMenu && (
-        <div className="mx-3.5 mt-3 rounded-2xl bg-[#D4AF37]/15 border border-[#D4AF37]/30 px-3.5 py-2 flex items-center justify-between text-[11px] font-mono">
-          <span className="truncate text-[#E5C76B]">
+        <div className="mx-3.5 mt-3 rounded-2xl bg-[#F6F5F0] border border-[#E7E5DE] px-3.5 py-2 flex items-center justify-between text-[11px] font-mono">
+          <span className="truncate text-[#18181B]">
             ✨ EVENTO: {activeEventMenu.event_name}
           </span>
-          <span className="rounded-full bg-[#D4AF37] text-[#111317] px-2 py-0.5 text-[9px] font-semibold uppercase shrink-0 ml-2">
+          <span className="rounded-full bg-[#18181B] text-white px-2 py-0.5 text-[9px] font-semibold uppercase shrink-0 ml-2">
             ACTIVO
           </span>
         </div>
@@ -237,35 +237,35 @@ export function MobileServiceView({
           <>
             {/* 4 KPIs en cuadrícula 2x2 */}
             <div className="grid grid-cols-2 gap-3">
-              <div className="rounded-2xl bg-[#191D26] border border-white/[0.07] p-4 shadow-xl shadow-black/25">
-                <p className="font-mono text-[9px] uppercase tracking-widest text-[#9CA3AF]">
+              <div className="rounded-2xl bg-white border border-[#E7E5DE] p-4 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
+                <p className="font-mono text-[9px] uppercase tracking-widest text-[#71717A]">
                   MESAS HOY
                 </p>
-                <p className="font-mono text-2xl font-bold tabular-nums mt-1 text-[#F4F1EA]">
+                <p className="font-mono text-2xl font-bold tabular-nums mt-1 text-[#18181B]">
                   {kpis.mesas}
                 </p>
               </div>
-              <div className="rounded-2xl bg-[#D4AF37]/15 border border-[#D4AF37]/30 p-4 shadow-xl shadow-black/25">
-                <p className="font-mono text-[9px] uppercase tracking-widest text-[#E5C76B]">
+              <div className="rounded-2xl bg-[#F6F5F0] border border-[#E7E5DE] p-4 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
+                <p className="font-mono text-[9px] uppercase tracking-widest text-[#18181B]">
                   PAX HOY
                 </p>
-                <p className="font-mono text-2xl font-bold tabular-nums mt-1 text-[#F4F1EA]">
+                <p className="font-mono text-2xl font-bold tabular-nums mt-1 text-[#18181B]">
                   {kpis.pax}
                 </p>
               </div>
-              <div className="rounded-2xl bg-[#191D26] border border-white/[0.07] p-4 shadow-xl shadow-black/25">
+              <div className="rounded-2xl bg-white border border-[#E7E5DE] p-4 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
                 <p className="font-mono text-[9px] uppercase tracking-widest text-amber-300">
                   ALERGIAS / DIETAS
                 </p>
-                <p className="font-mono text-2xl font-bold tabular-nums mt-1 text-[#F4F1EA]">
+                <p className="font-mono text-2xl font-bold tabular-nums mt-1 text-[#18181B]">
                   {kpis.alergias}
                 </p>
               </div>
-              <div className="rounded-2xl bg-[#191D26] border border-white/[0.07] p-4 shadow-xl shadow-black/25">
+              <div className="rounded-2xl bg-white border border-[#E7E5DE] p-4 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
                 <p className="font-mono text-[9px] uppercase tracking-widest text-emerald-300">
                   CELEBRACIONES
                 </p>
-                <p className="font-mono text-2xl font-bold tabular-nums mt-1 text-[#F4F1EA]">
+                <p className="font-mono text-2xl font-bold tabular-nums mt-1 text-[#18181B]">
                   {kpis.celebraciones}
                 </p>
               </div>
@@ -288,8 +288,8 @@ export function MobileServiceView({
                   onClick={() => setFilter(pill.id)}
                   className={`px-3.5 py-1.5 rounded-full font-mono text-[11px] whitespace-nowrap border transition-all ${
                     filter === pill.id
-                      ? "bg-[#D4AF37] text-[#111317] border-[#D4AF37] font-semibold"
-                      : "bg-[#191D26] text-[#CBD5E1] border-white/[0.08]"
+                      ? "bg-[#18181B] text-white border-[#D4AF37] font-semibold"
+                      : "bg-white text-[#52525B] border-[#E7E5DE]"
                   }`}
                 >
                   {pill.label}
@@ -300,7 +300,7 @@ export function MobileServiceView({
             {filter === "proximos" ? (
               <div className="space-y-2.5">
                 {futureDaysSummary.length === 0 ? (
-                  <div className="rounded-2xl bg-[#191D26] border border-white/[0.07] p-6 text-center text-xs text-[#9CA3AF]">
+                  <div className="rounded-2xl bg-white border border-[#E7E5DE] p-6 text-center text-xs text-[#71717A]">
                     Sin fechas próximas registradas.
                   </div>
                 ) : (
@@ -312,17 +312,17 @@ export function MobileServiceView({
                         onFechaChange(d.fecha);
                         setFilter("todas");
                       }}
-                      className="w-full rounded-2xl bg-[#191D26] border border-white/[0.07] p-4 flex items-center justify-between text-left shadow-lg shadow-black/20"
+                      className="w-full rounded-2xl bg-white border border-[#E7E5DE] p-4 flex items-center justify-between text-left shadow-lg shadow-black/20"
                     >
                       <div>
-                        <p className="font-mono text-xs font-semibold text-[#F4F1EA]">
+                        <p className="font-mono text-xs font-semibold text-[#18181B]">
                           {d.fecha}
                         </p>
-                        <p className="font-mono text-[10px] text-[#9CA3AF]">
+                        <p className="font-mono text-[10px] text-[#71717A]">
                           {d.mesas} mesas
                         </p>
                       </div>
-                      <span className="rounded-xl bg-[#D4AF37]/15 text-[#E5C76B] border border-[#D4AF37]/30 font-mono text-xs font-semibold px-3 py-1">
+                      <span className="rounded-xl bg-[#F6F5F0] text-[#18181B] border border-[#E7E5DE] font-mono text-xs font-semibold px-3 py-1">
                         {d.pax} PAX
                       </span>
                     </button>
@@ -330,7 +330,7 @@ export function MobileServiceView({
                 )}
               </div>
             ) : filteredComandas.length === 0 ? (
-              <div className="rounded-2xl bg-[#191D26] border border-white/[0.07] p-8 text-center text-xs text-[#9CA3AF]">
+              <div className="rounded-2xl bg-white border border-[#E7E5DE] p-8 text-center text-xs text-[#71717A]">
                 No hay mesas para este filtro en {fecha}.
               </div>
             ) : (
@@ -352,7 +352,7 @@ export function MobileServiceView({
                   return (
                     <div
                       key={c.id}
-                      className="rounded-2xl bg-[#191D26] border border-white/[0.07] shadow-xl shadow-black/25 overflow-hidden"
+                      className="rounded-2xl bg-white border border-[#E7E5DE] shadow-[0_2px_12px_rgba(20,20,20,0.04)] overflow-hidden"
                     >
                       <button
                         type="button"
@@ -360,30 +360,30 @@ export function MobileServiceView({
                         className="w-full p-4 flex items-center justify-between gap-3 text-left"
                       >
                         <div className="flex items-center gap-3 min-w-0">
-                          <div className="rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-[#E5C76B] px-2.5 py-2 text-center min-w-[54px] shrink-0">
+                          <div className="rounded-xl bg-[#F6F5F0] border border-[#E7E5DE] text-[#18181B] px-2.5 py-2 text-center min-w-[54px] shrink-0">
                             <p className="font-mono text-sm font-bold leading-none">
                               {c.mesa}
                             </p>
-                            <p className="font-mono text-[9px] text-[#CBD5E1] mt-1">
+                            <p className="font-mono text-[9px] text-[#52525B] mt-1">
                               {c.hora || "20:00"}
                             </p>
                           </div>
 
                           <div className="min-w-0 space-y-1.5">
-                            <p className="text-sm font-bold text-[#F4F1EA] truncate">
+                            <p className="text-sm font-bold text-[#18181B] truncate">
                               {c.huesped}
                             </p>
                             <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
-                              <span className="rounded-full bg-white/[0.06] border border-white/[0.08] px-2 py-0.5 font-semibold text-[#F4F1EA]">
+                              <span className="rounded-full bg-[#EFECE4] border border-[#E7E5DE] px-2 py-0.5 font-semibold text-[#18181B]">
                                 {c.pax} PAX
                               </span>
                               {c.categoria === "PREFERENTE" && (
-                                <span className="rounded-full bg-[#D4AF37]/15 text-[#E5C76B] border border-[#D4AF37]/30 px-2 py-0.5">
+                                <span className="rounded-full bg-[#F6F5F0] text-[#18181B] border border-[#E7E5DE] px-2 py-0.5">
                                   ⭐ PREFERENTE
                                 </span>
                               )}
                               {celebrationText && (
-                                <span className="rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/25 px-2 py-0.5">
+                                <span className="rounded-full bg-[#ECFDF5] text-[#065F46] border border-[#A7F3D0] px-2 py-0.5">
                                   🥂 {celebrationText}
                                 </span>
                               )}
@@ -407,17 +407,17 @@ export function MobileServiceView({
                         </div>
 
                         {isOpen ? (
-                          <ChevronUp className="h-4 w-4 shrink-0 text-[#9CA3AF]" />
+                          <ChevronUp className="h-4 w-4 shrink-0 text-[#71717A]" />
                         ) : (
-                          <ChevronDown className="h-4 w-4 shrink-0 text-[#9CA3AF]" />
+                          <ChevronDown className="h-4 w-4 shrink-0 text-[#71717A]" />
                         )}
                       </button>
 
                       {isOpen && (
-                        <div className="border-t border-white/[0.06] bg-[#202531]/60 p-4 space-y-3 text-xs">
+                        <div className="border-t border-[#E7E5DE] bg-[#FAF9F5] p-4 space-y-3 text-xs">
                           {c.notas && (
-                            <p className="text-[#CBD5E1] rounded-xl bg-[#12151C] border border-white/[0.06] p-3">
-                              <strong className="font-mono text-[10px] uppercase block text-[#9CA3AF] mb-1">
+                            <p className="text-[#52525B] rounded-xl bg-[#FAF9F5] border border-[#E7E5DE] p-3">
+                              <strong className="font-mono text-[10px] uppercase block text-[#71717A] mb-1">
                                 Notas / Alergias
                               </strong>
                               {c.notas}
@@ -425,7 +425,7 @@ export function MobileServiceView({
                           )}
 
                           {standardPax > 0 && (
-                            <div className="rounded-xl bg-[#191D26] border border-white/[0.07] p-3 font-mono text-[11px] font-semibold text-[#F4F1EA]">
+                            <div className="rounded-xl bg-white border border-[#E7E5DE] p-3 font-mono text-[11px] font-semibold text-[#18181B]">
                               {standardPax} PAX · Menú Degustación Estándar
                             </div>
                           )}
@@ -433,9 +433,9 @@ export function MobileServiceView({
                           {guestProfiles.map((gp, idx) => (
                             <div
                               key={idx}
-                              className="rounded-xl bg-[#191D26] border border-amber-400/25 p-3 space-y-1.5"
+                              className="rounded-xl bg-white border border-amber-400/25 p-3 space-y-1.5"
                             >
-                              <p className="font-mono text-[11px] font-bold uppercase text-amber-300 border-b border-white/[0.08] pb-1.5">
+                              <p className="font-mono text-[11px] font-bold uppercase text-amber-300 border-b border-[#E7E5DE] pb-1.5">
                                 {gp.guest_label} · {gp.allergy}
                               </p>
                               {activeMenu.map((dish) => {
@@ -452,13 +452,13 @@ export function MobileServiceView({
                                     key={dish.id}
                                     className="text-[11px] bg-amber-500/10 rounded-lg p-2"
                                   >
-                                    <span className="font-mono text-[10px] text-[#9CA3AF] mr-1">
+                                    <span className="font-mono text-[10px] text-[#71717A] mr-1">
                                       #{dish.orden}
                                     </span>
                                     <span className="line-through text-neutral-500 mr-1.5">
                                       {dish.platillo}
                                     </span>
-                                    <span className="font-bold text-[#E5C76B]">
+                                    <span className="font-bold text-[#18181B]">
                                       → {ch.replacement_dish}
                                     </span>
                                   </div>
@@ -477,14 +477,14 @@ export function MobileServiceView({
         )}
 
         {tab === "historico" && (
-          <div className="rounded-2xl bg-[#191D26] border border-white/[0.08] p-4 space-y-3 shadow-xl shadow-black/25">
+          <div className="rounded-2xl bg-white border border-[#E7E5DE] p-4 space-y-3 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
             {restrictedPax ? (
               <>
-                <h2 className="font-mono text-xs uppercase tracking-wider font-semibold text-[#E5C76B] border-b border-white/[0.08] pb-2">
+                <h2 className="font-mono text-xs uppercase tracking-wider font-semibold text-[#18181B] border-b border-[#E7E5DE] pb-2">
                   PAX Futuros (Solo lectura)
                 </h2>
                 {futureDaysSummary.length === 0 ? (
-                  <p className="text-xs text-[#9CA3AF]">
+                  <p className="text-xs text-[#71717A]">
                     Sin fechas futuras registradas.
                   </p>
                 ) : (
@@ -492,17 +492,17 @@ export function MobileServiceView({
                     {futureDaysSummary.map((d) => (
                       <div
                         key={d.fecha}
-                        className="rounded-xl border border-white/[0.07] bg-[#202531] p-3 flex items-center justify-between"
+                        className="rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] p-3 flex items-center justify-between"
                       >
                         <div>
-                          <p className="font-mono text-xs font-semibold text-[#F4F1EA]">
+                          <p className="font-mono text-xs font-semibold text-[#18181B]">
                             {d.fecha}
                           </p>
-                          <p className="font-mono text-[10px] text-[#9CA3AF]">
+                          <p className="font-mono text-[10px] text-[#71717A]">
                             {d.mesas} mesas
                           </p>
                         </div>
-                        <span className="rounded-xl bg-[#D4AF37]/15 text-[#E5C76B] font-mono text-xs px-2.5 py-1">
+                        <span className="rounded-xl bg-[#F6F5F0] text-[#18181B] font-mono text-xs px-2.5 py-1">
                           {d.pax} PAX
                         </span>
                       </div>
@@ -522,7 +522,7 @@ export function MobileServiceView({
               <button
                 type="button"
                 onClick={() => setGestionView("menu_list")}
-                className="rounded-xl bg-[#191D26] border border-white/[0.08] px-3.5 py-2 font-mono text-[11px] uppercase text-[#F4F1EA]"
+                className="rounded-xl bg-white border border-[#E7E5DE] px-3.5 py-2 font-mono text-[11px] uppercase text-[#18181B]"
               >
                 ← Volver a Gestión
               </button>
@@ -533,7 +533,7 @@ export function MobileServiceView({
                 <button
                   type="button"
                   onClick={onOpenPdfModal}
-                  className="rounded-2xl bg-[#D4AF37] text-[#111317] p-4 flex items-center justify-between font-mono text-xs font-semibold uppercase shadow-lg shadow-black/25"
+                  className="rounded-2xl bg-[#18181B] text-white p-4 flex items-center justify-between font-mono text-xs font-semibold uppercase shadow-lg shadow-black/25"
                 >
                   <span className="flex items-center gap-2.5">
                     <FileUp className="h-4 w-4" />
@@ -545,55 +545,55 @@ export function MobileServiceView({
                 <button
                   type="button"
                   onClick={onOpenNewModal}
-                  className="rounded-2xl bg-[#191D26] border border-white/[0.08] p-4 flex items-center justify-between font-mono text-xs uppercase text-[#F4F1EA]"
+                  className="rounded-2xl bg-white border border-[#E7E5DE] p-4 flex items-center justify-between font-mono text-xs uppercase text-[#18181B]"
                 >
                   <span className="flex items-center gap-2.5">
-                    <Plus className="h-4 w-4 text-[#E5C76B]" />
+                    <Plus className="h-4 w-4 text-[#18181B]" />
                     Agregar Reserva Manual
                   </span>
-                  <ChevronRight className="h-4 w-4 text-[#9CA3AF]" />
+                  <ChevronRight className="h-4 w-4 text-[#71717A]" />
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setGestionView("caja")}
-                  className="rounded-2xl bg-[#191D26] border border-white/[0.08] p-4 flex items-center justify-between font-mono text-xs uppercase text-[#F4F1EA]"
+                  className="rounded-2xl bg-white border border-[#E7E5DE] p-4 flex items-center justify-between font-mono text-xs uppercase text-[#18181B]"
                 >
                   <span className="flex items-center gap-2.5">
-                    <DollarSign className="h-4 w-4 text-[#E5C76B]" />
+                    <DollarSign className="h-4 w-4 text-[#18181B]" />
                     Reporte de Caja
                   </span>
-                  <ChevronRight className="h-4 w-4 text-[#9CA3AF]" />
+                  <ChevronRight className="h-4 w-4 text-[#71717A]" />
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setGestionView("cierre")}
-                  className="rounded-2xl bg-[#191D26] border border-white/[0.08] p-4 flex items-center justify-between font-mono text-xs uppercase text-[#F4F1EA]"
+                  className="rounded-2xl bg-white border border-[#E7E5DE] p-4 flex items-center justify-between font-mono text-xs uppercase text-[#18181B]"
                 >
                   <span className="flex items-center gap-2.5">
-                    <ClipboardCheck className="h-4 w-4 text-[#E5C76B]" />
+                    <ClipboardCheck className="h-4 w-4 text-[#18181B]" />
                     Captura de Cierre
                   </span>
-                  <ChevronRight className="h-4 w-4 text-[#9CA3AF]" />
+                  <ChevronRight className="h-4 w-4 text-[#71717A]" />
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setGestionView("menu_alergias")}
-                  className="rounded-2xl bg-[#191D26] border border-white/[0.08] p-4 flex items-center justify-between font-mono text-xs uppercase text-[#F4F1EA]"
+                  className="rounded-2xl bg-white border border-[#E7E5DE] p-4 flex items-center justify-between font-mono text-xs uppercase text-[#18181B]"
                 >
                   <span className="flex items-center gap-2.5">
-                    <BookOpen className="h-4 w-4 text-[#E5C76B]" />
+                    <BookOpen className="h-4 w-4 text-[#18181B]" />
                     Menú, Alergias y Evento
                   </span>
-                  <ChevronRight className="h-4 w-4 text-[#9CA3AF]" />
+                  <ChevronRight className="h-4 w-4 text-[#71717A]" />
                 </button>
 
                 {profile.role === "admin" && (
                   <Link
                     href="/admin"
-                    className="rounded-2xl bg-[#202531] border border-[#D4AF37]/30 p-4 flex items-center justify-between font-mono text-xs uppercase text-[#E5C76B]"
+                    className="rounded-2xl bg-[#FAF9F5] border border-[#E7E5DE] p-4 flex items-center justify-between font-mono text-xs uppercase text-[#18181B]"
                   >
                     <span className="flex items-center gap-2.5">
                       <Shield className="h-4 w-4" />
@@ -606,7 +606,7 @@ export function MobileServiceView({
             )}
 
             {gestionView === "caja" && (
-              <div className="rounded-2xl bg-[#191D26] border border-white/[0.08] p-4">
+              <div className="rounded-2xl bg-white border border-[#E7E5DE] p-4">
                 <ReporteCajaView
                   profile={profile}
                   fecha={fecha}
@@ -618,7 +618,7 @@ export function MobileServiceView({
             )}
 
             {gestionView === "cierre" && (
-              <div className="rounded-2xl bg-[#191D26] border border-white/[0.08] p-4">
+              <div className="rounded-2xl bg-white border border-[#E7E5DE] p-4">
                 <CapturaCierreView
                   profile={profile}
                   initialDate={fecha}
@@ -630,7 +630,7 @@ export function MobileServiceView({
             )}
 
             {gestionView === "menu_alergias" && (
-              <div className="rounded-2xl bg-[#191D26] border border-white/[0.08] p-4">
+              <div className="rounded-2xl bg-white border border-[#E7E5DE] p-4">
                 <MenuAlergiasView
                   fecha={fecha}
                   menuItems={menuItems}
@@ -647,14 +647,14 @@ export function MobileServiceView({
       </main>
 
       {/* Bottom Tab Bar fija tipo cápsula en móvil */}
-      <nav className="fixed bottom-0 inset-x-0 z-40 bg-[#151820]/95 backdrop-blur-xl text-[#F4F1EA] border-t border-white/[0.08] grid grid-flow-col auto-cols-fr px-2 py-1">
+      <nav className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-xl text-[#18181B] border-t border-[#E7E5DE] grid grid-flow-col auto-cols-fr px-2 py-1">
         <button
           type="button"
           onClick={() => setTab("servicio")}
           className={`py-2 rounded-xl flex flex-col items-center gap-1 font-mono text-[10px] uppercase transition-colors ${
             tab === "servicio"
-              ? "text-[#E5C76B] font-semibold"
-              : "text-[#9CA3AF]"
+              ? "text-[#18181B] font-semibold"
+              : "text-[#71717A]"
           }`}
         >
           <UtensilsCrossed className="h-4 w-4" />
@@ -666,8 +666,8 @@ export function MobileServiceView({
           onClick={() => setTab("historico")}
           className={`py-2 rounded-xl flex flex-col items-center gap-1 font-mono text-[10px] uppercase transition-colors ${
             tab === "historico"
-              ? "text-[#E5C76B] font-semibold"
-              : "text-[#9CA3AF]"
+              ? "text-[#18181B] font-semibold"
+              : "text-[#71717A]"
           }`}
         >
           {restrictedPax ? (
@@ -681,9 +681,9 @@ export function MobileServiceView({
         <button
           type="button"
           onClick={onOpenAssistant}
-          className="py-2 rounded-xl flex flex-col items-center gap-1 font-mono text-[10px] uppercase text-[#9CA3AF]"
+          className="py-2 rounded-xl flex flex-col items-center gap-1 font-mono text-[10px] uppercase text-[#71717A]"
         >
-          <Sparkles className="h-4 w-4 text-[#E5C76B]" />
+          <Sparkles className="h-4 w-4 text-[#18181B]" />
           <span>Asistente IA</span>
         </button>
 
@@ -696,8 +696,8 @@ export function MobileServiceView({
             }}
             className={`py-2 rounded-xl flex flex-col items-center gap-1 font-mono text-[10px] uppercase transition-colors ${
               tab === "gestion"
-                ? "text-[#E5C76B] font-semibold"
-                : "text-[#9CA3AF]"
+                ? "text-[#18181B] font-semibold"
+                : "text-[#71717A]"
             }`}
           >
             <Settings className="h-4 w-4" />

@@ -202,14 +202,14 @@ export function AssistantDrawer({
     <>
       {!open && (
         <div className="fixed bottom-20 right-4 md:bottom-6 md:right-6 z-50 flex items-end gap-3 print:hidden">
-          {/* Nube pensante animada */}
+          {/* Nube pensante blanca estilo SpoonLab */}
           {!bubbleDismissed && (
             <div className="animate-bubble-float relative flex items-center gap-2">
-              <div className="rounded-2xl bg-[#191D26]/95 backdrop-blur-md border border-white/10 px-4 py-2.5 text-sm text-[#F4F1EA] shadow-2xl flex items-center gap-2.5">
+              <div className="rounded-2xl bg-white border border-[#E7E5DE] px-4 py-2.5 text-sm text-[#18181B] shadow-xl flex items-center gap-2.5">
                 <button
                   type="button"
                   onClick={onOpen}
-                  className="text-left font-medium tracking-tight hover:text-[#E5C76B] transition-colors whitespace-nowrap cursor-pointer"
+                  className="text-left font-medium tracking-tight hover:text-[#C2410C] transition-colors whitespace-nowrap cursor-pointer"
                 >
                   ¿En qué te puedo ayudar hoy?
                 </button>
@@ -220,7 +220,7 @@ export function AssistantDrawer({
                     setBubbleDismissed(true);
                   }}
                   aria-label="Minimizar nube de ayuda"
-                  className="p-0.5 rounded-full text-[#9CA3AF] hover:text-[#F4F1EA] hover:bg-white/10 transition-colors cursor-pointer"
+                  className="p-0.5 rounded-full text-[#71717A] hover:text-[#18181B] hover:bg-[#F6F5F0] transition-colors cursor-pointer"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -231,8 +231,8 @@ export function AssistantDrawer({
                 aria-hidden="true"
                 className="flex flex-col items-end gap-1 -mr-1 pb-2"
               >
-                <span className="h-2.5 w-2.5 rounded-full bg-[#191D26]/95 border border-white/10 shadow-md" />
-                <span className="h-1.5 w-1.5 rounded-full bg-[#191D26]/95 border border-white/10 shadow-sm translate-x-1" />
+                <span className="h-2.5 w-2.5 rounded-full bg-white border border-[#E7E5DE] shadow-md" />
+                <span className="h-1.5 w-1.5 rounded-full bg-white border border-[#E7E5DE] shadow-sm translate-x-1" />
               </div>
             </div>
           )}
@@ -247,10 +247,10 @@ export function AssistantDrawer({
             {/* Halo pulsante rojo Michelin */}
             <span
               aria-hidden="true"
-              className="animate-michelin-halo absolute -inset-1.5 rounded-full bg-[#E11D48]/30 blur-md group-hover:bg-[#E11D48]/50 transition-colors pointer-events-none"
+              className="animate-michelin-halo absolute -inset-1.5 rounded-full bg-[#E11D48]/25 blur-md group-hover:bg-[#E11D48]/45 transition-colors pointer-events-none"
             />
 
-            <div className="w-16 h-16 rounded-full bg-[#121316] border border-[#E11D48]/40 shadow-[0_10px_30px_rgba(225,29,72,0.28)] overflow-hidden flex items-center justify-center relative">
+            <div className="w-16 h-16 rounded-full bg-[#141417] border border-[#E11D48]/40 shadow-[0_10px_30px_rgba(225,29,72,0.28)] overflow-hidden flex items-center justify-center relative">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/logos/avatar-robot-chef.png"
@@ -260,7 +260,7 @@ export function AssistantDrawer({
               {/* Capa de parpadeo sutil alineada al visor de ojos */}
               <span
                 aria-hidden="true"
-                className="animate-chef-blink pointer-events-none absolute top-[43%] left-[31%] right-[31%] h-[3px] rounded-full bg-[#121316]/90"
+                className="animate-chef-blink pointer-events-none absolute top-[43%] left-[31%] right-[31%] h-[3px] rounded-full bg-[#141417]/90"
               />
             </div>
 
@@ -270,17 +270,17 @@ export function AssistantDrawer({
               className="absolute top-0.5 right-0.5 flex h-3 w-3"
             >
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-              <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-400 border-2 border-[#0E1015]" />
+              <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500 border-2 border-[#F6F5F0]" />
             </span>
           </button>
         </div>
       )}
 
       {open && (
-        <div className="fixed inset-0 md:inset-y-0 md:left-auto md:right-0 z-50 w-full md:max-w-md bg-[#151820]/95 backdrop-blur-xl text-[#F4F1EA] md:border-l border-white/10 flex flex-col shadow-2xl">
-          <div className="border-b border-white/[0.08] px-5 py-4 flex items-center justify-between bg-[#191D26]">
+        <div className="fixed inset-0 md:inset-y-0 md:left-auto md:right-0 z-50 w-full md:max-w-md bg-white text-[#18181B] md:border-l border-[#E7E5DE] flex flex-col shadow-2xl">
+          <div className="border-b border-[#E7E5DE] px-5 py-4 flex items-center justify-between bg-[#FAF9F5]">
             <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-full bg-[#121316] border border-[#E11D48]/40 overflow-hidden flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-full bg-[#141417] border border-[#E11D48]/40 overflow-hidden flex items-center justify-center shrink-0">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src="/logos/avatar-robot-chef.png"
@@ -289,10 +289,10 @@ export function AssistantDrawer({
                 />
               </div>
               <div>
-                <p className="font-mono text-xs uppercase tracking-[0.18em] font-semibold text-[#F4F1EA]">
+                <p className="font-mono text-xs uppercase tracking-[0.18em] font-semibold text-[#18181B]">
                   Asistente IA · Le Chique
                 </p>
-                <p className="font-mono text-[10px] text-[#9CA3AF] uppercase">
+                <p className="font-mono text-[10px] text-[#71717A] uppercase">
                   {role} · {currentDate}
                 </p>
               </div>
@@ -300,19 +300,19 @@ export function AssistantDrawer({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-full hover:bg-white/10 text-[#9CA3AF] hover:text-[#F4F1EA] cursor-pointer transition-colors"
+              className="p-1.5 rounded-full hover:bg-[#EFECE4] text-[#71717A] hover:text-[#18181B] cursor-pointer transition-colors"
               aria-label="Cerrar asistente"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
 
-          <div className="p-4 border-b border-white/[0.08] bg-[#191D26]/60 space-y-3">
+          <div className="p-4 border-b border-[#E7E5DE] bg-[#FAF9F5] space-y-3">
             <button
               type="button"
               disabled={luckyLoading}
               onClick={() => void handleLuckyDay()}
-              className="w-full rounded-xl bg-[#D4AF37] text-[#111317] hover:bg-[#E5C76B] disabled:opacity-60 py-2.5 px-3 font-mono text-[11px] font-semibold uppercase tracking-[0.16em] flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg shadow-black/25"
+              className="w-full rounded-full bg-[#18181B] text-white hover:bg-[#27272A] disabled:opacity-60 py-2.5 px-4 font-mono text-[11px] font-semibold uppercase tracking-[0.16em] flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
             >
               <Sparkles className="h-3.5 w-3.5" />
               <span>
@@ -323,13 +323,13 @@ export function AssistantDrawer({
             </button>
 
             {luckyData && (
-              <div className="rounded-2xl border border-[#D4AF37]/30 bg-[#191D26] p-4 space-y-3 shadow-xl shadow-black/25">
+              <div className="rounded-2xl border border-[#E7E5DE] bg-white p-4 space-y-3 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="rounded-full bg-[#D4AF37]/15 text-[#E5C76B] border border-[#D4AF37]/30 font-mono text-[10px] font-semibold uppercase tracking-widest px-2.5 py-0.5">
+                    <span className="rounded-full bg-[#FEF9C3]/60 text-[#92400E] border border-[#FDE68A] font-mono text-[10px] font-semibold uppercase tracking-widest px-2.5 py-0.5">
                       {luckyData.power_word}
                     </span>
-                    <span className="font-mono text-[10px] text-[#9CA3AF]">
+                    <span className="font-mono text-[10px] text-[#71717A]">
                       {currentDate}
                     </span>
                   </div>
@@ -337,31 +337,31 @@ export function AssistantDrawer({
                     type="button"
                     disabled={luckyLoading}
                     onClick={() => void handleLuckyDay()}
-                    className="text-[#9CA3AF] hover:text-[#F4F1EA] font-mono text-[9px] uppercase flex items-center gap-1 cursor-pointer"
+                    className="text-[#71717A] hover:text-[#18181B] font-mono text-[9px] uppercase flex items-center gap-1 cursor-pointer"
                   >
                     <RefreshCw className="h-3 w-3" />
                     <span>Otro</span>
                   </button>
                 </div>
 
-                <div className="flex items-center gap-3.5 border-y border-white/[0.08] py-2.5">
-                  <div className="rounded-xl bg-[#D4AF37] text-[#111317] font-mono text-3xl font-bold px-3.5 py-1.5 tabular-nums shrink-0">
+                <div className="flex items-center gap-3.5 border-y border-[#E7E5DE] py-2.5">
+                  <div className="rounded-xl bg-[#18181B] text-white font-mono text-3xl font-bold px-3.5 py-1.5 tabular-nums shrink-0">
                     {String(luckyData.lucky_number).padStart(2, "0")}
                   </div>
-                  <p className="text-xs text-[#CBD5E1] leading-snug">
+                  <p className="text-xs text-[#52525B] leading-snug">
                     {luckyData.number_meaning}
                   </p>
                 </div>
 
-                <p className="text-xs italic text-[#F4F1EA] leading-relaxed">
+                <p className="text-xs italic text-[#18181B] leading-relaxed">
                   &ldquo;{luckyData.motivational_quote}&rdquo;
                 </p>
 
-                <div className="rounded-xl bg-[#202531] border border-white/[0.08] p-3 space-y-2">
-                  <p className="font-mono text-[9px] uppercase tracking-widest text-[#E5C76B]">
+                <div className="rounded-xl bg-[#F6F5F0] border border-[#E7E5DE] p-3 space-y-2">
+                  <p className="font-mono text-[9px] uppercase tracking-widest text-[#71717A]">
                     Misión del Día
                   </p>
-                  <p className="text-xs text-[#F4F1EA] leading-snug">
+                  <p className="text-xs text-[#18181B] leading-snug">
                     {luckyData.daily_mission}
                   </p>
                   <label className="inline-flex items-center gap-2 pt-1 font-mono text-[10px] uppercase tracking-wider cursor-pointer select-none">
@@ -369,13 +369,13 @@ export function AssistantDrawer({
                       type="checkbox"
                       checked={Boolean(luckyData.completed)}
                       onChange={toggleMissionCompleted}
-                      className="accent-[#D4AF37] h-3.5 w-3.5"
+                      className="accent-[#18181B] h-3.5 w-3.5"
                     />
                     <span
                       className={
                         luckyData.completed
-                          ? "line-through text-[#9CA3AF]"
-                          : "text-[#F4F1EA]"
+                          ? "line-through text-[#71717A]"
+                          : "text-[#18181B]"
                       }
                     >
                       Marcar misión cumplida
@@ -392,7 +392,7 @@ export function AssistantDrawer({
                   type="button"
                   disabled={loading}
                   onClick={() => void askAssistant(q)}
-                  className="rounded-full border border-white/[0.08] bg-[#191D26] px-3 py-1 font-mono text-[10px] text-[#CBD5E1] hover:border-[#D4AF37]/50 hover:text-[#F4F1EA] transition-all cursor-pointer"
+                  className="rounded-full border border-[#E7E5DE] bg-white px-3 py-1 font-mono text-[10px] text-[#52525B] hover:border-[#18181B] hover:text-[#18181B] transition-all cursor-pointer"
                 >
                   {q}
                 </button>
@@ -400,9 +400,9 @@ export function AssistantDrawer({
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-4 space-y-3">
+          <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#F6F5F0]">
             {messages.length === 0 ? (
-              <p className="text-xs text-[#9CA3AF]">
+              <p className="text-xs text-[#71717A]">
                 Consulta en tiempo real sobre PAX, alergias, mesas, tiempos del
                 menú o prueba tu suerte con Lucky Day.
               </p>
@@ -411,13 +411,13 @@ export function AssistantDrawer({
                 m.sender === "user" ? (
                   <div
                     key={m.id}
-                    className="rounded-2xl p-3.5 text-xs whitespace-pre-wrap leading-relaxed bg-[#D4AF37] text-[#111317] ml-8 font-medium"
+                    className="rounded-2xl p-3.5 text-xs whitespace-pre-wrap leading-relaxed bg-[#18181B] text-white ml-8 font-medium shadow-sm"
                   >
                     {m.text}
                   </div>
                 ) : (
                   <div key={m.id} className="flex items-start gap-2.5 mr-4">
-                    <div className="w-8 h-8 rounded-full bg-[#121316] border border-[#E11D48]/35 overflow-hidden flex items-center justify-center shrink-0 mt-0.5">
+                    <div className="w-8 h-8 rounded-full bg-[#141417] border border-[#E11D48]/35 overflow-hidden flex items-center justify-center shrink-0 mt-0.5">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src="/logos/avatar-robot-chef.png"
@@ -425,7 +425,7 @@ export function AssistantDrawer({
                         className="w-6 h-6 object-contain scale-110 select-none"
                       />
                     </div>
-                    <div className="flex-1 rounded-2xl p-3.5 text-xs whitespace-pre-wrap leading-relaxed bg-[#191D26] border border-white/[0.08] text-[#F4F1EA]">
+                    <div className="flex-1 rounded-2xl p-3.5 text-xs whitespace-pre-wrap leading-relaxed bg-white border border-[#E7E5DE] text-[#18181B] shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
                       {m.text}
                     </div>
                   </div>
@@ -433,7 +433,7 @@ export function AssistantDrawer({
               )
             )}
             {loading && (
-              <p className="font-mono text-[10px] uppercase tracking-wider text-[#E5C76B]">
+              <p className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
                 Consultando turno con Gemini...
               </p>
             )}
@@ -441,19 +441,19 @@ export function AssistantDrawer({
 
           <form
             onSubmit={handleSubmit}
-            className="border-t border-white/[0.08] p-3.5 flex items-center gap-2 bg-[#191D26]"
+            className="border-t border-[#E7E5DE] p-3.5 flex items-center gap-2 bg-white"
           >
             <input
               type="text"
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
               placeholder="Pregunta sobre PAX, alergias o menú..."
-              className="flex-1 rounded-xl border border-white/[0.08] bg-[#12151C] px-3.5 py-2.5 text-xs text-[#F4F1EA] placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
+              className="flex-1 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3.5 py-2.5 text-xs text-[#18181B] placeholder:text-[#A1A1AA] focus:outline-none focus:ring-2 focus:ring-[#18181B]/15 focus:border-[#18181B]"
             />
             <button
               type="submit"
               disabled={loading || !question.trim()}
-              className="rounded-xl bg-[#D4AF37] text-[#111317] px-3.5 py-2.5 hover:bg-[#E5C76B] disabled:opacity-40 cursor-pointer transition-all"
+              className="rounded-xl bg-[#18181B] text-white px-3.5 py-2.5 hover:bg-[#27272A] disabled:opacity-40 cursor-pointer transition-all"
               aria-label="Enviar pregunta"
             >
               <Send className="h-3.5 w-3.5" />

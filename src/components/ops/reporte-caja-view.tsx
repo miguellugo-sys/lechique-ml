@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -300,14 +300,14 @@ export function ReporteCajaView({
   return (
     <div className="space-y-6 pb-20">
       {/* Cabecera Turno en Vivo */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E7E5DE] pb-4">
         <div className="flex flex-wrap items-center gap-3">
-          <div className="inline-flex items-center gap-2 rounded-full border border-[#D4AF37]/30 bg-[#D4AF37]/15 text-[#E5C76B] px-3.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.16em]">
+          <div className="inline-flex items-center gap-2 rounded-full border border-[#E7E5DE] bg-[#F6F5F0] text-[#18181B] px-3.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.16em]">
             <Radio className="h-3 w-3 animate-pulse" />
             <span>Turno en Vivo · {fecha}</span>
           </div>
 
-          <div className="flex items-center rounded-full bg-white/[0.04] p-1 border border-white/[0.06]">
+          <div className="flex items-center rounded-full bg-[#EFECE4] p-1 border border-[#E7E5DE]">
             {TURNOS.map((t) => (
               <button
                 key={t}
@@ -315,8 +315,8 @@ export function ReporteCajaView({
                 onClick={() => setTurno(t)}
                 className={`px-3.5 py-1.5 rounded-full font-mono text-[11px] uppercase tracking-wider transition-all duration-200 cursor-pointer ${
                   turno === t
-                    ? "bg-[#202531] text-[#F4F1EA] shadow-sm border border-white/[0.08]"
-                    : "text-[#9CA3AF] hover:text-[#F4F1EA]"
+                    ? "bg-[#FAF9F5] text-[#18181B] shadow-sm border border-[#E7E5DE]"
+                    : "text-[#71717A] hover:text-[#18181B]"
                 }`}
               >
                 {TURNO_LABELS[t]}
@@ -324,7 +324,7 @@ export function ReporteCajaView({
             ))}
           </div>
 
-          <span className="font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
+          <span className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
             {saveState === "saving"
               ? "Auto-guardando..."
               : saveState === "saved"
@@ -337,7 +337,7 @@ export function ReporteCajaView({
           <button
             type="button"
             onClick={handlePreloadFromComandas}
-            className="rounded-full border border-white/[0.1] bg-white/[0.04] text-[#CBD5E1] px-4 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-white/[0.08] hover:text-[#F4F1EA] transition-all flex items-center gap-1.5 cursor-pointer"
+            className="rounded-full border border-[#E7E5DE] bg-[#EFECE4] text-[#52525B] px-4 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-[#EFECE4] hover:text-[#18181B] transition-all flex items-center gap-1.5 cursor-pointer"
           >
             <Download className="h-3.5 w-3.5" />
             <span>Precargar Mesas desde OpenTable (PDF)</span>
@@ -346,7 +346,7 @@ export function ReporteCajaView({
           <button
             type="button"
             onClick={addMesaRow}
-            className="rounded-full bg-[#D4AF37] text-[#111317] font-semibold px-4 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-[#E5C76B] transition-all shadow-lg shadow-[#D4AF37]/15 flex items-center gap-1.5 cursor-pointer"
+            className="rounded-full bg-[#18181B] text-white font-semibold px-4 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-[#27272A] transition-all shadow-lg shadow-sm flex items-center gap-1.5 cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>Agregar Mesa</span>
@@ -356,14 +356,14 @@ export function ReporteCajaView({
 
       {/* Tabla: Mesas y Alimentos por Categoría */}
       <section className="space-y-3">
-        <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold text-[#CBD5E1]">
+        <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold text-[#52525B]">
           Mesas y Alimentos por Categoría
         </h2>
 
-        <div className="rounded-2xl border border-white/[0.08] overflow-x-auto bg-[#191D26] shadow-xl shadow-black/25">
+        <div className="rounded-2xl border border-[#E7E5DE] overflow-x-auto bg-white shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-white/[0.08] bg-[#151820] font-mono text-[10px] uppercase tracking-[0.14em] text-[#9CA3AF]">
+              <tr className="border-b border-[#E7E5DE] bg-[#FAF9F5] font-mono text-[10px] uppercase tracking-[0.14em] text-[#71717A]">
                 <th className="py-3 px-3">Categoría</th>
                 <th className="py-3 px-3">Nombre Huésped</th>
                 <th className="py-3 px-3">Hab</th>
@@ -376,12 +376,12 @@ export function ReporteCajaView({
                 <th className="py-3 px-3"></th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/[0.06]">
+            <tbody className="divide-y divide-[#E7E5DE]">
               {report.mesas_data.length === 0 ? (
                 <tr>
                   <td
                     colSpan={10}
-                    className="py-10 text-center text-[#9CA3AF]"
+                    className="py-10 text-center text-[#71717A]"
                   >
                     Sin mesas en caja. Usa &quot;Precargar Mesas desde
                     OpenTable (PDF)&quot; o &quot;Agregar Mesa&quot;.
@@ -389,7 +389,7 @@ export function ReporteCajaView({
                 </tr>
               ) : (
                 report.mesas_data.map((row) => (
-                  <tr key={row.id} className="hover:bg-white/[0.02] transition-colors">
+                  <tr key={row.id} className="hover:bg-[#FAF9F5] transition-colors">
                     <td className="p-2">
                       <select
                         value={row.categoria}
@@ -399,7 +399,7 @@ export function ReporteCajaView({
                               .value as CashMesaRow["categoria"],
                           })
                         }
-                        className="rounded-xl border border-white/[0.08] px-2.5 py-1.5 font-mono text-[10px] uppercase bg-[#12151C] text-[#F4F1EA] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
+                        className="rounded-xl border border-[#E7E5DE] px-2.5 py-1.5 font-mono text-[10px] uppercase bg-[#FAF9F5] text-[#18181B] focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
                       >
                         <option value="HUESPED XCARET">HUÉSPED XCARET</option>
                         <option value="PREFERENTE">PREFERENTE</option>
@@ -414,7 +414,7 @@ export function ReporteCajaView({
                             nombre_huesped: e.target.value,
                           })
                         }
-                        className="w-36 rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
+                        className="w-36 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
                       />
                     </td>
                     <td className="p-2">
@@ -424,7 +424,7 @@ export function ReporteCajaView({
                         onChange={(e) =>
                           updateMesaRow(row.id, { hab: e.target.value })
                         }
-                        className="w-16 rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] px-2.5 py-1.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
+                        className="w-16 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-2.5 py-1.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
                       />
                     </td>
                     <td className="p-2">
@@ -434,7 +434,7 @@ export function ReporteCajaView({
                         onChange={(e) =>
                           updateMesaRow(row.id, { mesa: e.target.value })
                         }
-                        className="w-16 rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] px-2.5 py-1.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
+                        className="w-16 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-2.5 py-1.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
                       />
                     </td>
                     <td className="p-2">
@@ -447,7 +447,7 @@ export function ReporteCajaView({
                             pax: Number(e.target.value) || 0,
                           })
                         }
-                        className="w-14 rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] px-2.5 py-1.5 text-xs font-mono text-right focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
+                        className="w-14 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-2.5 py-1.5 text-xs font-mono text-right focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
                       />
                     </td>
                     <td className="p-2">
@@ -461,7 +461,7 @@ export function ReporteCajaView({
                             precio_manual: Number(e.target.value) || 0,
                           })
                         }
-                        className="w-24 rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] px-2.5 py-1.5 text-xs font-mono text-right focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
+                        className="w-24 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-2.5 py-1.5 text-xs font-mono text-right focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
                       />
                     </td>
                     <td className="p-2">
@@ -475,7 +475,7 @@ export function ReporteCajaView({
                             total_vino: Number(e.target.value) || 0,
                           })
                         }
-                        className="w-24 rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] px-2.5 py-1.5 text-xs font-mono text-right focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
+                        className="w-24 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-2.5 py-1.5 text-xs font-mono text-right focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
                       />
                     </td>
                     <td className="p-2">
@@ -487,7 +487,7 @@ export function ReporteCajaView({
                             concepto_bebida: e.target.value,
                           })
                         }
-                        className="w-32 rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
+                        className="w-32 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
                       />
                     </td>
                     <td className="p-2">
@@ -497,14 +497,14 @@ export function ReporteCajaView({
                         onChange={(e) =>
                           updateMesaRow(row.id, { mesero: e.target.value })
                         }
-                        className="w-24 rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
+                        className="w-24 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
                       />
                     </td>
                     <td className="p-2 text-right">
                       <button
                         type="button"
                         onClick={() => removeMesaRow(row.id)}
-                        className="p-1.5 rounded-lg text-[#9CA3AF] hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                        className="p-1.5 rounded-lg text-[#71717A] hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -545,23 +545,23 @@ export function ReporteCajaView({
         ).map((section) => (
           <div
             key={section.key}
-            className="rounded-2xl border border-white/[0.08] bg-[#191D26] p-5 space-y-3 shadow-xl shadow-black/25"
+            className="rounded-2xl border border-[#E7E5DE] bg-white p-5 space-y-3 shadow-[0_2px_12px_rgba(20,20,20,0.04)]"
           >
-            <div className="flex items-center justify-between border-b border-white/[0.06] pb-2.5">
-              <h3 className="font-mono text-[11px] uppercase tracking-[0.16em] font-semibold text-[#F4F1EA]">
+            <div className="flex items-center justify-between border-b border-[#E7E5DE] pb-2.5">
+              <h3 className="font-mono text-[11px] uppercase tracking-[0.16em] font-semibold text-[#18181B]">
                 {section.title}
               </h3>
               <button
                 type="button"
                 onClick={() => addExtraItem(section.key, section.defaultConcepto)}
-                className="rounded-full border border-[#D4AF37]/30 bg-[#D4AF37]/10 text-[#E5C76B] px-3 py-1 font-mono text-[10px] uppercase tracking-wider hover:bg-[#D4AF37]/20 transition-colors cursor-pointer"
+                className="rounded-full border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-3 py-1 font-mono text-[10px] uppercase tracking-wider hover:bg-[#18181B] transition-colors cursor-pointer"
               >
                 + Añadir
               </button>
             </div>
 
             {report[section.key].length === 0 ? (
-              <p className="text-xs text-[#9CA3AF]">Sin registros.</p>
+              <p className="text-xs text-[#71717A]">Sin registros.</p>
             ) : (
               <div className="space-y-2">
                 {report[section.key].map((item) => (
@@ -578,7 +578,7 @@ export function ReporteCajaView({
                         })
                       }
                       placeholder="Huésped / Mesa"
-                      className="col-span-4 rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] placeholder:text-[#64748B] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
+                      className="col-span-4 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] placeholder:text-[#A1A1AA] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
                     />
                     <input
                       type="text"
@@ -589,7 +589,7 @@ export function ReporteCajaView({
                         })
                       }
                       placeholder="Concepto"
-                      className="col-span-4 rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] placeholder:text-[#64748B] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
+                      className="col-span-4 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] placeholder:text-[#A1A1AA] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
                     />
                     <input
                       type="number"
@@ -600,12 +600,12 @@ export function ReporteCajaView({
                           monto: Number(e.target.value) || 0,
                         })
                       }
-                      className="col-span-3 rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] px-2.5 py-1.5 text-xs font-mono text-right focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
+                      className="col-span-3 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-2.5 py-1.5 text-xs font-mono text-right focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
                     />
                     <button
                       type="button"
                       onClick={() => removeExtraItem(section.key, item.id)}
-                      className="col-span-1 text-[#9CA3AF] hover:text-rose-400 transition-colors cursor-pointer flex justify-center"
+                      className="col-span-1 text-[#71717A] hover:text-rose-400 transition-colors cursor-pointer flex justify-center"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -618,8 +618,8 @@ export function ReporteCajaView({
       </div>
 
       {/* Cargos Extra y Penalizaciones */}
-      <section className="rounded-2xl border border-white/[0.08] bg-[#191D26] p-5 space-y-3 shadow-xl shadow-black/25">
-        <h3 className="font-mono text-[11px] uppercase tracking-[0.16em] font-semibold text-[#F4F1EA]">
+      <section className="rounded-2xl border border-[#E7E5DE] bg-white p-5 space-y-3 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
+        <h3 className="font-mono text-[11px] uppercase tracking-[0.16em] font-semibold text-[#18181B]">
           Cargos Extra y Penalizaciones
         </h3>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -634,18 +634,18 @@ export function ReporteCajaView({
             return (
               <div
                 key={cargo.key}
-                className="rounded-xl border border-white/[0.07] bg-[#202531] p-3.5 flex items-center justify-between"
+                className="rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] p-3.5 flex items-center justify-between"
               >
                 <div>
-                  <p className="font-mono text-xs font-semibold uppercase text-[#F4F1EA]">
+                  <p className="font-mono text-xs font-semibold uppercase text-[#18181B]">
                     {cargo.label}
                   </p>
-                  <p className="font-mono text-[10px] text-[#9CA3AF] mt-0.5">
+                  <p className="font-mono text-[10px] text-[#71717A] mt-0.5">
                     ${cargo.unitPrice.toLocaleString("es-MX")} c/u · Subtotal $
                     {(count * cargo.unitPrice).toLocaleString("es-MX")}
                   </p>
                 </div>
-                <div className="flex items-center rounded-full border border-white/[0.1] bg-[#12151C] overflow-hidden">
+                <div className="flex items-center rounded-full border border-[#E7E5DE] bg-[#FAF9F5] overflow-hidden">
                   <button
                     type="button"
                     onClick={() =>
@@ -657,11 +657,11 @@ export function ReporteCajaView({
                         },
                       }))
                     }
-                    className="p-2 text-[#CBD5E1] hover:bg-white/[0.08] transition-colors cursor-pointer"
+                    className="p-2 text-[#52525B] hover:bg-[#EFECE4] transition-colors cursor-pointer"
                   >
                     <Minus className="h-3 w-3" />
                   </button>
-                  <span className="px-3 font-mono text-xs font-semibold tabular-nums text-[#F4F1EA]">
+                  <span className="px-3 font-mono text-xs font-semibold tabular-nums text-[#18181B]">
                     {count}
                   </span>
                   <button
@@ -675,7 +675,7 @@ export function ReporteCajaView({
                         },
                       }))
                     }
-                    className="p-2 text-[#CBD5E1] hover:bg-white/[0.08] transition-colors cursor-pointer"
+                    className="p-2 text-[#52525B] hover:bg-[#EFECE4] transition-colors cursor-pointer"
                   >
                     <Plus className="h-3 w-3" />
                   </button>
@@ -687,31 +687,31 @@ export function ReporteCajaView({
       </section>
 
       {/* Resumen inferior fijo */}
-      <div className="sticky bottom-0 z-20 rounded-2xl border border-[#D4AF37]/25 bg-[#151820]/95 backdrop-blur-xl text-[#F4F1EA] px-6 py-4 shadow-2xl shadow-black/50 flex flex-wrap items-center justify-between gap-4">
+      <div className="sticky bottom-0 z-20 rounded-2xl border border-[#E7E5DE] bg-white/95 backdrop-blur-xl text-[#18181B] px-6 py-4 shadow-[0_8px_30px_rgba(20,20,20,0.08)] flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-6 font-mono">
           <div>
-            <p className="text-[10px] uppercase text-[#9CA3AF]">PAX Total</p>
-            <p className="text-base font-semibold tabular-nums text-[#F4F1EA]">
+            <p className="text-[10px] uppercase text-[#71717A]">PAX Total</p>
+            <p className="text-base font-semibold tabular-nums text-[#18181B]">
               {totals.paxTotal}
             </p>
           </div>
           <div>
-            <p className="text-[10px] uppercase text-[#9CA3AF]">Alimentos</p>
-            <p className="text-base font-semibold tabular-nums text-[#F4F1EA]">
+            <p className="text-[10px] uppercase text-[#71717A]">Alimentos</p>
+            <p className="text-base font-semibold tabular-nums text-[#18181B]">
               ${totals.totalAlimentos.toLocaleString("es-MX")}
             </p>
           </div>
           <div>
-            <p className="text-[10px] uppercase text-[#9CA3AF]">Bebidas</p>
-            <p className="text-base font-semibold tabular-nums text-[#F4F1EA]">
+            <p className="text-[10px] uppercase text-[#71717A]">Bebidas</p>
+            <p className="text-base font-semibold tabular-nums text-[#18181B]">
               ${totals.totalBebidas.toLocaleString("es-MX")}
             </p>
           </div>
           <div>
-            <p className="text-[10px] uppercase text-[#9CA3AF]">
+            <p className="text-[10px] uppercase text-[#71717A]">
               Total General
             </p>
-            <p className="text-lg font-semibold tabular-nums text-[#E5C76B]">
+            <p className="text-lg font-semibold tabular-nums text-[#18181B]">
               ${totals.totalGeneral.toLocaleString("es-MX")}
             </p>
           </div>
@@ -720,7 +720,7 @@ export function ReporteCajaView({
         <button
           type="button"
           onClick={() => void persistReport(report, true)}
-          className="rounded-full bg-[#D4AF37] text-[#111317] px-5 py-2.5 font-mono text-[11px] uppercase tracking-wider font-semibold hover:bg-[#E5C76B] transition-all shadow-lg shadow-[#D4AF37]/15 flex items-center gap-2 cursor-pointer"
+          className="rounded-full bg-[#18181B] text-white px-5 py-2.5 font-mono text-[11px] uppercase tracking-wider font-semibold hover:bg-[#27272A] transition-all shadow-lg shadow-sm flex items-center gap-2 cursor-pointer"
         >
           <Cloud className="h-3.5 w-3.5" />
           <Save className="h-3.5 w-3.5" />

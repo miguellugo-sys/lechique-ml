@@ -1,12 +1,12 @@
 @import "tailwindcss";
 
 :root {
-  --background: #0e1015;
-  --foreground: #f4f1ea;
-  --muted: #9ca3af;
-  --surface: #191d26;
-  --border: rgba(255, 255, 255, 0.08);
-  --font-sans-stack: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  --background: #f6f5f0;
+  --foreground: #18181b;
+  --muted: #71717a;
+  --surface: #ffffff;
+  --border: #e7e5de;
+  --font-sans-stack: "Plus Jakarta Sans", "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono-stack: "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
 }
 
@@ -24,27 +24,26 @@ body {
 }
 
 input[type="date"]::-webkit-calendar-picker-indicator {
-  filter: invert(0.85);
   cursor: pointer;
 }
 
-/* Scrollbars finos personalizados en modo oscuro */
+/* Scrollbars finos personalizados estilo SpoonLab */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #12151c;
+  background: #f6f5f0;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
+  background: #d6d3cb;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(212, 175, 55, 0.45);
+  background: #a1a1aa;
 }
 
 @keyframes chef-float {

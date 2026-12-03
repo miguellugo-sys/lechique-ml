@@ -243,37 +243,39 @@ export default function AdminPage() {
 
   if (loading || !adminProfile) {
     return (
-      <div className="min-h-screen bg-[#0E1015] text-[#F4F1EA] flex items-center justify-center font-mono text-xs uppercase tracking-[0.2em]">
+      <div className="min-h-screen bg-[#F6F5F0] text-[#18181B] flex items-center justify-center font-mono text-xs uppercase tracking-[0.2em]">
         Verificando acceso de administración...
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#0E1015] text-[#F4F1EA] flex flex-col">
+    <div className="min-h-screen bg-[#F6F5F0] text-[#18181B] flex flex-col">
       {/* Header */}
-      <header className="bg-[#151820]/90 backdrop-blur-xl border-b border-white/[0.06] px-6 py-3.5 flex items-center justify-between gap-4">
+      <header className="bg-[#FAF9F5] border-b border-[#E7E5DE] px-6 py-3.5 flex items-center justify-between gap-4">
         <div className="flex items-center gap-4 min-w-0">
-          <BrandLogos contextLabel="ADMIN" variant="dark" />
-          <span className="hidden xl:inline-block rounded-full border border-[#D4AF37]/30 bg-[#D4AF37]/15 px-3 py-0.5 font-mono text-[10px] uppercase tracking-[0.16em] text-[#E5C76B] shrink-0">
-            GESTIÓN DE EQUIPO Y ROLES
+          <div className="bg-[#18181B] rounded-2xl px-3.5 py-2">
+            <BrandLogos contextLabel="ADMIN" variant="dark" />
+          </div>
+          <span className="hidden xl:inline-block rounded-full border border-[#E7E5DE] bg-white px-3.5 py-1 font-mono text-[10px] uppercase tracking-[0.16em] text-[#71717A] shrink-0">
+            EQUIPO &amp; ACCESOS
           </span>
         </div>
 
         <div className="flex items-center gap-3">
           <Link
             href="/comandas"
-            className="rounded-xl border border-white/[0.1] bg-[#191D26] px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-[0.14em] text-[#F4F1EA] hover:bg-[#202531] transition-all flex items-center gap-1.5"
+            className="rounded-full border border-[#E7E5DE] bg-white px-4 py-1.5 font-mono text-[11px] uppercase tracking-[0.14em] text-[#18181B] hover:bg-[#EFECE4] transition-all flex items-center gap-1.5"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            <span>Comandas</span>
+            <span>Studio</span>
           </Link>
 
           <div className="text-right hidden sm:block">
-            <p className="text-xs font-medium leading-tight text-[#F4F1EA]">
+            <p className="text-xs font-medium leading-tight text-[#18181B]">
               {adminProfile.nombre || adminProfile.email}
             </p>
-            <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#E5C76B]">
+            <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#71717A]">
               admin
             </p>
           </div>
@@ -281,7 +283,7 @@ export default function AdminPage() {
           <button
             type="button"
             onClick={handleSignOut}
-            className="rounded-xl border border-white/[0.1] bg-[#191D26] px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-[0.14em] text-[#CBD5E1] hover:bg-[#202531] hover:text-white transition-all flex items-center gap-1.5 cursor-pointer"
+            className="rounded-full border border-[#E7E5DE] bg-white px-4 py-1.5 font-mono text-[11px] uppercase tracking-[0.14em] text-[#71717A] hover:text-[#18181B] hover:bg-[#EFECE4] transition-all flex items-center gap-1.5 cursor-pointer"
           >
             <LogOut className="h-3.5 w-3.5" />
             <span>Salir</span>
@@ -292,43 +294,43 @@ export default function AdminPage() {
       {/* Contadores de cupos */}
       <section className="px-6 pt-6">
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
-          <div className="rounded-2xl border border-[#D4AF37]/30 bg-[#D4AF37]/15 px-4 py-3.5 flex items-baseline justify-between shadow-xl shadow-black/25">
-            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#E5C76B]">
+          <div className="rounded-2xl border border-[#18181B] bg-[#18181B] text-white px-4 py-3.5 flex items-baseline justify-between shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
+            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/70">
               ADMIN
             </span>
-            <span className="font-mono text-xl font-semibold tabular-nums text-[#F4F1EA]">
+            <span className="font-mono text-xl font-semibold tabular-nums">
               {quotaCounts.admin}/1
             </span>
           </div>
-          <div className="rounded-2xl border border-white/[0.07] bg-[#191D26] px-4 py-3.5 flex items-baseline justify-between shadow-xl shadow-black/25">
-            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#9CA3AF]">
+          <div className="rounded-2xl border border-[#E7E5DE] bg-white px-4 py-3.5 flex items-baseline justify-between shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
+            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#71717A]">
               HOSTESS
             </span>
-            <span className="font-mono text-xl font-semibold tabular-nums text-[#F4F1EA]">
+            <span className="font-mono text-xl font-semibold tabular-nums text-[#18181B]">
               {quotaCounts.hostess}/2
             </span>
           </div>
-          <div className="rounded-2xl border border-white/[0.07] bg-[#191D26] px-4 py-3.5 flex items-baseline justify-between shadow-xl shadow-black/25">
-            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#9CA3AF]">
+          <div className="rounded-2xl border border-[#E7E5DE] bg-white px-4 py-3.5 flex items-baseline justify-between shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
+            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#71717A]">
               GERENTES / CAPITANES
             </span>
-            <span className="font-mono text-xl font-semibold tabular-nums text-[#F4F1EA]">
+            <span className="font-mono text-xl font-semibold tabular-nums text-[#18181B]">
               {quotaCounts.gerenteCapitan}/3
             </span>
           </div>
-          <div className="rounded-2xl border border-white/[0.07] bg-[#191D26] px-4 py-3.5 flex items-baseline justify-between shadow-xl shadow-black/25">
-            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#9CA3AF]">
+          <div className="rounded-2xl border border-[#E7E5DE] bg-white px-4 py-3.5 flex items-baseline justify-between shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
+            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#71717A]">
               COCINEROS
             </span>
-            <span className="font-mono text-xl font-semibold tabular-nums text-[#F4F1EA]">
+            <span className="font-mono text-xl font-semibold tabular-nums text-[#18181B]">
               {quotaCounts.cocinero}
             </span>
           </div>
-          <div className="rounded-2xl border border-white/[0.07] bg-[#191D26] px-4 py-3.5 flex items-baseline justify-between shadow-xl shadow-black/25">
-            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#9CA3AF]">
+          <div className="rounded-2xl border border-[#E7E5DE] bg-white px-4 py-3.5 flex items-baseline justify-between shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
+            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#71717A]">
               MESEROS
             </span>
-            <span className="font-mono text-xl font-semibold tabular-nums text-[#F4F1EA]">
+            <span className="font-mono text-xl font-semibold tabular-nums text-[#18181B]">
               {quotaCounts.mesero}
             </span>
           </div>
@@ -337,14 +339,14 @@ export default function AdminPage() {
 
       {/* Filter Bar */}
       <section className="px-6 pt-5 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-1.5 rounded-full bg-white/[0.04] p-1 border border-white/[0.06]">
+        <div className="flex flex-wrap items-center gap-1.5 rounded-full bg-[#EFECE4] p-1 border border-[#E7E5DE]">
           <button
             type="button"
             onClick={() => setFilter("todos")}
             className={`rounded-full px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-wider transition-all duration-200 cursor-pointer ${
               filter === "todos"
-                ? "bg-[#D4AF37] text-[#111317] font-semibold"
-                : "text-[#9CA3AF] hover:text-[#F4F1EA]"
+                ? "bg-[#18181B] text-white font-semibold"
+                : "text-[#71717A] hover:text-[#18181B]"
             }`}
           >
             Todos ({profiles.length})
@@ -355,8 +357,8 @@ export default function AdminPage() {
             onClick={() => setFilter("pendiente")}
             className={`rounded-full px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-wider transition-all duration-200 cursor-pointer ${
               filter === "pendiente"
-                ? "bg-[#D4AF37] text-[#111317] font-semibold"
-                : "text-[#9CA3AF] hover:text-[#F4F1EA]"
+                ? "bg-[#18181B] text-white font-semibold"
+                : "text-[#71717A] hover:text-[#18181B]"
             }`}
           >
             Pendientes ({pendingCount})
@@ -369,8 +371,8 @@ export default function AdminPage() {
               onClick={() => setFilter(r)}
               className={`rounded-full px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-wider transition-all duration-200 cursor-pointer ${
                 filter === r
-                  ? "bg-[#D4AF37] text-[#111317] font-semibold"
-                  : "text-[#9CA3AF] hover:text-[#F4F1EA]"
+                  ? "bg-[#18181B] text-white font-semibold"
+                  : "text-[#71717A] hover:text-[#18181B]"
               }`}
             >
               {r}
@@ -381,7 +383,7 @@ export default function AdminPage() {
         <button
           type="button"
           onClick={() => void fetchProfiles()}
-          className="rounded-xl border border-white/[0.08] bg-[#191D26] px-3.5 py-2 font-mono text-[11px] uppercase tracking-wider text-[#F4F1EA] hover:bg-[#202531] transition-all flex items-center gap-1.5 cursor-pointer"
+          className="rounded-full border border-[#E7E5DE] bg-white px-4 py-2 font-mono text-[11px] uppercase tracking-wider text-[#18181B] hover:bg-[#EFECE4] transition-all flex items-center gap-1.5 cursor-pointer"
         >
           <RefreshCw
             className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
@@ -393,10 +395,10 @@ export default function AdminPage() {
       {feedback && (
         <div className="px-6 pt-4">
           <div
-            className={`rounded-xl px-4 py-3 border flex items-center justify-between text-xs ${
+            className={`rounded-2xl px-4 py-3 border flex items-center justify-between text-xs ${
               feedback.type === "error"
-                ? "bg-amber-500/15 text-amber-200 border-amber-400/25"
-                : "bg-emerald-500/15 text-emerald-200 border-emerald-400/25"
+                ? "bg-[#FFF1EE] text-[#C2410C] border-[#FED7AA]"
+                : "bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]"
             }`}
           >
             <div className="flex items-center gap-2">
@@ -423,20 +425,20 @@ export default function AdminPage() {
       <main className="flex-1 p-6 space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Users className="h-4 w-4 text-[#E5C76B]" />
-            <h1 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold text-[#F4F1EA]">
+            <Users className="h-4 w-4 text-[#18181B]" />
+            <h1 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold text-[#18181B]">
               Cuentas registradas en profiles
             </h1>
           </div>
-          <span className="font-mono text-[11px] text-[#9CA3AF] tabular-nums">
+          <span className="font-mono text-[11px] text-[#71717A] tabular-nums">
             {filteredProfiles.length} usuarios
           </span>
         </div>
 
-        <div className="rounded-2xl border border-white/[0.08] bg-[#191D26] shadow-xl shadow-black/25 overflow-x-auto">
+        <div className="rounded-2xl border border-[#E7E5DE] bg-white shadow-[0_2px_12px_rgba(20,20,20,0.04)] overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-white/[0.08] bg-[#202531] font-mono text-[10px] uppercase tracking-[0.16em] text-[#9CA3AF]">
+              <tr className="border-b border-[#E7E5DE] bg-[#FAF9F5] font-mono text-[10px] uppercase tracking-[0.16em] text-[#71717A]">
                 <th className="py-3 px-4">Nombre</th>
                 <th className="py-3 px-4">Correo</th>
                 <th className="py-3 px-4">Puesto solicitado</th>
@@ -445,12 +447,12 @@ export default function AdminPage() {
                 <th className="py-3 px-4 text-right">Asignación</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/[0.06] text-xs">
+            <tbody className="divide-y divide-[#E7E5DE] text-xs">
               {filteredProfiles.length === 0 ? (
                 <tr>
                   <td
                     colSpan={6}
-                    className="py-10 px-4 text-center text-[#9CA3AF]"
+                    className="py-10 px-4 text-center text-[#71717A]"
                   >
                     No hay usuarios para el filtro seleccionado.
                   </td>
@@ -463,29 +465,29 @@ export default function AdminPage() {
                   return (
                     <tr
                       key={userRow.id}
-                      className="hover:bg-[#202531]/60 transition-colors"
+                      className="hover:bg-[#FAF9F5] transition-colors"
                     >
-                      <td className="py-3.5 px-4 font-medium text-[#F4F1EA]">
+                      <td className="py-3.5 px-4 font-medium text-[#18181B]">
                         {userRow.nombre || "Sin nombre"}
                       </td>
-                      <td className="py-3.5 px-4 font-mono text-[11px] text-[#CBD5E1]">
+                      <td className="py-3.5 px-4 font-mono text-[11px] text-[#52525B]">
                         {userRow.email}
                       </td>
-                      <td className="py-3.5 px-4 font-mono text-[11px] uppercase text-[#9CA3AF]">
+                      <td className="py-3.5 px-4 font-mono text-[11px] uppercase text-[#71717A]">
                         {userRow.requested_role || "—"}
                       </td>
                       <td className="py-3.5 px-4">
                         <span
                           className={`rounded-full font-mono text-[10px] uppercase tracking-wider px-2.5 py-0.5 border ${
                             userRow.role === "pendiente"
-                              ? "border-amber-400/25 bg-amber-500/15 text-amber-300"
-                              : "border-[#D4AF37]/30 bg-[#D4AF37]/15 text-[#E5C76B]"
+                              ? "border-[#FED7AA] bg-[#FFF1EE] text-[#C2410C]"
+                              : "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]"
                           }`}
                         >
                           {userRow.role}
                         </span>
                       </td>
-                      <td className="py-3.5 px-4 font-mono text-[11px] text-[#9CA3AF] tabular-nums">
+                      <td className="py-3.5 px-4 font-mono text-[11px] text-[#71717A] tabular-nums">
                         {userRow.created_at
                           ? new Date(userRow.created_at).toLocaleDateString(
                               "es-MX"
@@ -494,7 +496,7 @@ export default function AdminPage() {
                       </td>
                       <td className="py-3.5 px-4 text-right">
                         {userRow.role === "admin" ? (
-                          <span className="font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
+                          <span className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
                             Cupo único bloqueado
                           </span>
                         ) : (
@@ -508,7 +510,7 @@ export default function AdminPage() {
                                 }))
                               }
                               aria-label={`Rol para ${userRow.email}`}
-                              className="rounded-xl border border-white/[0.08] bg-[#12151C] px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider text-[#F4F1EA] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
+                              className="rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider text-[#18181B] focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
                             >
                               {ASSIGNABLE_ROLES.map((r) => (
                                 <option key={r} value={r}>
@@ -521,7 +523,7 @@ export default function AdminPage() {
                               type="button"
                               disabled={!changed || savingId === userRow.id}
                               onClick={() => void handleSaveRole(userRow)}
-                              className="rounded-xl bg-[#D4AF37] text-[#111317] px-3.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider hover:bg-[#E5C76B] disabled:opacity-30 transition-all flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
+                              className="rounded-full bg-[#18181B] text-white px-4 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider hover:bg-[#27272A] disabled:opacity-30 transition-all flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
                             >
                               <Shield className="h-3 w-3" />
                               <span>

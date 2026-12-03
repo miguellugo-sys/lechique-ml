@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -206,14 +206,14 @@ export function CapturaCierreView({
   return (
     <div className="space-y-6">
       {/* Banner superior + subida PDF */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.06] pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E7E5DE] pb-4">
         <div className="flex flex-wrap items-center gap-3">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/25 bg-emerald-500/15 text-emerald-300 px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-wider">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46] px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-wider">
             <CheckCircle2 className="h-3.5 w-3.5" />
             <span>OpenTable listo: {comandas.length} mesas</span>
           </span>
 
-          <label className="rounded-full border border-white/[0.1] bg-white/[0.04] text-[#CBD5E1] px-4 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-white/[0.08] hover:text-[#F4F1EA] transition-all inline-flex items-center gap-2 cursor-pointer">
+          <label className="rounded-full border border-[#E7E5DE] bg-[#EFECE4] text-[#52525B] px-4 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-[#EFECE4] hover:text-[#18181B] transition-all inline-flex items-center gap-2 cursor-pointer">
             <FileUp className="h-3.5 w-3.5" />
             <span>
               {uploadingPdf
@@ -235,7 +235,7 @@ export function CapturaCierreView({
           type="button"
           disabled={saving}
           onClick={() => void handleSaveClosure()}
-          className="rounded-full bg-[#D4AF37] text-[#111317] font-semibold px-5 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-[#E5C76B] disabled:opacity-50 transition-all shadow-lg shadow-[#D4AF37]/15 flex items-center gap-1.5 cursor-pointer"
+          className="rounded-full bg-[#18181B] text-white font-semibold px-5 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-[#27272A] disabled:opacity-50 transition-all shadow-lg shadow-sm flex items-center gap-1.5 cursor-pointer"
         >
           <Save className="h-3.5 w-3.5" />
           <span>{saving ? "Guardando..." : "Guardar Cierre Diario"}</span>
@@ -244,44 +244,44 @@ export function CapturaCierreView({
 
       {/* Tarjetas KPI en vivo */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="rounded-2xl border border-white/[0.08] bg-[#191D26] p-4 shadow-xl shadow-black/25">
-          <p className="font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
+        <div className="rounded-2xl border border-[#E7E5DE] bg-white p-4 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
+          <p className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
             Alimentos Neto
           </p>
-          <p className="font-mono text-xl font-semibold tabular-nums mt-1.5 text-[#F4F1EA]">
+          <p className="font-mono text-xl font-semibold tabular-nums mt-1.5 text-[#18181B]">
             ${kpis.alimentosNeto.toLocaleString("es-MX")}
           </p>
         </div>
-        <div className="rounded-2xl border border-white/[0.08] bg-[#191D26] p-4 shadow-xl shadow-black/25">
-          <p className="font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
+        <div className="rounded-2xl border border-[#E7E5DE] bg-white p-4 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
+          <p className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
             Bebidas Neto
           </p>
-          <p className="font-mono text-xl font-semibold tabular-nums mt-1.5 text-[#F4F1EA]">
+          <p className="font-mono text-xl font-semibold tabular-nums mt-1.5 text-[#18181B]">
             ${kpis.bebidasNeto.toLocaleString("es-MX")}
           </p>
         </div>
-        <div className="rounded-2xl border border-[#D4AF37]/30 bg-gradient-to-br from-[#202531] to-[#191D26] p-4 shadow-xl shadow-black/25">
-          <p className="font-mono text-[10px] uppercase tracking-wider text-[#E5C76B]">
+        <div className="rounded-2xl border border-[#E7E5DE] bg-gradient-to-br from-[#FAF9F5] to-white p-4 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
+          <p className="font-mono text-[10px] uppercase tracking-wider text-[#18181B]">
             Venta Total
           </p>
-          <p className="font-mono text-xl font-semibold tabular-nums mt-1.5 text-[#E5C76B]">
+          <p className="font-mono text-xl font-semibold tabular-nums mt-1.5 text-[#18181B]">
             ${kpis.ventaTotal.toLocaleString("es-MX")}
           </p>
         </div>
-        <div className="rounded-2xl border border-white/[0.08] bg-[#191D26] p-4 shadow-xl shadow-black/25">
-          <p className="font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
+        <div className="rounded-2xl border border-[#E7E5DE] bg-white p-4 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
+          <p className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
             Ticket Promedio
           </p>
-          <p className="font-mono text-xl font-semibold tabular-nums mt-1.5 text-[#F4F1EA]">
+          <p className="font-mono text-xl font-semibold tabular-nums mt-1.5 text-[#18181B]">
             ${kpis.ticketPromedio.toFixed(2)}
           </p>
         </div>
       </div>
 
       {/* Campos numéricos con controles - / + */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 rounded-2xl border border-white/[0.08] bg-[#191D26] p-5 shadow-xl shadow-black/25">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 rounded-2xl border border-[#E7E5DE] bg-white p-5 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
         <div className="space-y-1.5">
-          <label className="block font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
+          <label className="block font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
             Fecha del Cierre
           </label>
           <input
@@ -290,7 +290,7 @@ export function CapturaCierreView({
             onChange={(e) =>
               setClosure((prev) => ({ ...prev, fecha: e.target.value }))
             }
-            className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] px-3 py-2 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
+            className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-3 py-2 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
           />
         </div>
 
@@ -307,14 +307,14 @@ export function CapturaCierreView({
           ] as const
         ).map((field) => (
           <div key={field.key} className="space-y-1.5">
-            <label className="block font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
+            <label className="block font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
               {field.label}
             </label>
-            <div className="flex items-center rounded-xl border border-white/[0.08] bg-[#12151C] overflow-hidden">
+            <div className="flex items-center rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] overflow-hidden">
               <button
                 type="button"
                 onClick={() => stepNumber(field.key, -field.step)}
-                className="px-3 py-2 border-r border-white/[0.06] text-[#CBD5E1] hover:bg-white/[0.06] transition-colors cursor-pointer"
+                className="px-3 py-2 border-r border-[#E7E5DE] text-[#52525B] hover:bg-[#EFECE4] transition-colors cursor-pointer"
               >
                 <Minus className="h-3 w-3" />
               </button>
@@ -328,12 +328,12 @@ export function CapturaCierreView({
                     [field.key]: Number(e.target.value) || 0,
                   }))
                 }
-                className="w-full bg-transparent px-2.5 py-1.5 text-xs font-mono text-center text-[#F4F1EA] focus:outline-none"
+                className="w-full bg-transparent px-2.5 py-1.5 text-xs font-mono text-center text-[#18181B] focus:outline-none"
               />
               <button
                 type="button"
                 onClick={() => stepNumber(field.key, field.step)}
-                className="px-3 py-2 border-l border-white/[0.06] text-[#CBD5E1] hover:bg-white/[0.06] transition-colors cursor-pointer"
+                className="px-3 py-2 border-l border-[#E7E5DE] text-[#52525B] hover:bg-[#EFECE4] transition-colors cursor-pointer"
               >
                 <Plus className="h-3 w-3" />
               </button>
@@ -342,7 +342,7 @@ export function CapturaCierreView({
         ))}
 
         <div className="space-y-1.5">
-          <label className="block font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
+          <label className="block font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
             Chef en Turno
           </label>
           <input
@@ -352,12 +352,12 @@ export function CapturaCierreView({
               setClosure((prev) => ({ ...prev, chef_turno: e.target.value }))
             }
             placeholder="Nombre del Chef"
-            className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] placeholder:text-[#64748B] px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
+            className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] placeholder:text-[#A1A1AA] px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
           />
         </div>
 
         <div className="space-y-1.5">
-          <label className="block font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
+          <label className="block font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
             Gerente en Turno
           </label>
           <input
@@ -367,15 +367,15 @@ export function CapturaCierreView({
               setClosure((prev) => ({ ...prev, gerente_turno: e.target.value }))
             }
             placeholder="Nombre del Gerente"
-            className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] placeholder:text-[#64748B] px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
+            className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] placeholder:text-[#A1A1AA] px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
           />
         </div>
       </div>
 
       {/* Bitácora + Evidencia Fotográfica */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-8 rounded-2xl border border-white/[0.08] bg-[#191D26] p-5 shadow-xl shadow-black/25 space-y-2">
-          <label className="block font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
+        <div className="lg:col-span-8 rounded-2xl border border-[#E7E5DE] bg-white p-5 shadow-[0_2px_12px_rgba(20,20,20,0.04)] space-y-2">
+          <label className="block font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
             Bitácora de Turno
           </label>
           <textarea
@@ -385,17 +385,17 @@ export function CapturaCierreView({
               setClosure((prev) => ({ ...prev, bitacora: e.target.value }))
             }
             placeholder="Incidencias, VIPs, comentarios de cocina o sala..."
-            className="w-full rounded-xl border border-white/[0.08] bg-[#12151C] text-[#F4F1EA] placeholder:text-[#64748B] p-3 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40"
+            className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] placeholder:text-[#A1A1AA] p-3 text-xs focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
           />
         </div>
 
-        <div className="lg:col-span-4 rounded-2xl border border-white/[0.08] bg-[#191D26] p-5 shadow-xl shadow-black/25 flex flex-col justify-between gap-3">
+        <div className="lg:col-span-4 rounded-2xl border border-[#E7E5DE] bg-white p-5 shadow-[0_2px_12px_rgba(20,20,20,0.04)] flex flex-col justify-between gap-3">
           <div className="space-y-1.5">
-            <p className="font-mono text-[10px] uppercase tracking-wider font-semibold text-[#F4F1EA]">
+            <p className="font-mono text-[10px] uppercase tracking-wider font-semibold text-[#18181B]">
               Evidencia Fotográfica
             </p>
-            <p className="text-xs text-[#9CA3AF]">
-              Se guarda en el bucket <code className="font-mono text-[#E5C76B]">comandas-pdfs</code>.
+            <p className="text-xs text-[#71717A]">
+              Se guarda en el bucket <code className="font-mono text-[#18181B]">comandas-pdfs</code>.
             </p>
             {closure.evidencia_url && (
               <p className="font-mono text-[10px] text-emerald-300 truncate pt-1">
@@ -404,7 +404,7 @@ export function CapturaCierreView({
             )}
           </div>
 
-          <label className="rounded-full border border-[#D4AF37]/30 bg-[#D4AF37]/10 text-[#E5C76B] px-4 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-[#D4AF37]/20 transition-colors flex items-center justify-center gap-2 cursor-pointer">
+          <label className="rounded-full border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-4 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-[#18181B] transition-colors flex items-center justify-center gap-2 cursor-pointer">
             <Camera className="h-3.5 w-3.5" />
             <span>
               {uploadingPhoto ? "Subiendo..." : "Subir Evidencia Fotográfica"}
