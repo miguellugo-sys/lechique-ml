@@ -18,8 +18,10 @@ import {
   DollarSign,
   FileUp,
   LogOut,
+  Menu,
   Radio,
   Shield,
+  Sparkles,
   Users,
   UtensilsCrossed,
   X,
@@ -31,6 +33,11 @@ import { ComandasDiaView } from "@/components/ops/comandas-dia-view";
 import { DashboardHistoricoView } from "@/components/ops/dashboard-historico-view";
 import { MenuAlergiasView } from "@/components/ops/menu-alergias-view";
 import { ReporteCajaView } from "@/components/ops/reporte-caja-view";
+import {
+  applyAllergyRules,
+  type ParserAllergyTemplate,
+  type ParserMenuItem,
+} from "@/lib/opentableParser";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
   canDeleteComanda,
@@ -88,6 +95,7 @@ export function ComandasWorkspace({
   const allowDelete = canDeleteComanda(profile.role);
 
   const [activeSection, setActiveSection] = useState<OpsSection>("comandas");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [fecha, setFecha] = useState(initialDate);
   const [turno, setTurno] = useState<Turno | "todos">("todos");
 
@@ -129,11 +137,23 @@ export function ComandasWorkspace({
   const [pdfPageCount, setPdfPageCount] = useState<number | null>(null);
   const [pdfDetectedList, setPdfDetectedList] = useState<
     Array<{
+      folio?: string;
+      hora?: string;
       mesa: string;
       huesped: string;
       pax: number;
       turno: Turno;
+      categoria?: string;
+      room_number?: string;
+      allergies?: string;
       notas: string;
+      menu_changes?: Array<{
+        sort_order: number;
+        section: string;
+        original_dish: string;
+        replacement_dish: string;
+        reason: string;
+      }>;
     }>
   >([]);
   const [pdfTurno, setPdfTurno] = useState<Turno>("cena");
@@ -461,24 +481,53 @@ export function ComandasWorkspace({
     if (!fullAccess || comandas.length === 0) return;
     let updatedCount = 0;
 
-    for (const c of comandas) {
-      const noteText = (c.notas ?? "").toLowerCase();
-      const matchedLabels: string[] = [];
-      const nextSubs = { ...(c.sustituciones ?? {}) };
+    const parserMenu: ParserMenuItem[] = menuItems.map((m) => ({
+      id: m.id,
+      sort_order: Number(m.orden) || 1,
+      section: m.seccion,
+      dish_name: m.platillo,
+      active: m.activo,
+    }));
 
-      for (const tpl of allergyTemplates) {
-        if (!tpl.activo || !tpl.keyword.trim()) continue;
-        if (noteText.includes(tpl.keyword.toLowerCase())) {
-          matchedLabels.push(tpl.alergia_limpia);
+    const parserTemplates: ParserAllergyTemplate[] = allergyTemplates
+      .filter((a) => a.activo)
+      .map((a) => ({
+        id: a.id,
+        keyword: a.keyword,
+        replacement_rule: a.sustitucion_sugerida,
+      }));
+
+    for (const c of comandas) {
+      const { cleanAllergies, changes } = applyAllergyRules(
+        `${c.huesped} ${c.notas ?? ""}`,
+        parserTemplates,
+        parserMenu
+      );
+
+      const nextSubs: Record<string, string> = { ...(c.sustituciones ?? {}) };
+      for (const ch of changes) {
+        const matchedDish = menuItems.find(
+          (m) => m.platillo === ch.original_dish
+        );
+        if (matchedDish && !nextSubs[matchedDish.id]) {
+          nextSubs[matchedDish.id] = ch.replacement_dish;
         }
       }
 
-      if (matchedLabels.length > 0) {
+      const labels = cleanAllergies
+        ? cleanAllergies.split(" // ").filter(Boolean)
+        : [];
+      const appliedCount = Object.values(nextSubs).filter(
+        (v) => typeof v === "string" && v.trim().length > 0
+      ).length;
+
+      if (labels.length > 0 || appliedCount > 0) {
         updatedCount += 1;
         await supabase
           .from("shift_comandas")
           .update({
-            alergias_limpias: matchedLabels,
+            alergias_limpias: labels,
+            cambios_aplicados: appliedCount,
             sustituciones: nextSubs,
             updated_by: profile.id,
           })
@@ -613,23 +662,43 @@ export function ComandasWorkspace({
     setSubmitting(true);
     try {
       const baseCode = fecha.replaceAll("-", "").slice(2);
-      const rowsToInsert = pdfDetectedList.map((item, idx) => ({
-        fecha,
-        turno: item.turno || pdfTurno,
-        folio: `PDF-${baseCode}-${String(idx + 1).padStart(2, "0")}${Math.floor(
-          10 + Math.random() * 89
-        )}`,
-        mesa: item.mesa || "PDF",
-        huesped: item.huesped,
-        pax: item.pax || 2,
-        estado: "pendiente" as const,
-        origen: "pdf_import" as const,
-        pdf_url: pdfStoragePath,
-        pdf_nombre: pdfFile.name,
-        notas: item.notas || `Importado de ${pdfFile.name}`,
-        created_by: profile.id,
-        updated_by: profile.id,
-      }));
+      const rowsToInsert = pdfDetectedList.map((item, idx) => {
+        const subs: Record<string, string> = {};
+        for (const ch of item.menu_changes ?? []) {
+          const matched = menuItems.find(
+            (m) => m.platillo === ch.original_dish
+          );
+          if (matched) subs[matched.id] = ch.replacement_dish;
+        }
+        const labels = item.allergies
+          ? item.allergies.split(" // ").filter(Boolean)
+          : [];
+
+        return {
+          fecha,
+          turno: item.turno || pdfTurno,
+          folio:
+            item.folio ||
+            `OT-${baseCode}-${String(idx + 1).padStart(2, "0")}`,
+          mesa: item.mesa || "PDF",
+          hora: item.hora || "20:00",
+          categoria:
+            item.categoria === "PREFERENTE" ? "PREFERENTE" : "HUESPED XCARET",
+          habitacion: item.room_number || null,
+          alergias_limpias: labels,
+          cambios_aplicados: Object.keys(subs).length,
+          sustituciones: subs,
+          huesped: item.huesped,
+          pax: item.pax || 2,
+          estado: "pendiente" as const,
+          origen: "pdf_import" as const,
+          pdf_url: pdfStoragePath,
+          pdf_nombre: pdfFile.name,
+          notas: item.notas || `Importado de ${pdfFile.name}`,
+          created_by: profile.id,
+          updated_by: profile.id,
+        };
+      });
 
       const { data, error } = await supabase
         .from("shift_comandas")
@@ -775,14 +844,26 @@ export function ComandasWorkspace({
     <div className="min-h-screen bg-white text-black flex flex-col">
       {/* Cabecera GuestCenter */}
       <header className="border-b border-black px-5 py-3 flex items-center justify-between gap-4 bg-white">
-        <div className="flex items-center gap-4 min-w-0">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={() => setSidebarOpen((prev) => !prev)}
+            className="lg:hidden border border-black p-1.5 hover:bg-black hover:text-white transition-colors cursor-pointer"
+            aria-label="Alternar barra lateral"
+          >
+            {sidebarOpen ? (
+              <X className="h-4 w-4" />
+            ) : (
+              <Menu className="h-4 w-4" />
+            )}
+          </button>
           <BrandLogos contextLabel={SECTION_LABELS[activeSection]} />
           <span className="hidden xl:inline-flex items-center gap-1.5 border border-black px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.16em]">
             <span className="h-1.5 w-1.5 bg-black rounded-full animate-pulse" />
             <span>
               {restrictedPax
-                ? "TURNO EN VIVO · SOLO PAX"
-                : `TURNO ACTIVO · ${fecha}`}
+                ? `Turno activo · SOLO PAX · ${fecha} (Cancún)`
+                : `Turno activo · ${SECTION_LABELS[activeSection]} · ${fecha} (Cancún)`}
             </span>
           </span>
         </div>
@@ -829,9 +910,22 @@ export function ComandasWorkspace({
 
       {/* Shell: Barra lateral fija estilo OpenTable + Área principal */}
       <div className="flex-1 flex flex-col lg:flex-row">
-        {/* Sidebar izquierda */}
-        <aside className="lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r border-neutral-200 bg-neutral-50 flex flex-col justify-between p-4 gap-6">
+        {/* Sidebar izquierda fija en escritorio y colapsable en móvil */}
+        <aside
+          className={`${
+            sidebarOpen ? "flex" : "hidden"
+          } lg:flex lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r border-neutral-200 bg-neutral-50 flex-col justify-between p-4 gap-6`}
+        >
           <div className="space-y-4">
+            <div className="border-b border-neutral-200 pb-3 px-2">
+              <p className="font-mono text-xs uppercase tracking-[0.2em] font-semibold">
+                LE CHIQUE
+              </p>
+              <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-neutral-500">
+                SISTEMA OPERATIVO
+              </p>
+            </div>
+
             <div className="space-y-1">
               <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-neutral-500 px-2">
                 Navegación Operativa
@@ -846,7 +940,10 @@ export function ComandasWorkspace({
                       <button
                         key={item.id}
                         type="button"
-                        onClick={() => setActiveSection(item.id)}
+                        onClick={() => {
+                          setActiveSection(item.id);
+                          setSidebarOpen(false);
+                        }}
                         className={`w-full flex items-center gap-2.5 px-3 py-2 text-left font-mono text-[11px] uppercase tracking-wider transition-colors cursor-pointer ${
                           isActive
                             ? "bg-black text-white font-semibold"
@@ -858,17 +955,28 @@ export function ComandasWorkspace({
                       </button>
                     );
                   })}
+
+                {profile.role === "admin" && (
+                  <Link
+                    href="/admin"
+                    className="w-full flex items-center gap-2.5 px-3 py-2 text-left font-mono text-[11px] uppercase tracking-wider border border-black bg-white text-black hover:bg-black hover:text-white transition-colors mt-2"
+                  >
+                    <Shield className="h-3.5 w-3.5 shrink-0" />
+                    <span>Panel Admin</span>
+                  </Link>
+                )}
               </nav>
             </div>
 
             {fullAccess && (
-              <div className="border border-black bg-white p-3 space-y-2.5">
+              <div className="border border-black bg-white p-3 space-y-2">
                 <p className="font-mono text-[10px] uppercase tracking-[0.16em] font-semibold">
                   OpenTable del Día
                 </p>
                 <p className="text-[11px] text-neutral-600 leading-snug">
-                  Sube el PDF exportado de servicio al bucket privado{" "}
-                  <code className="font-mono">comandas-pdfs</code>.
+                  Sube el PDF de OpenTable al bucket{" "}
+                  <code className="font-mono">comandas-pdfs</code> para
+                  precargar reservas y Caja.
                 </p>
                 <button
                   type="button"
@@ -877,6 +985,14 @@ export function ComandasWorkspace({
                 >
                   <FileUp className="h-3.5 w-3.5" />
                   <span>Subir PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleRecalculateAllergies()}
+                  className="w-full border border-black bg-white text-black py-1.5 font-mono text-[10px] uppercase tracking-wider hover:bg-neutral-100 flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Sparkles className="h-3 w-3" />
+                  <span>Recalcular Alergias Limpias</span>
                 </button>
               </div>
             )}

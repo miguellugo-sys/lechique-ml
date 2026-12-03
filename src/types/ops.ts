@@ -62,6 +62,8 @@ export interface ShiftComanda {
   huesped: string;
   hora?: string | null;
   categoria?: string | null;
+  habitacion?: string | null;
+  mesero?: string | null;
   alergias_limpias?: string[] | null;
   cambios_aplicados?: number | null;
   sustituciones?: Record<string, string> | null;

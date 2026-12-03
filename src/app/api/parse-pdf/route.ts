@@ -1,101 +1,29 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { NextResponse } from "next/server";
+import {
+  parseOpenTableText,
+  type ParsedComanda,
+  type ParserAllergyTemplate,
+  type ParserMenuItem,
+} from "@/lib/opentable-parser";
 import { hasFullComandasAccess, isActiveRole } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/server";
-import type { Turno } from "@/types/ops";
-
-export interface ParsedComandaCandidate {
-  mesa: string;
-  huesped: string;
-  pax: number;
-  turno: Turno;
-  notas: string;
-}
+import type { AllergyTemplate, MenuItem, Turno } from "@/types/ops";
 
 function detectTurnoFromText(text: string): Turno {
   const lower = text.toLowerCase();
   if (lower.includes("privado") || lower.includes("evento")) {
     return "evento_privado";
   }
-  if (lower.includes("comida") || lower.includes("lunch") || lower.includes("almuerzo")) {
+  if (
+    lower.includes("comida") ||
+    lower.includes("lunch") ||
+    lower.includes("almuerzo")
+  ) {
     return "comida";
   }
   return "cena";
-}
-
-function parseComandasFromText(
-  rawText: string,
-  fileName: string
-): {
-  detectedComandas: ParsedComandaCandidate[];
-  suggested: ParsedComandaCandidate;
-} {
-  const defaultTurno = detectTurnoFromText(rawText);
-  const lines = rawText
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0);
-
-  const candidates: ParsedComandaCandidate[] = [];
-
-  for (const line of lines) {
-    const paxMatch = line.match(
-      /(\d{1,2})\s*(?:pax|pers(?:onas)?|guests?|invitados?|p\b)/i
-    );
-    const mesaMatch = line.match(
-      /(?:mesa|table|m-?)\s*[:#-]?\s*([a-zA-Z0-9-]{1,8})/i
-    );
-
-    if (paxMatch || mesaMatch) {
-      const pax = paxMatch ? Math.max(1, Number(paxMatch[1]) || 2) : 2;
-      const mesa = mesaMatch ? mesaMatch[1].toUpperCase() : "PDF";
-
-      const cleanedGuest = line
-        .replace(paxMatch?.[0] ?? "", "")
-        .replace(mesaMatch?.[0] ?? "", "")
-        .replace(/^[\s\-|·:]+|[\s\-|·:]+$/g, "")
-        .trim();
-
-      if (cleanedGuest.length >= 2) {
-        candidates.push({
-          mesa,
-          huesped: cleanedGuest.slice(0, 80),
-          pax,
-          turno: detectTurnoFromText(line) || defaultTurno,
-          notas: line.slice(0, 160),
-        });
-      }
-    }
-  }
-
-  const totalPaxMatch = rawText.match(
-    /(?:total\s*pax|pax\s*total|cubiertos|personas)\s*[:\-]?\s*(\d{1,3})/i
-  );
-  const fallbackPax =
-    candidates.length > 0
-      ? candidates.reduce((sum, c) => sum + c.pax, 0)
-      : totalPaxMatch
-        ? Math.max(1, Number(totalPaxMatch[1]) || 2)
-        : 2;
-
-  const firstMeaningfulLine =
-    lines.find((l) => l.length >= 3 && !/^\d+$/.test(l)) ??
-    fileName.replace(/\.pdf$/i, "");
-
-  const suggested: ParsedComandaCandidate =
-    candidates[0] ?? {
-      mesa: "PDF",
-      huesped: firstMeaningfulLine.slice(0, 80),
-      pax: fallbackPax,
-      turno: defaultTurno,
-      notas: lines.slice(0, 3).join(" · ").slice(0, 200),
-    };
-
-  return {
-    detectedComandas: candidates.slice(0, 50),
-    suggested,
-  };
 }
 
 export async function POST(request: Request) {
@@ -181,7 +109,10 @@ export async function POST(request: Request) {
 
     const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
     pdfjs.GlobalWorkerOptions.workerSrc = pathToFileURL(
-      path.join(process.cwd(), "node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs")
+      path.join(
+        process.cwd(),
+        "node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs"
+      )
     ).href;
 
     const loadingTask = pdfjs.getDocument({
@@ -197,21 +128,73 @@ export async function POST(request: Request) {
       const strings = textContent.items
         .map((item) => ("str" in item ? item.str : ""))
         .filter(Boolean);
-      pageTexts.push(strings.join(" "));
+      pageTexts.push(strings.join("\n"));
     }
 
     const rawText = pageTexts.join("\n").trim();
-    const { detectedComandas, suggested } = parseComandasFromText(
+
+    // Cargar menu_items y allergy_templates para cruzar alergias automáticamente
+    const [menuRes, allergyRes] = await Promise.all([
+      supabase
+        .from("menu_items")
+        .select("*")
+        .order("orden", { ascending: true }),
+      supabase.from("allergy_templates").select("*"),
+    ]);
+
+    const parserMenu: ParserMenuItem[] = (
+      (menuRes.data as MenuItem[]) ?? []
+    ).map((m) => ({
+      id: m.id,
+      sort_order: Number(m.orden) || 1,
+      section: m.seccion,
+      dish_name: m.platillo,
+      active: m.activo,
+    }));
+
+    const parserAllergies: ParserAllergyTemplate[] = (
+      (allergyRes.data as AllergyTemplate[]) ?? []
+    )
+      .filter((a) => a.activo)
+      .map((a) => ({
+        id: a.id,
+        keyword: a.keyword,
+        replacement_rule: a.sustitucion_sugerida,
+      }));
+
+    const parsedComandas: ParsedComanda[] = parseOpenTableText(
       rawText,
-      fileName
+      parserAllergies,
+      parserMenu
     );
+
+    const turno = detectTurnoFromText(rawText);
+    const first = parsedComandas[0];
 
     return NextResponse.json({
       fileName,
       pageCount: pdfDoc.numPages,
       rawTextPreview: rawText.slice(0, 1500),
-      detectedComandas,
-      suggested,
+      parsedComandas,
+      detectedComandas: parsedComandas.map((p) => ({
+        folio: p.folio,
+        hora: p.reservation_time,
+        mesa: p.table_number || "PDF",
+        huesped: p.guest_name,
+        pax: p.pax,
+        turno,
+        categoria: p.category,
+        allergies: p.allergies,
+        notas: p.notes,
+        menu_changes: p.menu_changes,
+      })),
+      suggested: {
+        mesa: first?.table_number || "PDF",
+        huesped: first?.guest_name || fileName.replace(/\.pdf$/i, ""),
+        pax: first?.pax || 2,
+        turno,
+        notas: first?.notes || rawText.split(/\r?\n/).slice(0, 2).join(" · ").slice(0, 200),
+      },
     });
   } catch (err) {
     return NextResponse.json(

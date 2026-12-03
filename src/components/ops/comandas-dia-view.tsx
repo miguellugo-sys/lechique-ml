@@ -171,6 +171,24 @@ export function ComandasDiaView({
     [comandas]
   );
 
+  const quickStats = useMemo(() => {
+    const conAlergias = comandas.filter(
+      (c) =>
+        (c.alergias_limpias ?? []).length > 0 ||
+        Boolean(c.notas && /alerg|sin |vegan|celiac|no /i.test(c.notas))
+    ).length;
+    const cambiosAplicados = comandas.reduce(
+      (sum, c) => sum + (c.cambios_aplicados ?? 0),
+      0
+    );
+    return {
+      mesas: comandas.length,
+      paxTotal: totalPaxSelected,
+      conAlergias,
+      cambiosAplicados,
+    };
+  }, [comandas, totalPaxSelected]);
+
   function toggleExpand(id: string) {
     setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
   }
@@ -198,7 +216,9 @@ export function ComandasDiaView({
       {
         mesa: draft.mesa,
         hora: draft.hora ?? null,
-        categoria: draft.categoria ?? "HUESPED XCARET",
+        categoria: draft.categoria ?? "HUÉSPED XCARET",
+        habitacion: draft.habitacion ?? null,
+        mesero: draft.mesero ?? null,
         estado: draft.estado,
         notas: draft.notas ?? null,
         sustituciones: subs,
@@ -508,6 +528,42 @@ export function ComandasDiaView({
         </div>
       </div>
 
+      {/* Barra de métricas rápidas */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="border border-neutral-300 bg-white px-3.5 py-2.5 flex items-baseline justify-between">
+          <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-500">
+            Mesas
+          </span>
+          <span className="font-mono text-lg font-semibold tabular-nums">
+            {quickStats.mesas}
+          </span>
+        </div>
+        <div className="border border-black bg-black text-white px-3.5 py-2.5 flex items-baseline justify-between">
+          <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-400">
+            PAX Total
+          </span>
+          <span className="font-mono text-lg font-semibold tabular-nums">
+            {quickStats.paxTotal}
+          </span>
+        </div>
+        <div className="border border-neutral-300 bg-white px-3.5 py-2.5 flex items-baseline justify-between">
+          <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-500">
+            Con Alergias
+          </span>
+          <span className="font-mono text-lg font-semibold tabular-nums">
+            {quickStats.conAlergias}
+          </span>
+        </div>
+        <div className="border border-neutral-300 bg-white px-3.5 py-2.5 flex items-baseline justify-between">
+          <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-500">
+            Cambios Aplicados
+          </span>
+          <span className="font-mono text-lg font-semibold tabular-nums">
+            {quickStats.cambiosAplicados}
+          </span>
+        </div>
+      </div>
+
       {/* Buscador + Filtros de alergias */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-neutral-50 border border-neutral-200 p-3">
         <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[260px]">
@@ -685,7 +741,7 @@ export function ComandasDiaView({
                 {/* Cuerpo desplegable: edición + menú degustación */}
                 {isOpen && (
                   <div className="border-t border-neutral-200 bg-neutral-50 p-4 space-y-4">
-                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-3">
                       <div className="space-y-1">
                         <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-500">
                           Mesa
@@ -719,7 +775,7 @@ export function ComandasDiaView({
                           Categoría
                         </label>
                         <select
-                          value={draft.categoria ?? "HUESPED XCARET"}
+                          value={draft.categoria ?? "HUÉSPED XCARET"}
                           onChange={(e) =>
                             updateDraft(comanda.id, {
                               categoria: e.target.value,
@@ -727,9 +783,41 @@ export function ComandasDiaView({
                           }
                           className="w-full border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-mono focus:border-black focus:outline-none"
                         >
-                          <option value="HUESPED XCARET">HUÉSPED XCARET</option>
+                          <option value="HUÉSPED XCARET">HUÉSPED XCARET</option>
                           <option value="PREFERENTE">PREFERENTE</option>
                         </select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-500">
+                          Habitación
+                        </label>
+                        <input
+                          type="text"
+                          value={draft.habitacion ?? ""}
+                          onChange={(e) =>
+                            updateDraft(comanda.id, {
+                              habitacion: e.target.value,
+                            })
+                          }
+                          placeholder="Ej. 4120"
+                          className="w-full border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-mono focus:border-black focus:outline-none"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-500">
+                          Mesero
+                        </label>
+                        <input
+                          type="text"
+                          value={draft.mesero ?? ""}
+                          onChange={(e) =>
+                            updateDraft(comanda.id, { mesero: e.target.value })
+                          }
+                          placeholder="Asignado"
+                          className="w-full border border-neutral-300 bg-white px-2.5 py-1.5 text-xs focus:border-black focus:outline-none"
+                        />
                       </div>
 
                       <div className="space-y-1">
