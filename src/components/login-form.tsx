@@ -2,26 +2,61 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Lock, ShieldCheck, AlertCircle } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowRight,
+  CheckCircle2,
+  Lock,
+  ShieldCheck,
+  UserPlus,
+} from "lucide-react";
 import { getSupabaseClient } from "@/lib/supabase";
-import { ROLE_META } from "@/lib/roles";
-import { APP_ROLES } from "@/types/ops";
+import { isActiveRole, ROLE_META } from "@/lib/roles";
+import {
+  APP_ROLES,
+  REQUESTABLE_ROLES,
+  type RequestableRole,
+} from "@/types/ops";
 
 interface LoginFormProps {
   isConfigured: boolean;
   nextPath?: string;
 }
 
-export function LoginForm({ isConfigured, nextPath = "/comandas" }: LoginFormProps) {
+type AuthTab = "login" | "register";
+
+export function LoginForm({
+  isConfigured,
+  nextPath = "/comandas",
+}: LoginFormProps) {
   const router = useRouter();
+  const [tab, setTab] = useState<AuthTab>("login");
+
+  // Login state
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+
+  // Register state
+  const [regNombre, setRegNombre] = useState("");
+  const [regEmail, setRegEmail] = useState("");
+  const [regPassword, setRegPassword] = useState("");
+  const [requestedRole, setRequestedRole] =
+    useState<RequestableRole>("hostess");
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  function switchTab(nextTab: AuthTab) {
+    setTab(nextTab);
+    setError(null);
+    setSuccessMsg(null);
+  }
+
+  async function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
+    setSuccessMsg(null);
 
     if (!isConfigured) {
       setError(
@@ -40,29 +75,34 @@ export function LoginForm({ isConfigured, nextPath = "/comandas" }: LoginFormPro
         });
 
       if (signInError || !authData.user) {
-        setError(signInError?.message ?? "No fue posible validar el acceso.");
+        setError(signInError?.message ?? "Credenciales inválidas.");
         return;
       }
 
-      // Consultar profiles y validar rol estricto
       const { data: profileData, error: profileError } = await supabase
         .from("profiles")
-        .select("role")
+        .select("role, nombre")
         .eq("id", authData.user.id)
         .single();
 
-      const validRoles = APP_ROLES as readonly string[];
       if (
         profileError ||
         !profileData?.role ||
-        !validRoles.includes(profileData.role)
+        profileData.role === "pendiente" ||
+        !isActiveRole(profileData.role)
       ) {
         await supabase.auth.signOut();
-        setError(
-          profileError
-            ? `Acceso denegado: ${profileError.message}`
-            : "Tu usuario no tiene un rol válido asignado en profiles."
-        );
+        if (profileData?.role === "pendiente") {
+          setError(
+            "Tu cuenta está pendiente de aprobación por Administración. Intenta más tarde."
+          );
+        } else {
+          setError(
+            profileError
+              ? `Acceso denegado: ${profileError.message}`
+              : "Tu usuario no tiene un rol activo válido en profiles."
+          );
+        }
         return;
       }
 
@@ -73,6 +113,89 @@ export function LoginForm({ isConfigured, nextPath = "/comandas" }: LoginFormPro
         err instanceof Error
           ? err.message
           : "No fue posible iniciar sesión en Supabase."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleRegister(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+    setSuccessMsg(null);
+
+    if (!isConfigured) {
+      setError(
+        "Configura NEXT_PUBLIC_SUPABASE_URL y NEXT_PUBLIC_SUPABASE_ANON_KEY en .env.local."
+      );
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const supabase = getSupabaseClient();
+      const { data, error: signUpError } = await supabase.auth.signUp({
+        email: regEmail.trim(),
+        password: regPassword,
+        options: {
+          data: {
+            nombre: regNombre.trim(),
+            requested_role: requestedRole,
+          },
+        },
+      });
+
+      if (signUpError) {
+        setError(signUpError.message);
+        return;
+      }
+
+      // Si no devolvió sesión automática, intentar iniciar sesión directamente
+      let activeUser = data.session?.user ?? null;
+      if (!activeUser && data.user) {
+        const { data: signInData } = await supabase.auth.signInWithPassword({
+          email: regEmail.trim(),
+          password: regPassword,
+        });
+        activeUser = signInData.session?.user ?? null;
+      }
+
+      if (activeUser) {
+        const { data: profileData, error: profileError } = await supabase
+          .from("profiles")
+          .select("role, nombre")
+          .eq("id", activeUser.id)
+          .single();
+
+        if (
+          !profileError &&
+          profileData?.role &&
+          profileData.role !== "pendiente" &&
+          isActiveRole(profileData.role)
+        ) {
+          router.replace(nextPath);
+          router.refresh();
+          return;
+        }
+
+        await supabase.auth.signOut();
+        setSuccessMsg(
+          `Cuenta creada para ${regEmail.trim()}. Quedó pendiente de aprobación por Administración.`
+        );
+      } else {
+        setSuccessMsg(
+          `Cuenta creada para ${regEmail.trim()} (${ROLE_META[requestedRole].label}). Revisa tu correo o inicia sesión.`
+        );
+      }
+
+      setRegNombre("");
+      setRegEmail("");
+      setRegPassword("");
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "No fue posible registrar la cuenta."
       );
     } finally {
       setLoading(false);
@@ -96,19 +219,47 @@ export function LoginForm({ isConfigured, nextPath = "/comandas" }: LoginFormPro
 
       {/* Main split */}
       <main className="flex-1 grid grid-cols-1 lg:grid-cols-12">
-        {/* Left: Login Form */}
+        {/* Left: Login & Register Tabs */}
         <section className="lg:col-span-6 flex items-center justify-center px-6 py-12 lg:border-r lg:border-neutral-200">
-          <div className="w-full max-w-md space-y-8">
+          <div className="w-full max-w-md space-y-6">
             <div className="space-y-2">
               <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-neutral-500">
                 ACCESO OPERATIVO
               </p>
               <h1 className="text-3xl font-semibold tracking-tight">
-                Iniciar sesión
+                {tab === "login" ? "Iniciar sesión" : "Solicitar acceso"}
               </h1>
               <p className="text-sm text-neutral-600">
-                Autenticación con Supabase Auth y control de acceso por rol.
+                {tab === "login"
+                  ? "Autenticación con Supabase Auth y control de acceso por rol."
+                  : "Registro directo según cupo disponible (Hostess 2, Gerente/Capitán 3, Cocinero y Mesero abiertos)."}
               </p>
+            </div>
+
+            {/* Pestañas B&N */}
+            <div className="grid grid-cols-2 border border-black">
+              <button
+                type="button"
+                onClick={() => switchTab("login")}
+                className={`py-2.5 font-mono text-[11px] uppercase tracking-[0.16em] transition-colors cursor-pointer ${
+                  tab === "login"
+                    ? "bg-black text-white"
+                    : "bg-white text-black hover:bg-neutral-100"
+                }`}
+              >
+                INICIAR SESIÓN
+              </button>
+              <button
+                type="button"
+                onClick={() => switchTab("register")}
+                className={`py-2.5 font-mono text-[11px] uppercase tracking-[0.16em] border-l border-black transition-colors cursor-pointer ${
+                  tab === "register"
+                    ? "bg-black text-white"
+                    : "bg-white text-black hover:bg-neutral-100"
+                }`}
+              >
+                REGISTRARSE
+              </button>
             </div>
 
             {!isConfigured && (
@@ -121,7 +272,8 @@ export function LoginForm({ isConfigured, nextPath = "/comandas" }: LoginFormPro
                   <p className="text-neutral-700">
                     Copia <code className="font-mono">.env.example</code> a{" "}
                     <code className="font-mono">.env.local</code> y agrega las
-                    credenciales de <code className="font-mono">lechique-ops</code>.
+                    credenciales de{" "}
+                    <code className="font-mono">lechique-ops</code>.
                   </p>
                 </div>
               </div>
@@ -134,55 +286,159 @@ export function LoginForm({ isConfigured, nextPath = "/comandas" }: LoginFormPro
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="space-y-5">
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="email"
-                  className="block font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-700"
-                >
-                  Correo electrónico
-                </label>
-                <input
-                  id="email"
-                  type="email"
-                  required
-                  autoComplete="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="operacion@lechique.ml"
-                  className="w-full border border-neutral-300 focus:border-black focus:outline-none px-3.5 py-2.5 text-sm bg-white transition-colors"
-                />
+            {successMsg && (
+              <div className="border border-black bg-neutral-100 text-black p-3.5 text-xs flex items-start gap-2.5">
+                <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0" />
+                <span>{successMsg}</span>
               </div>
+            )}
 
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="password"
-                  className="block font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-700"
+            {tab === "login" ? (
+              <form onSubmit={handleLogin} className="space-y-4">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="login-email"
+                    className="block font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-700"
+                  >
+                    Correo electrónico
+                  </label>
+                  <input
+                    id="login-email"
+                    type="email"
+                    required
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="usuario@mlcocina.com"
+                    className="w-full border border-neutral-300 focus:border-black focus:outline-none px-3.5 py-2.5 text-sm bg-white transition-colors"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="login-password"
+                    className="block font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-700"
+                  >
+                    Contraseña
+                  </label>
+                  <input
+                    id="login-password"
+                    type="password"
+                    required
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••••••"
+                    className="w-full border border-neutral-300 focus:border-black focus:outline-none px-3.5 py-2.5 text-sm bg-white transition-colors"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full bg-black text-white hover:bg-neutral-800 disabled:bg-neutral-400 transition-colors py-3 px-4 text-xs font-mono uppercase tracking-[0.18em] flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
                 >
-                  Contraseña
-                </label>
-                <input
-                  id="password"
-                  type="password"
-                  required
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••••••"
-                  className="w-full border border-neutral-300 focus:border-black focus:outline-none px-3.5 py-2.5 text-sm bg-white transition-colors"
-                />
-              </div>
+                  <Lock className="h-3.5 w-3.5" />
+                  <span>
+                    {loading ? "Verificando perfil..." : "Entrar a Comandas"}
+                  </span>
+                  {!loading && <ArrowRight className="h-3.5 w-3.5" />}
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleRegister} className="space-y-4">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="reg-nombre"
+                    className="block font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-700"
+                  >
+                    Nombre completo
+                  </label>
+                  <input
+                    id="reg-nombre"
+                    type="text"
+                    required
+                    value={regNombre}
+                    onChange={(e) => setRegNombre(e.target.value)}
+                    placeholder="Nombre y apellido"
+                    className="w-full border border-neutral-300 focus:border-black focus:outline-none px-3.5 py-2.5 text-sm bg-white transition-colors"
+                  />
+                </div>
 
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full bg-black text-white hover:bg-neutral-800 disabled:bg-neutral-400 transition-colors py-3 px-4 text-xs font-mono uppercase tracking-[0.18em] flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
-              >
-                <Lock className="h-3.5 w-3.5" />
-                <span>{loading ? "Validando acceso..." : "Entrar a Comandas"}</span>
-                {!loading && <ArrowRight className="h-3.5 w-3.5" />}
-              </button>
-            </form>
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="reg-email"
+                    className="block font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-700"
+                  >
+                    Correo electrónico
+                  </label>
+                  <input
+                    id="reg-email"
+                    type="email"
+                    required
+                    autoComplete="email"
+                    value={regEmail}
+                    onChange={(e) => setRegEmail(e.target.value)}
+                    placeholder="usuario@mlcocina.com"
+                    className="w-full border border-neutral-300 focus:border-black focus:outline-none px-3.5 py-2.5 text-sm bg-white transition-colors"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="reg-password"
+                    className="block font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-700"
+                  >
+                    Contraseña
+                  </label>
+                  <input
+                    id="reg-password"
+                    type="password"
+                    required
+                    minLength={6}
+                    autoComplete="new-password"
+                    value={regPassword}
+                    onChange={(e) => setRegPassword(e.target.value)}
+                    placeholder="Mínimo 6 caracteres"
+                    className="w-full border border-neutral-300 focus:border-black focus:outline-none px-3.5 py-2.5 text-sm bg-white transition-colors"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="reg-role"
+                    className="block font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-700"
+                  >
+                    Puesto solicitado
+                  </label>
+                  <select
+                    id="reg-role"
+                    value={requestedRole}
+                    onChange={(e) =>
+                      setRequestedRole(e.target.value as RequestableRole)
+                    }
+                    className="w-full border border-neutral-300 focus:border-black focus:outline-none px-3.5 py-2.5 text-sm bg-white transition-colors"
+                  >
+                    {REQUESTABLE_ROLES.map((r) => (
+                      <option key={r} value={r}>
+                        {ROLE_META[r].label} ({r})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full bg-black text-white hover:bg-neutral-800 disabled:bg-neutral-400 transition-colors py-3 px-4 text-xs font-mono uppercase tracking-[0.18em] flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <UserPlus className="h-3.5 w-3.5" />
+                  <span>
+                    {loading ? "Creando cuenta..." : "Registrarse y entrar"}
+                  </span>
+                </button>
+              </form>
+            )}
           </div>
         </section>
 
@@ -197,7 +453,7 @@ export function LoginForm({ isConfigured, nextPath = "/comandas" }: LoginFormPro
                 </h2>
               </div>
               <span className="font-mono text-[11px] text-neutral-500">
-                5 NIVELES
+                {APP_ROLES.length} ESTADOS
               </span>
             </div>
 
@@ -205,11 +461,11 @@ export function LoginForm({ isConfigured, nextPath = "/comandas" }: LoginFormPro
               {APP_ROLES.map((role) => (
                 <div
                   key={role}
-                  className="p-4 flex items-start justify-between gap-4"
+                  className="p-3.5 flex items-start justify-between gap-4"
                 >
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs font-semibold uppercase tracking-wider bg-black text-white px-2 py-0.5">
+                      <span className="font-mono text-[11px] font-semibold uppercase tracking-wider bg-black text-white px-2 py-0.5">
                         {role}
                       </span>
                       <span className="text-xs font-medium text-neutral-900">
@@ -226,7 +482,7 @@ export function LoginForm({ isConfigured, nextPath = "/comandas" }: LoginFormPro
 
             <p className="font-mono text-[11px] text-neutral-500 leading-relaxed">
               MODO MANUAL: Gestión directa de comandas e importación de PDF. Sin
-              sincronización en vivo con OpenTable.
+              extensión ni sincronización con OpenTable.
             </p>
           </div>
         </section>
@@ -234,7 +490,7 @@ export function LoginForm({ isConfigured, nextPath = "/comandas" }: LoginFormPro
 
       <footer className="border-t border-neutral-200 px-6 py-3 flex items-center justify-between font-mono text-[11px] text-neutral-500">
         <span>LE CHIQUE // OPERACIÓN INTERNA</span>
-        <span>B&N EDITION</span>
+        <span>B&amp;N EDITION</span>
       </footer>
     </div>
   );

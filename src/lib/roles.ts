@@ -1,4 +1,11 @@
-import { APP_ROLES, type AppRole, type ComandaEstado, type Turno } from "@/types/ops";
+import {
+  ACTIVE_ROLES,
+  APP_ROLES,
+  type ActiveRole,
+  type AppRole,
+  type ComandaEstado,
+  type Turno,
+} from "@/types/ops";
 
 export const ROLE_META: Record<
   AppRole,
@@ -9,23 +16,32 @@ export const ROLE_META: Record<
 > = {
   admin: {
     label: "Admin",
-    description: "Control total de operación, comandas, PDFs y auditoría.",
+    description:
+      "Acceso total a /comandas, gestión de equipo en /admin y auditoría.",
   },
-  gerencia: {
-    label: "Gerencia",
-    description: "Supervisión de turnos, edición y eliminación de comandas.",
+  gerente_capitan: {
+    label: "Gerente / Capitán",
+    description:
+      "Acceso completo a /comandas, edición, PDFs y bitácora operativa.",
   },
-  hostess_caja: {
-    label: "Hostess / Caja",
-    description: "Carga manual de comandas, importación de PDF y cierre.",
+  hostess: {
+    label: "Hostess",
+    description:
+      "Acceso completo a /comandas, carga manual, PDFs y control de mesas.",
   },
-  cocina: {
-    label: "Cocina",
-    description: "Actualización de estados de preparación y pase.",
+  cocinero: {
+    label: "Cocinero",
+    description:
+      "Vista de solo lectura para PAX del día actual y PAX futuros.",
   },
-  lectura: {
-    label: "Lectura",
-    description: "Consulta en tiempo real de comandas y bitácora.",
+  mesero: {
+    label: "Mesero",
+    description:
+      "Vista de solo lectura para PAX del día actual y PAX futuros.",
+  },
+  pendiente: {
+    label: "Pendiente",
+    description: "Cuenta registrada en espera de aprobación por Administración.",
   },
 };
 
@@ -42,30 +58,30 @@ export const ESTADO_LABELS: Record<ComandaEstado, string> = {
   cerrada: "Cerrada",
 };
 
-export function normalizeRole(value: unknown): AppRole {
-  if (typeof value === "string" && (APP_ROLES as readonly string[]).includes(value)) {
-    return value as AppRole;
-  }
-  return "lectura";
-}
-
-export function canCreateComanda(role: AppRole): boolean {
-  return role === "admin" || role === "gerencia" || role === "hostess_caja";
-}
-
-export function canUploadPdf(role: AppRole): boolean {
-  return role === "admin" || role === "gerencia" || role === "hostess_caja";
-}
-
-export function canUpdateEstado(role: AppRole): boolean {
+export function isActiveRole(value: unknown): value is ActiveRole {
   return (
-    role === "admin" ||
-    role === "gerencia" ||
-    role === "hostess_caja" ||
-    role === "cocina"
+    typeof value === "string" &&
+    (ACTIVE_ROLES as readonly string[]).includes(value)
   );
 }
 
-export function canDeleteComanda(role: AppRole): boolean {
-  return role === "admin" || role === "gerencia";
+export function isAppRole(value: unknown): value is AppRole {
+  return (
+    typeof value === "string" &&
+    (APP_ROLES as readonly string[]).includes(value)
+  );
+}
+
+export function isRestrictedPaxRole(role: ActiveRole): boolean {
+  return role === "cocinero" || role === "mesero";
+}
+
+export function hasFullComandasAccess(role: ActiveRole): boolean {
+  return (
+    role === "admin" || role === "gerente_capitan" || role === "hostess"
+  );
+}
+
+export function canDeleteComanda(role: ActiveRole): boolean {
+  return role === "admin" || role === "gerente_capitan";
 }

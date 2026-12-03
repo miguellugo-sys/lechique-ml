@@ -3,14 +3,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ComandasWorkspace } from "@/components/comandas-workspace";
+import { isActiveRole, isRestrictedPaxRole } from "@/lib/roles";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
-import {
-  APP_ROLES,
-  type AppRole,
-  type AuditLog,
-  type ShiftComanda,
-  type UserProfile,
-} from "@/types/ops";
+import type { AuditLog, ShiftComanda, UserProfile } from "@/types/ops";
 
 export default function ComandasPage() {
   const router = useRouter();
@@ -23,6 +18,7 @@ export default function ComandasPage() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [initialDate, setInitialDate] = useState("");
   const [initialComandas, setInitialComandas] = useState<ShiftComanda[]>([]);
+  const [upcomingComandas, setUpcomingComandas] = useState<ShiftComanda[]>([]);
   const [initialAuditLogs, setInitialAuditLogs] = useState<AuditLog[]>([]);
   const [schemaWarning, setSchemaWarning] = useState<string | null>(null);
 
@@ -48,15 +44,15 @@ export default function ComandasPage() {
 
       const { data: profileRow, error: profileError } = await supabase
         .from("profiles")
-        .select("role")
+        .select("role, nombre")
         .eq("id", user.id)
         .single();
 
-      const validRoles = APP_ROLES as readonly string[];
       if (
         profileError ||
         !profileRow?.role ||
-        !validRoles.includes(profileRow.role)
+        profileRow.role === "pendiente" ||
+        !isActiveRole(profileRow.role)
       ) {
         await supabase.auth.signOut();
         router.replace("/login");
@@ -66,14 +62,43 @@ export default function ComandasPage() {
       const verifiedProfile: UserProfile = {
         id: user.id,
         email: user.email ?? "",
-        full_name:
-          typeof user.user_metadata?.full_name === "string"
-            ? user.user_metadata.full_name
-            : null,
-        role: profileRow.role as AppRole,
+        nombre:
+          typeof profileRow.nombre === "string" && profileRow.nombre.trim()
+            ? profileRow.nombre
+            : typeof user.user_metadata?.nombre === "string"
+              ? user.user_metadata.nombre
+              : null,
+        role: profileRow.role,
       };
 
       const today = new Date().toISOString().slice(0, 10);
+      const restricted = isRestrictedPaxRole(verifiedProfile.role);
+
+      if (restricted) {
+        const upcomingRes = await supabase
+          .from("shift_comandas")
+          .select("*")
+          .gte("fecha", today)
+          .order("fecha", { ascending: true })
+          .order("created_at", { ascending: false });
+
+        if (!active) return;
+
+        if (upcomingRes.error) {
+          setSchemaWarning(upcomingRes.error.message);
+        } else {
+          setSchemaWarning(null);
+        }
+
+        const allUpcoming = (upcomingRes.data as ShiftComanda[]) ?? [];
+        setInitialDate(today);
+        setInitialComandas(allUpcoming.filter((c) => c.fecha === today));
+        setUpcomingComandas(allUpcoming);
+        setInitialAuditLogs([]);
+        setProfile(verifiedProfile);
+        setLoading(false);
+        return;
+      }
 
       const [comandasRes, auditRes] = await Promise.all([
         supabase
@@ -92,12 +117,15 @@ export default function ComandasPage() {
 
       if (comandasRes.error || auditRes.error) {
         setSchemaWarning(
-          "Asegúrate de ejecutar supabase/schema.sql en tu proyecto lechique-ops para habilitar shift_comandas, audit_logs y Storage."
+          comandasRes.error?.message ?? auditRes.error?.message ?? null
         );
+      } else {
+        setSchemaWarning(null);
       }
 
       setInitialDate(today);
       setInitialComandas((comandasRes.data as ShiftComanda[]) ?? []);
+      setUpcomingComandas([]);
       setInitialAuditLogs((auditRes.data as AuditLog[]) ?? []);
       setProfile(verifiedProfile);
       setLoading(false);
@@ -123,6 +151,7 @@ export default function ComandasPage() {
       profile={profile}
       initialDate={initialDate}
       initialComandas={initialComandas}
+      initialUpcomingComandas={upcomingComandas}
       initialAuditLogs={initialAuditLogs}
       schemaWarning={schemaWarning}
     />

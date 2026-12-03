@@ -1,11 +1,22 @@
-export const APP_ROLES = [
+export const ACTIVE_ROLES = [
   "admin",
-  "gerencia",
-  "hostess_caja",
-  "cocina",
-  "lectura",
+  "gerente_capitan",
+  "hostess",
+  "cocinero",
+  "mesero",
 ] as const;
 
+export const REQUESTABLE_ROLES = [
+  "hostess",
+  "cocinero",
+  "gerente_capitan",
+  "mesero",
+] as const;
+
+export const APP_ROLES = [...ACTIVE_ROLES, "pendiente"] as const;
+
+export type ActiveRole = (typeof ACTIVE_ROLES)[number];
+export type RequestableRole = (typeof REQUESTABLE_ROLES)[number];
 export type AppRole = (typeof APP_ROLES)[number];
 
 export const TURNOS = ["comida", "cena", "evento_privado"] as const;
@@ -22,8 +33,17 @@ export type ComandaEstado = (typeof COMANDA_ESTADOS)[number];
 export interface UserProfile {
   id: string;
   email: string;
-  full_name: string | null;
+  nombre: string | null;
+  role: ActiveRole;
+}
+
+export interface ProfileRow {
+  id: string;
+  email: string;
+  nombre: string | null;
+  requested_role: string | null;
   role: AppRole;
+  created_at: string;
 }
 
 export interface ShiftComanda {
@@ -60,8 +80,8 @@ export interface AuditLog {
 export interface PresenceUser {
   user_id: string;
   email: string;
-  full_name: string | null;
-  role: AppRole;
+  nombre: string | null;
+  role: ActiveRole;
   online_at: string;
   current_filter?: string;
 }
