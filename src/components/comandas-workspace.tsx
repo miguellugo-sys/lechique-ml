@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { BrandLogos } from "@/components/brand-logos";
 import { EditorialFooter } from "@/components/editorial-footer";
+import { AssistantDrawer } from "@/components/ops/assistant-drawer";
 import { CapturaCierreView } from "@/components/ops/captura-cierre-view";
 import { ComandasDiaView } from "@/components/ops/comandas-dia-view";
 import { DashboardHistoricoView } from "@/components/ops/dashboard-historico-view";
@@ -599,6 +600,158 @@ export function ComandasWorkspace({
 
       setPdfStoragePath(storagePath);
 
+      // Convertir PDF a base64 para lectura inteligente con Gemini (/api/parse-opentable)
+      const arrayBuf = await file.arrayBuffer();
+      const bytes = new Uint8Array(arrayBuf);
+      let binary = "";
+      for (let i = 0; i < bytes.byteLength; i += 1) {
+        binary += String.fromCharCode(bytes[i]);
+      }
+      const pdfBase64 = btoa(binary);
+
+      const geminiRes = await fetch("/api/ai/parse-opentable", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          pdfBase64,
+          menuItems,
+          allergyTemplates,
+        }),
+      });
+
+      if (geminiRes.ok) {
+        const geminiJson = (await geminiRes.json()) as {
+          service_summary?: string;
+          reservations?: Array<{
+            folio?: string;
+            reservation_time: string;
+            guest_name: string;
+            pax: number;
+            table_number?: string;
+            category?: string;
+            room_number?: string;
+            allergies?: string;
+            celebrations?: string;
+            notes?: string;
+            menu_changes?: Array<{
+              sort_order: number;
+              section: string;
+              original_dish: string;
+              replacement_dish: string;
+              reason: string;
+            }>;
+          }>;
+        };
+
+        const reservations = geminiJson.reservations ?? [];
+        const mapped = reservations.map((r, idx) => ({
+          folio: r.folio || `OT-${String(idx + 1).padStart(2, "0")}`,
+          hora: r.reservation_time,
+          mesa: r.table_number || "PDF",
+          huesped: r.guest_name,
+          pax: Number(r.pax) || 2,
+          turno: pdfTurno,
+          categoria: r.category,
+          room_number: r.room_number,
+          allergies: r.allergies,
+          notas: [r.celebrations, r.notes].filter(Boolean).join(" · "),
+          menu_changes: r.menu_changes,
+        }));
+
+        // Inserción automática en shift_comandas al recibir reservations de Gemini
+        if (mapped.length > 0) {
+          const baseCode = fecha.replaceAll("-", "").slice(2);
+          const rowsToInsert = mapped.map((item, idx) => {
+            const subs: Record<string, string> = {};
+            for (const ch of item.menu_changes ?? []) {
+              const matched = menuItems.find(
+                (m) => m.platillo === ch.original_dish
+              );
+              if (matched) subs[matched.id] = ch.replacement_dish;
+            }
+            const labels = item.allergies
+              ? item.allergies
+                  .split(/\/\/|,/)
+                  .map((s) => s.trim())
+                  .filter(Boolean)
+              : [];
+
+            return {
+              fecha,
+              turno: item.turno || pdfTurno,
+              folio:
+                item.folio ||
+                `OT-${baseCode}-${String(idx + 1).padStart(2, "0")}`,
+              mesa: item.mesa || "PDF",
+              hora: item.hora || "20:00",
+              categoria:
+                item.categoria === "PREFERENTE"
+                  ? "PREFERENTE"
+                  : "HUÉSPED XCARET",
+              habitacion: item.room_number || null,
+              alergias_limpias: labels,
+              cambios_aplicados: Object.keys(subs).length,
+              sustituciones: subs,
+              huesped: item.huesped,
+              pax: item.pax || 2,
+              estado: "pendiente" as const,
+              origen: "pdf_import" as const,
+              pdf_url: storagePath,
+              pdf_nombre: file.name,
+              notas: item.notas || `Importado de ${file.name}`,
+              created_by: profile.id,
+              updated_by: profile.id,
+            };
+          });
+
+          const { data: insertedRows, error: batchError } = await supabase
+            .from("shift_comandas")
+            .insert(rowsToInsert)
+            .select("*");
+
+          if (!batchError) {
+            await recordAudit("shift_comanda.ai_pdf_imported", null, {
+              pdf_nombre: file.name,
+              pdf_url: storagePath,
+              count: insertedRows?.length ?? rowsToInsert.length,
+              fecha,
+            });
+            setShowPdfModal(false);
+            resetPdfModalState();
+            await fetchComandas(fecha, turno);
+            await fetchAuditLogs();
+            setFeedback({
+              type: "info",
+              message: `Gemini IA importó ${insertedRows?.length ?? rowsToInsert.length} reservaciones desde "${file.name}".`,
+            });
+            return;
+          }
+        }
+
+        setPdfPageCount(1);
+        setPdfParsePreview(
+          geminiJson.service_summary ||
+            mapped
+              .map(
+                (m) =>
+                  `${m.hora} · ${m.huesped} (${m.pax} PAX)${
+                    m.allergies ? ` · ⚠️ ${m.allergies}` : ""
+                  }`
+              )
+              .join("\n")
+        );
+        setPdfDetectedList(mapped);
+
+        if (mapped[0]) {
+          setPdfMesa(mapped[0].mesa);
+          setPdfHuesped(mapped[0].huesped);
+          setPdfPax(mapped[0].pax);
+          setPdfNotas(mapped[0].notas);
+        }
+        return;
+      }
+
+      // Fallback local con pdfjs-dist (/api/parse-pdf) si GEMINI_API_KEY no está configurada
       const parseRes = await fetch("/api/parse-pdf", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1339,8 +1492,8 @@ export function ComandasWorkspace({
               </div>
 
               {pdfParsing && (
-                <div className="border border-black bg-neutral-100 px-3 py-2 font-mono text-[11px] uppercase tracking-wider">
-                  Subiendo a comandas-pdfs y extrayendo texto...
+                <div className="border border-black bg-black text-white px-3 py-2 font-mono text-[11px] uppercase tracking-wider">
+                  ANALIZANDO PDF CON GEMINI IA...
                 </div>
               )}
 
@@ -1473,6 +1626,14 @@ export function ComandasWorkspace({
           </div>
         </div>
       )}
+
+      <AssistantDrawer
+        role={profile.role}
+        currentDate={fecha}
+        comandasToday={comandas}
+        futurePax={upcomingComandas}
+        menuItems={menuItems}
+      />
 
       <EditorialFooter />
     </div>

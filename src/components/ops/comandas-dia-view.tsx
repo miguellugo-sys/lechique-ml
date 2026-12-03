@@ -599,8 +599,8 @@ export function ComandasDiaView({
             <Sparkles className="h-3.5 w-3.5" />
             <span>
               {recalculating
-                ? "Recalculando..."
-                : "Recalcular Alergias Limpias"}
+                ? "RE-ANALIZANDO..."
+                : "RE-ANALIZAR OBSERVACIONES CON IA"}
             </span>
           </button>
 
