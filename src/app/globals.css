@@ -47,32 +47,61 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   background: rgba(212, 175, 55, 0.45);
 }
 
-@keyframes michelin-float {
+@keyframes chef-float {
   0%, 100% {
     transform: translateY(0px);
   }
   50% {
-    transform: translateY(-5px);
+    transform: translateY(-6px);
   }
 }
 
-@keyframes michelin-blink {
-  0%, 92%, 100% {
+@keyframes bubble-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes chef-blink {
+  0%, 95%, 100% {
+    opacity: 0;
+    transform: scaleY(0.15);
+  }
+  97.5% {
+    opacity: 0.9;
     transform: scaleY(1);
   }
-  96% {
-    transform: scaleY(0.1);
+}
+
+@keyframes michelin-halo {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.06);
   }
 }
 
-.animate-michelin-float {
-  animation: michelin-float 3.2s ease-in-out infinite;
+.animate-chef-float {
+  animation: chef-float 3.2s ease-in-out infinite;
 }
 
-.animate-michelin-blink {
-  transform-box: fill-box;
+.animate-bubble-float {
+  animation: bubble-float 3.6s ease-in-out 0.35s infinite;
+}
+
+.animate-chef-blink {
   transform-origin: center;
-  animation: michelin-blink 4.2s ease-in-out infinite;
+  animation: chef-blink 4.5s ease-in-out infinite;
+}
+
+.animate-michelin-halo {
+  animation: michelin-halo 2.8s ease-in-out infinite;
 }
 
 @media print {

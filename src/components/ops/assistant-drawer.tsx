@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { Bot, RefreshCw, Send, Sparkles, X } from "lucide-react";
+import { RefreshCw, Send, Sparkles, X } from "lucide-react";
 import type { ActiveRole, MenuItem, ShiftComanda } from "@/types/ops";
 
 interface AssistantDrawerProps {
@@ -54,6 +54,7 @@ export function AssistantDrawer({
   const [luckyLoading, setLuckyLoading] = useState(false);
   const [luckyData, setLuckyData] = useState<LuckyDayData | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [bubbleDismissed, setBubbleDismissed] = useState(false);
 
   const storageKey = `lechique_lucky_${userId}_${currentDate}`;
 
@@ -200,66 +201,93 @@ export function AssistantDrawer({
   return (
     <>
       {!open && (
-        <button
-          type="button"
-          onClick={onOpen}
-          className="fixed bottom-20 md:bottom-6 right-6 z-50 flex items-end gap-2.5 group cursor-pointer focus:outline-none print:hidden"
-          aria-label="Abrir Asistente IA Le Chique"
-        >
-          {/* Burbuja de pensamiento redondeada */}
-          <div className="relative rounded-2xl bg-[#1F232C] border border-[#D4AF37]/30 text-[#F4F1EA] shadow-2xl px-3.5 py-2 font-mono text-[10px] uppercase tracking-wider whitespace-nowrap group-hover:border-[#D4AF37] transition-all">
-            <span>¿En qué te puedo ayudar hoy?</span>
+        <div className="fixed bottom-20 right-4 md:bottom-6 md:right-6 z-50 flex items-end gap-3 print:hidden">
+          {/* Nube pensante animada */}
+          {!bubbleDismissed && (
+            <div className="animate-bubble-float relative flex items-center gap-2">
+              <div className="rounded-2xl bg-[#191D26]/95 backdrop-blur-md border border-white/10 px-4 py-2.5 text-sm text-[#F4F1EA] shadow-2xl flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={onOpen}
+                  className="text-left font-medium tracking-tight hover:text-[#E5C76B] transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  ¿En qué te puedo ayudar hoy?
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setBubbleDismissed(true);
+                  }}
+                  aria-label="Minimizar nube de ayuda"
+                  className="p-0.5 rounded-full text-[#9CA3AF] hover:text-[#F4F1EA] hover:bg-white/10 transition-colors cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              {/* 2 circulitos escalonados de pensamiento hacia la cabeza del robot */}
+              <div
+                aria-hidden="true"
+                className="flex flex-col items-end gap-1 -mr-1 pb-2"
+              >
+                <span className="h-2.5 w-2.5 rounded-full bg-[#191D26]/95 border border-white/10 shadow-md" />
+                <span className="h-1.5 w-1.5 rounded-full bg-[#191D26]/95 border border-white/10 shadow-sm translate-x-1" />
+              </div>
+            </div>
+          )}
+
+          {/* Medallón animado del Robot Chef */}
+          <button
+            type="button"
+            onClick={onOpen}
+            className="animate-chef-float relative group cursor-pointer focus:outline-none"
+            aria-label="Abrir Asistente IA Le Chique"
+          >
+            {/* Halo pulsante rojo Michelin */}
             <span
               aria-hidden="true"
-              className="absolute -right-1.5 bottom-2.5 h-2.5 w-2.5 rotate-45 bg-[#1F232C] border-r border-t border-[#D4AF37]/30 group-hover:border-[#D4AF37] transition-all"
+              className="animate-michelin-halo absolute -inset-1.5 rounded-full bg-[#E11D48]/30 blur-md group-hover:bg-[#E11D48]/50 transition-colors pointer-events-none"
             />
-          </div>
 
-          {/* Estrella Michelin 6 puntas con ojitos animados */}
-          <div className="animate-michelin-float drop-shadow-2xl">
-            <svg
-              width="54"
-              height="54"
-              viewBox="0 0 64 64"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-              className="transition-transform group-hover:scale-105"
+            <div className="w-16 h-16 rounded-full bg-[#121316] border border-[#E11D48]/40 shadow-[0_10px_30px_rgba(225,29,72,0.28)] overflow-hidden flex items-center justify-center relative">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/logos/avatar-robot-chef.png"
+                alt="Robot Chef Asistente IA Le Chique"
+                className="w-12 h-12 object-contain scale-110 select-none group-hover:rotate-[-6deg] group-hover:scale-110 transition-transform duration-300"
+              />
+              {/* Capa de parpadeo sutil alineada al visor de ojos */}
+              <span
+                aria-hidden="true"
+                className="animate-chef-blink pointer-events-none absolute top-[43%] left-[31%] right-[31%] h-[3px] rounded-full bg-[#121316]/90"
+              />
+            </div>
+
+            {/* Punto indicador en línea */}
+            <span
+              aria-hidden="true"
+              className="absolute top-0.5 right-0.5 flex h-3 w-3"
             >
-              <circle
-                cx="32"
-                cy="32"
-                r="30"
-                fill="#191D26"
-                stroke="#D4AF37"
-                strokeWidth="1.75"
-              />
-              <path
-                d="M32 9L37.5 22.5L52 20.5L43 32L52 43.5L37.5 41.5L32 55L26.5 41.5L12 43.5L21 32L12 20.5L26.5 22.5L32 9Z"
-                fill="#F4F1EA"
-                stroke="#151820"
-                strokeWidth="1.5"
-                strokeLinejoin="round"
-              />
-              <g className="animate-michelin-blink">
-                <ellipse cx="27.5" cy="31" rx="2" ry="2.8" fill="#151820" />
-                <ellipse cx="36.5" cy="31" rx="2" ry="2.8" fill="#151820" />
-              </g>
-              <path
-                d="M28.5 36C29.7 37.5 34.3 37.5 35.5 36"
-                stroke="#151820"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-              />
-            </svg>
-          </div>
-        </button>
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+              <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-400 border-2 border-[#0E1015]" />
+            </span>
+          </button>
+        </div>
       )}
 
       {open && (
         <div className="fixed inset-0 md:inset-y-0 md:left-auto md:right-0 z-50 w-full md:max-w-md bg-[#151820]/95 backdrop-blur-xl text-[#F4F1EA] md:border-l border-white/10 flex flex-col shadow-2xl">
           <div className="border-b border-white/[0.08] px-5 py-4 flex items-center justify-between bg-[#191D26]">
-            <div className="flex items-center gap-2.5">
-              <Bot className="h-4 w-4 text-[#E5C76B]" />
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-full bg-[#121316] border border-[#E11D48]/40 overflow-hidden flex items-center justify-center shrink-0">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/logos/avatar-robot-chef.png"
+                  alt="Chef IA"
+                  className="w-7 h-7 object-contain scale-110 select-none"
+                />
+              </div>
               <div>
                 <p className="font-mono text-xs uppercase tracking-[0.18em] font-semibold text-[#F4F1EA]">
                   Asistente IA · Le Chique
@@ -379,18 +407,30 @@ export function AssistantDrawer({
                 menú o prueba tu suerte con Lucky Day.
               </p>
             ) : (
-              messages.map((m) => (
-                <div
-                  key={m.id}
-                  className={`rounded-2xl p-3.5 text-xs whitespace-pre-wrap leading-relaxed ${
-                    m.sender === "user"
-                      ? "bg-[#D4AF37] text-[#111317] ml-8 font-medium"
-                      : "bg-[#191D26] border border-white/[0.08] text-[#F4F1EA] mr-4"
-                  }`}
-                >
-                  {m.text}
-                </div>
-              ))
+              messages.map((m) =>
+                m.sender === "user" ? (
+                  <div
+                    key={m.id}
+                    className="rounded-2xl p-3.5 text-xs whitespace-pre-wrap leading-relaxed bg-[#D4AF37] text-[#111317] ml-8 font-medium"
+                  >
+                    {m.text}
+                  </div>
+                ) : (
+                  <div key={m.id} className="flex items-start gap-2.5 mr-4">
+                    <div className="w-8 h-8 rounded-full bg-[#121316] border border-[#E11D48]/35 overflow-hidden flex items-center justify-center shrink-0 mt-0.5">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src="/logos/avatar-robot-chef.png"
+                        alt="Chef IA"
+                        className="w-6 h-6 object-contain scale-110 select-none"
+                      />
+                    </div>
+                    <div className="flex-1 rounded-2xl p-3.5 text-xs whitespace-pre-wrap leading-relaxed bg-[#191D26] border border-white/[0.08] text-[#F4F1EA]">
+                      {m.text}
+                    </div>
+                  </div>
+                )
+              )
             )}
             {loading && (
               <p className="font-mono text-[10px] uppercase tracking-wider text-[#E5C76B]">
