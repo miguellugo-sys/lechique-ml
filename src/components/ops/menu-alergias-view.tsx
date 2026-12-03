@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ChangeEvent } from "react";
 import {
   ChevronDown,
   ChevronRight,
@@ -9,6 +9,7 @@ import {
   Save,
   Sparkles,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import { getSupabaseClient } from "@/lib/supabase";
@@ -247,10 +248,48 @@ export function MenuAlergiasView({
   }
 
   function handleDownloadJson() {
+    const sorted = [...draftMenu].sort((a, b) => a.orden - b.orden);
+    const menuComanda: Record<string, string[]> = {};
+    const dishById = new Map<string, MenuItem>();
+
+    for (const item of sorted) {
+      dishById.set(item.id, item);
+      const sec = item.seccion.trim() || "Degustación";
+      if (!menuComanda[sec]) menuComanda[sec] = [];
+      menuComanda[sec].push(item.platillo);
+    }
+
+    const plantillasAlergias: Record<
+      string,
+      { cambios: Record<string, string>; observaciones: string }
+    > = {};
+
+    for (const tpl of draftAllergies) {
+      const key = (tpl.keyword || tpl.alergia_limpia || "").trim();
+      if (!key) continue;
+      const cambios: Record<string, string> = {};
+      for (const [dishId, val] of Object.entries(
+        tpl.sustituciones_por_tiempo ?? {}
+      )) {
+        const cleanVal = typeof val === "string" ? val.trim() : "";
+        if (!cleanVal) continue;
+        const dish = dishById.get(dishId);
+        if (dish) {
+          cambios[dish.platillo] = cleanVal;
+        }
+      }
+      plantillasAlergias[key] = {
+        cambios,
+        observaciones: (tpl.sustitucion_sugerida ?? "")
+          .replace(/\b(cumpleaños|cumpleanos|aniversario|luna de miel)\b/gi, "")
+          .trim(),
+      };
+    }
+
     const payload = {
-      exported_at: new Date().toISOString(),
-      menu_items: [...draftMenu].sort((a, b) => a.orden - b.orden),
-      allergy_templates: draftAllergies,
+      fecha_respaldo: new Date().toISOString().slice(0, 10),
+      menu_comanda: menuComanda,
+      plantillas_alergias: plantillasAlergias,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
       type: "application/json",
@@ -258,11 +297,183 @@ export function MenuAlergiasView({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `lechique-menu-alergias-${new Date()
+    a.download = `lechique-respaldo-${new Date()
       .toISOString()
       .slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
+  }
+
+  async function handleImportJson(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setSaving(true);
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as {
+        menu_comanda?: Record<string, string[]>;
+        plantillas_alergias?: Record<
+          string,
+          { cambios?: Record<string, string>; observaciones?: string }
+        >;
+      };
+
+      let nextMenu = [...draftMenu].sort((a, b) => a.orden - b.orden);
+
+      if (
+        parsed.menu_comanda &&
+        typeof parsed.menu_comanda === "object" &&
+        !Array.isArray(parsed.menu_comanda)
+      ) {
+        const syncedMenu: MenuItem[] = [];
+        let orderCounter = 1;
+        for (const [seccion, dishes] of Object.entries(parsed.menu_comanda)) {
+          if (!Array.isArray(dishes)) continue;
+          for (const dishName of dishes) {
+            const cleanName = String(dishName ?? "").trim();
+            if (!cleanName) continue;
+            syncedMenu.push({
+              id: crypto.randomUUID(),
+              orden: orderCounter,
+              seccion: seccion.trim(),
+              platillo: cleanName,
+              alergenos: "",
+              descripcion: "",
+              activo: true,
+            });
+            orderCounter += 1;
+          }
+        }
+
+        if (syncedMenu.length > 0) {
+          await supabase.from("menu_items").delete().neq("id", "00000000-0000-0000-0000-000000000000");
+          const { error: insErr } = await supabase.from("menu_items").insert(
+            syncedMenu.map((m) => ({
+              id: m.id,
+              orden: m.orden,
+              seccion: m.seccion,
+              platillo: m.platillo,
+              descripcion: null,
+              activo: true,
+            }))
+          );
+          if (insErr) {
+            onNotify("error", `Error al importar menú: ${insErr.message}`);
+            return;
+          }
+          nextMenu = syncedMenu;
+          setDraftMenu(syncedMenu);
+        }
+      }
+
+      if (
+        parsed.plantillas_alergias &&
+        typeof parsed.plantillas_alergias === "object"
+      ) {
+        const importedTemplates: AllergyTemplate[] = [];
+        const existingByKey = new Map(
+          draftAllergies.map((a) => [a.keyword.trim().toLowerCase(), a])
+        );
+
+        for (const [rawKeyword, body] of Object.entries(
+          parsed.plantillas_alergias
+        )) {
+          const keyword = rawKeyword.trim();
+          if (!keyword) continue;
+          const cambios = body?.cambios ?? {};
+          const sustitucionesPorTiempo: Record<string, string> = {};
+          const affectedDishes: string[] = [];
+
+          for (const [dishName, replacement] of Object.entries(cambios)) {
+            const cleanRep = String(replacement ?? "").trim();
+            if (!cleanRep) continue;
+            affectedDishes.push(dishName);
+            const matchedDish = nextMenu.find(
+              (m) => m.platillo.trim().toLowerCase() === dishName.trim().toLowerCase()
+            );
+            if (matchedDish) {
+              sustitucionesPorTiempo[matchedDish.id] = cleanRep;
+            }
+          }
+
+          const cleanObs = String(body?.observaciones ?? "")
+            .replace(/\b(cumpleaños|cumpleanos|aniversario|luna de miel)\b/gi, "")
+            .replace(/\s{2,}/g, " ")
+            .trim();
+
+          const existing = existingByKey.get(keyword.toLowerCase());
+          importedTemplates.push({
+            id: existing?.id ?? crypto.randomUUID(),
+            keyword,
+            alergia_limpia: keyword,
+            sustitucion_sugerida:
+              cleanObs || Object.values(cambios)[0] || "",
+            sustituciones_por_tiempo: sustitucionesPorTiempo,
+            activo: true,
+          });
+        }
+
+        if (importedTemplates.length > 0) {
+          const fullRows = importedTemplates.map((t) => {
+            const rawChanges =
+              parsed.plantillas_alergias?.[t.keyword]?.cambios ?? {};
+            return {
+              id: t.id,
+              keyword: t.keyword,
+              alergia_limpia: t.alergia_limpia,
+              sustitucion_sugerida: t.sustitucion_sugerida,
+              sustituciones_por_tiempo: t.sustituciones_por_tiempo ?? {},
+              changes_map: rawChanges,
+              affected_dishes: Object.keys(rawChanges),
+              activo: true,
+            };
+          });
+
+          const { error: tplErr } = await supabase
+            .from("allergy_templates")
+            .upsert(fullRows);
+
+          if (tplErr) {
+            const retry = await supabase.from("allergy_templates").upsert(
+              importedTemplates.map((t) => ({
+                id: t.id,
+                keyword: t.keyword,
+                alergia_limpia: t.alergia_limpia,
+                sustitucion_sugerida: t.sustitucion_sugerida,
+                sustituciones_por_tiempo: t.sustituciones_por_tiempo ?? {},
+                activo: true,
+              }))
+            );
+            if (retry.error) {
+              onNotify("error", `Error al importar plantillas: ${retry.error.message}`);
+              return;
+            }
+          }
+          setDraftAllergies(importedTemplates);
+        }
+      }
+
+      await onAudit("menu_alergias.json_imported", null, {
+        file: file.name,
+        menu_count: nextMenu.length,
+      });
+      await onReloadMenuAndAllergies();
+      onNotify(
+        "info",
+        `Respaldo JSON importado: ${nextMenu.length} tiempos y ${Object.keys(parsed.plantillas_alergias ?? {}).length} plantillas.`
+      );
+    } catch (err) {
+      onNotify(
+        "error",
+        err instanceof Error
+          ? `JSON inválido: ${err.message}`
+          : "No se pudo leer el archivo JSON."
+      );
+    } finally {
+      setSaving(false);
+    }
   }
 
   function addEventItem() {
@@ -459,14 +670,26 @@ export function MenuAlergiasView({
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={handleDownloadJson}
-          className="rounded-full border border-white/[0.1] bg-white/[0.04] text-[#CBD5E1] px-4 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-white/[0.08] hover:text-[#F4F1EA] transition-all flex items-center gap-1.5 cursor-pointer"
-        >
-          <Download className="h-3.5 w-3.5" />
-          <span>Descargar Respaldo (JSON)</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="rounded-full border border-[#D4AF37]/30 bg-[#D4AF37]/10 text-[#E5C76B] px-4 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-[#D4AF37]/20 transition-all flex items-center gap-1.5 cursor-pointer">
+            <Upload className="h-3.5 w-3.5" />
+            <span>IMPORTAR RESPALDO JSON</span>
+            <input
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={(e) => void handleImportJson(e)}
+            />
+          </label>
+          <button
+            type="button"
+            onClick={handleDownloadJson}
+            className="rounded-full border border-white/[0.1] bg-white/[0.04] text-[#CBD5E1] px-4 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-white/[0.08] hover:text-[#F4F1EA] transition-all flex items-center gap-1.5 cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>EXPORTAR RESPALDO JSON</span>
+          </button>
+        </div>
       </div>
 
       {tab === "menu" ? (

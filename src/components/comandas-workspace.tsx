@@ -176,6 +176,7 @@ export function ComandasWorkspace({
         original_dish: string;
         replacement_dish: string;
       }>;
+      guest_profiles?: GuestProfile[];
     }>
   >([]);
   const [pdfTurno, setPdfTurno] = useState<Turno>("cena");
@@ -630,13 +631,29 @@ export function ComandasWorkspace({
           }
           const pdfBase64 = btoa(binary);
 
+          const templatesPayload = allergyTemplates
+            .filter((a) => a.activo)
+            .map((a) => {
+              const changesMap: Record<string, string> = {};
+              for (const [dishId, rep] of Object.entries(
+                a.sustituciones_por_tiempo ?? {}
+              )) {
+                if (typeof rep !== "string" || !rep.trim()) continue;
+                const dish = effectiveMenuItems.find((m) => m.id === dishId);
+                if (dish) changesMap[dish.platillo] = rep.trim();
+              }
+              return {
+                keyword: a.keyword,
+                changes_map: changesMap,
+              };
+            });
+
           const aiRes = await fetch("/api/ai/parse-opentable", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               pdfBase64,
-              menuItems: effectiveMenuItems,
-              allergyTemplates: allergyTemplates.filter((a) => a.activo),
+              allergyTemplates: templatesPayload,
             }),
           });
 
@@ -880,10 +897,30 @@ export function ComandasWorkspace({
       }
       const pdfBase64 = btoa(binary);
 
+      const templatesPayload = allergyTemplates
+        .filter((a) => a.activo)
+        .map((a) => {
+          const changesMap: Record<string, string> = {};
+          for (const [dishId, rep] of Object.entries(
+            a.sustituciones_por_tiempo ?? {}
+          )) {
+            if (typeof rep !== "string" || !rep.trim()) continue;
+            const dish = effectiveMenuItems.find((m) => m.id === dishId);
+            if (dish) changesMap[dish.platillo] = rep.trim();
+          }
+          return {
+            keyword: a.keyword,
+            changes_map: changesMap,
+          };
+        });
+
       const geminiRes = await fetch("/api/ai/parse-opentable", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pdfBase64 }),
+        body: JSON.stringify({
+          pdfBase64,
+          allergyTemplates: templatesPayload,
+        }),
       });
 
       const geminiJson = (await geminiRes.json()) as {
@@ -900,6 +937,12 @@ export function ComandasWorkspace({
           allergies?: string;
           celebrations?: string;
           notes?: string;
+          menu_changes?: Array<{
+            sort_order: number;
+            original_dish: string;
+            replacement_dish: string;
+          }>;
+          guest_profiles?: GuestProfile[];
         }>;
       };
 
@@ -933,7 +976,8 @@ export function ComandasWorkspace({
         ]
           .filter(Boolean)
           .join(" · "),
-        menu_changes: [],
+        menu_changes: r.menu_changes ?? [],
+        guest_profiles: r.guest_profiles ?? [],
       }));
 
       setPdfDetectedList(mapped);
@@ -977,13 +1021,15 @@ export function ComandasWorkspace({
           : [];
 
         const guestProfiles: GuestProfile[] =
-          labels.length > 0
-            ? labels.map((al, gIdx) => ({
-                guest_label: `Comensal ${gIdx + 1}`,
-                allergy: al,
-                changes: item.menu_changes ?? [],
-              }))
-            : [];
+          (item.guest_profiles ?? []).length > 0
+            ? (item.guest_profiles ?? [])
+            : labels.length > 0
+              ? labels.map((al, gIdx) => ({
+                  guest_label: `Comensal ${gIdx + 1}`,
+                  allergy: al,
+                  changes: item.menu_changes ?? [],
+                }))
+              : [];
 
         return {
           fecha,

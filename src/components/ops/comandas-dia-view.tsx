@@ -152,6 +152,62 @@ export function ComandasDiaView({
     return Array.from(map.entries());
   }, [activeMenu]);
 
+  function toggleTemplateChip(comanda: ShiftComanda, tpl: AllergyTemplate) {
+    const draft = getDraft(comanda);
+    const label = (tpl.keyword || tpl.alergia_limpia || "").trim();
+    if (!label) return;
+
+    const currentAllergies = [...(draft.alergias_limpias ?? [])];
+    const isActive = currentAllergies.some(
+      (a) => a.toLowerCase() === label.toLowerCase()
+    );
+
+    const nextSubs: Record<string, string> = { ...(draft.sustituciones ?? {}) };
+    const perCourse = tpl.sustituciones_por_tiempo ?? {};
+
+    if (!isActive) {
+      currentAllergies.push(label);
+      for (const [dishId, rawRep] of Object.entries(perCourse)) {
+        const cleanRep = typeof rawRep === "string" ? rawRep.trim() : "";
+        if (!cleanRep) continue;
+        const bodyRep = cleanRep.replace(/^\*\s*/, "");
+        const existing = (nextSubs[dishId] ?? "").trim();
+        if (!existing) {
+          nextSubs[dishId] = `* ${bodyRep}`;
+        } else {
+          const existingBody = existing.replace(/^\*\s*/, "");
+          if (!existingBody.toLowerCase().includes(bodyRep.toLowerCase())) {
+            nextSubs[dishId] = `* ${existingBody} / ${bodyRep}`;
+          }
+        }
+      }
+    } else {
+      const idx = currentAllergies.findIndex(
+        (a) => a.toLowerCase() === label.toLowerCase()
+      );
+      if (idx !== -1) currentAllergies.splice(idx, 1);
+
+      for (const [dishId, rawRep] of Object.entries(perCourse)) {
+        const cleanRep = typeof rawRep === "string" ? rawRep.trim() : "";
+        if (!cleanRep) continue;
+        const bodyRep = cleanRep.replace(/^\*\s*/, "").toLowerCase();
+        const existing = (nextSubs[dishId] ?? "").trim();
+        if (!existing) continue;
+        const parts = existing
+          .replace(/^\*\s*/, "")
+          .split(/\s*\/\s*/)
+          .map((p) => p.trim())
+          .filter((p) => p && p.toLowerCase() !== bodyRep);
+        nextSubs[dishId] = parts.length > 0 ? `* ${parts.join(" / ")}` : "";
+      }
+    }
+
+    updateDraft(comanda.id, {
+      alergias_limpias: currentAllergies,
+      sustituciones: nextSubs,
+    });
+  }
+
   function chunkComandasBy3(list: ShiftComanda[]): ShiftComanda[][] {
     const pages: ShiftComanda[][] = [];
     for (let i = 0; i < list.length; i += 3) {
@@ -716,6 +772,40 @@ export function ComandasDiaView({
                             </div>
                           </div>
                         ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Barra de burbujas/chips interactivos de Plantillas de Alergias */}
+                  {allergyTemplates.filter((t) => t.activo && t.keyword.trim()).length >
+                    0 && (
+                    <div className="space-y-2">
+                      <p className="font-mono text-[10px] uppercase tracking-[0.16em] font-semibold text-[#9CA3AF]">
+                        Plantillas Rápidas (1 Clic)
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {allergyTemplates
+                          .filter((t) => t.activo && t.keyword.trim())
+                          .map((tpl) => {
+                            const label = tpl.keyword.trim();
+                            const isChipActive = (
+                              draft.alergias_limpias ?? []
+                            ).some((a) => a.toLowerCase() === label.toLowerCase());
+                            return (
+                              <button
+                                key={tpl.id}
+                                type="button"
+                                onClick={() => toggleTemplateChip(comanda, tpl)}
+                                className={`rounded-full px-3 py-1 font-mono text-[10px] uppercase tracking-wider border transition-all cursor-pointer ${
+                                  isChipActive
+                                    ? "bg-[#D4AF37]/20 text-[#E5C76B] border-[#D4AF37]/50 shadow-sm"
+                                    : "bg-[#191D26] text-[#CBD5E1] border-white/[0.08] hover:border-[#D4AF37]/40 hover:text-[#F4F1EA]"
+                                }`}
+                              >
+                                {isChipActive ? `✓ ${label}` : `+ ${label}`}
+                              </button>
+                            );
+                          })}
                       </div>
                     </div>
                   )}

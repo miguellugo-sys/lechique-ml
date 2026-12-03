@@ -1,6 +1,191 @@
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenAI, Type } from "@google/genai";
 
+interface IncomingAllergyTemplate {
+  keyword: string;
+  changes_map: Record<string, string>;
+}
+
+interface ParsedReservation {
+  folio?: string;
+  reservation_time: string;
+  guest_name: string;
+  pax: number;
+  table_number?: string;
+  category?: string;
+  room_number?: string;
+  allergies?: string;
+  celebrations?: string;
+  notes?: string;
+  menu_changes?: Array<{
+    original_dish: string;
+    replacement_dish: string;
+    sort_order?: number;
+  }>;
+  guest_profiles?: Array<{
+    guest_label: string;
+    allergy: string;
+    changes: Array<{
+      sort_order: number;
+      original_dish: string;
+      replacement_dish: string;
+    }>;
+  }>;
+}
+
+function normalizeText(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
+
+function withAsteriskPrefix(text: string): string {
+  const clean = text.trim();
+  if (!clean) return "";
+  return clean.startsWith("*") ? clean : `* ${clean}`;
+}
+
+function matchAllergiesToTemplates(
+  allergiesRaw: string,
+  templates: IncomingAllergyTemplate[]
+): {
+  menu_changes: Array<{
+    original_dish: string;
+    replacement_dish: string;
+    sort_order: number;
+  }>;
+  guest_profiles: Array<{
+    guest_label: string;
+    allergy: string;
+    changes: Array<{
+      sort_order: number;
+      original_dish: string;
+      replacement_dish: string;
+    }>;
+  }>;
+} {
+  const cleanAllergies = allergiesRaw.trim();
+  if (!cleanAllergies || templates.length === 0) {
+    return { menu_changes: [], guest_profiles: [] };
+  }
+
+  const segments = cleanAllergies
+    .split(/[\/,;\n]+|\s+y\s+/i)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const matchedTemplates: Array<{
+    segment: string;
+    tpl: IncomingAllergyTemplate;
+  }> = [];
+
+  for (const seg of segments) {
+    const normSeg = normalizeText(seg);
+    const found = templates.find((t) => {
+      const kw = normalizeText(t.keyword.trim());
+      if (!kw) return false;
+      if (normSeg.includes(kw)) return true;
+      // Coincidencia semántica básica para variantes comunes
+      if (kw === "no cerdo" && (normSeg.includes("cerdo") || normSeg.includes("pork"))) {
+        return true;
+      }
+      if (
+        kw === "camaron" &&
+        (normSeg.includes("camaron") || normSeg.includes("shrimp"))
+      ) {
+        return true;
+      }
+      if (
+        kw === "no gluten" &&
+        (normSeg.includes("gluten") || normSeg.includes("celiac"))
+      ) {
+        return true;
+      }
+      if (
+        kw === "vegetariano" &&
+        (normSeg.includes("vegetarian") || normSeg.includes("vegan"))
+      ) {
+        return true;
+      }
+      if (
+        kw === "nada de mar" &&
+        (normSeg.includes("marisco") ||
+          normSeg.includes("pescado") ||
+          normSeg.includes("shellfish") ||
+          normSeg.includes("seafood"))
+      ) {
+        return true;
+      }
+      return false;
+    });
+
+    if (found) {
+      matchedTemplates.push({ segment: seg, tpl: found });
+    }
+  }
+
+  if (matchedTemplates.length === 0) {
+    return { menu_changes: [], guest_profiles: [] };
+  }
+
+  const dishChangesMap = new Map<string, string[]>();
+  const guestProfiles: Array<{
+    guest_label: string;
+    allergy: string;
+    changes: Array<{
+      sort_order: number;
+      original_dish: string;
+      replacement_dish: string;
+    }>;
+  }> = [];
+
+  matchedTemplates.forEach(({ segment, tpl }, idx) => {
+    const gpChanges: Array<{
+      sort_order: number;
+      original_dish: string;
+      replacement_dish: string;
+    }> = [];
+
+    let dishIdx = 1;
+    for (const [dishName, rep] of Object.entries(tpl.changes_map ?? {})) {
+      const cleanRep = withAsteriskPrefix(rep);
+      if (!cleanRep) continue;
+      gpChanges.push({
+        sort_order: dishIdx,
+        original_dish: dishName,
+        replacement_dish: cleanRep,
+      });
+
+      const list = dishChangesMap.get(dishName) ?? [];
+      list.push(
+        matchedTemplates.length > 1
+          ? `${cleanRep.replace(/^\*\s*/, "")} (${tpl.keyword})`
+          : cleanRep
+      );
+      dishChangesMap.set(dishName, list);
+      dishIdx += 1;
+    }
+
+    guestProfiles.push({
+      guest_label: `Comensal ${idx + 1}`,
+      allergy: segment,
+      changes: gpChanges,
+    });
+  });
+
+  const menuChanges = Array.from(dishChangesMap.entries()).map(
+    ([dishName, reps], idx) => ({
+      sort_order: idx + 1,
+      original_dish: dishName,
+      replacement_dish:
+        reps.length > 1 ? `* ${reps.join(" / ")}` : withAsteriskPrefix(reps[0]),
+    })
+  );
+
+  return { menu_changes: menuChanges, guest_profiles: guestProfiles };
+}
+
 export async function POST(req: NextRequest) {
   try {
     if (!process.env.GEMINI_API_KEY) {
@@ -12,8 +197,9 @@ export async function POST(req: NextRequest) {
 
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
-    const { pdfBase64 } = (await req.json()) as {
+    const { pdfBase64, allergyTemplates = [] } = (await req.json()) as {
       pdfBase64?: string;
+      allergyTemplates?: IncomingAllergyTemplate[];
     };
 
     if (!pdfBase64) {
@@ -22,6 +208,13 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
+
+    const catalogText =
+      allergyTemplates.length > 0
+        ? `\nCATÁLOGO DE PLANTILLAS DE ALERGIAS DISPONIBLES:\n${allergyTemplates
+            .map((t) => `- ${t.keyword}`)
+            .join("\n")}`
+        : "";
 
     const prompt = `
 Eres el sistema operativo de alta gastronomía de Le Chique (Guía Michelin, Riviera Maya).
@@ -40,7 +233,7 @@ REGLAS ESTRICTAS PARA EL REPORTE OPENTABLE DE LE CHIQUE:
 7. "celebrations": ÚNICAMENTE lo que venga bajo "Eventos especiales" o "CELEBRACIONES:" (ej. "Aniversario", "Luna de miel", "Cumpleaños"). Si no hay evento especial, deja "celebrations" vacío ("").
 8. "category": "HUÉSPED XCARET" si menciona habitación ("Hab 4460", "Hab 3611") o PMS/huésped, o "PREFERENTE" si es externo/MDC.
 9. "room_number": número de habitación si aparece ("4460", "3611"), o "".
-10. "notes": notas administrativas ("MDC 25%", "LP. AUT", "Waiver ok", "Pendiente waiver", etc.), NUNCA en "allergies".
+10. "notes": notas administrativas ("MDC 25%", "LP. AUT", "Waiver ok", "Pendiente waiver", etc.), NUNCA en "allergies".${catalogText}
 `;
 
     const response = await ai.models.generateContent({
@@ -94,8 +287,27 @@ REGLAS ESTRICTAS PARA EL REPORTE OPENTABLE DE LE CHIQUE:
       },
     });
 
-    const parsed = JSON.parse(response.text || '{"reservations":[]}');
-    return NextResponse.json(parsed);
+    const parsed = JSON.parse(response.text || '{"reservations":[]}') as {
+      service_summary?: string;
+      reservations?: ParsedReservation[];
+    };
+
+    const enrichedReservations = (parsed.reservations ?? []).map((r) => {
+      const matched = matchAllergiesToTemplates(
+        r.allergies ?? "",
+        allergyTemplates
+      );
+      return {
+        ...r,
+        menu_changes: matched.menu_changes,
+        guest_profiles: matched.guest_profiles,
+      };
+    });
+
+    return NextResponse.json({
+      service_summary: parsed.service_summary,
+      reservations: enrichedReservations,
+    });
   } catch (error) {
     console.error("Error en parse-opentable con Gemini:", error);
     const detail =
