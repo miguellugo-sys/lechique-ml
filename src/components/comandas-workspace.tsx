@@ -31,6 +31,8 @@ import { BrandLogos } from "@/components/brand-logos";
 import { EditorialFooter } from "@/components/editorial-footer";
 import {
   resolveDishChangesForReservation,
+  sanitizeAllergyList,
+  sanitizeAllergyText,
   withAsteriskPrefix,
 } from "@/lib/allergyResolver";
 import { AssistantDrawer } from "@/components/ops/assistant-drawer";
@@ -730,24 +732,19 @@ export function ComandasWorkspace({
 
     const candidates = comandas
       .map((c) => {
-        const fromArr = (c.alergias_limpias ?? []).filter(Boolean).join(", ");
+        const fromArr = sanitizeAllergyList(c.alergias_limpias).join(", ");
         const fromGps = (c.guest_profiles ?? [])
-          .map((g) => g.allergy)
+          .map((g) => sanitizeAllergyText(g.allergy))
           .filter(Boolean)
           .join(", ");
-        const fromNotes =
-          c.notas &&
-          /alerg|sin |cerdo|camaron|gluten|vegan|pork|marisco|lacte|pescado|pulpo|res|queso|alcohol|cebolla|hongo|miel/i.test(
-            c.notas
-          )
-            ? c.notas
-            : "";
         const rawExtra = c as typeof c & {
           alergias?: string | null;
           allergies?: string | null;
         };
-        const allergiesText =
-          rawExtra.alergias || rawExtra.allergies || fromArr || fromGps || fromNotes;
+        const rawDirect = sanitizeAllergyText(
+          rawExtra.alergias || rawExtra.allergies
+        );
+        const allergiesText = rawDirect || fromArr || fromGps;
         return { comanda: c, allergiesText: allergiesText.trim() };
       })
       .filter((item) => item.allergiesText.length > 0);
@@ -1046,16 +1043,23 @@ export function ComandasWorkspace({
           );
           if (matched && val) subs[matched.id] = val;
         }
-        const labels = item.allergies
-          ? item.allergies
+        const cleanAllergies = sanitizeAllergyText(item.allergies);
+        const labels = cleanAllergies
+          ? cleanAllergies
               .split(/\/\/|,/)
-              .map((s) => s.trim())
+              .map((s) => sanitizeAllergyText(s))
               .filter(Boolean)
           : resolvedLocal.matchedTemplates;
 
+        const cleanIncomingGps = (item.guest_profiles ?? []).filter(
+          (gp) => sanitizeAllergyText(gp.allergy).length > 0
+        );
         const guestProfiles: GuestProfile[] =
-          (item.guest_profiles ?? []).length > 0
-            ? (item.guest_profiles ?? [])
+          cleanIncomingGps.length > 0
+            ? cleanIncomingGps.map((gp) => ({
+                ...gp,
+                allergy: sanitizeAllergyText(gp.allergy),
+              }))
             : labels.length > 0
               ? labels.map((al, gIdx) => ({
                   guest_label: `Comensal ${gIdx + 1}`,
@@ -1077,8 +1081,8 @@ export function ComandasWorkspace({
           habitacion: item.room_number || null,
           celebraciones: item.celebrations || null,
           guest_profiles: guestProfiles,
-          alergias: item.allergies || null,
-          allergies: item.allergies || null,
+          alergias: cleanAllergies || null,
+          allergies: cleanAllergies || null,
           alergias_limpias: labels,
           cambios_aplicados: Math.max(
             Object.keys(subs).length,

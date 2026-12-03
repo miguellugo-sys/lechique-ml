@@ -2,6 +2,7 @@ import { GoogleGenAI, Type } from "@google/genai";
 import { createClient } from "@/lib/supabase/server";
 import {
   resolveDishChangesForReservation,
+  sanitizeAllergyText,
   withAsteriskPrefix,
 } from "@/lib/allergyResolver";
 
@@ -426,8 +427,11 @@ REGLAS ESTRICTAS:
   }
 
   return params.reservations.map((res) => {
-    const rawAllergies = (res.allergies ?? "").trim();
-    if (!rawAllergies && !(res.guest_profiles ?? []).length) {
+    const rawAllergies = sanitizeAllergyText(res.allergies ?? "");
+    const cleanGps = (res.guest_profiles ?? []).filter(
+      (gp) => sanitizeAllergyText(gp.allergy).length > 0
+    );
+    if (!rawAllergies && cleanGps.length === 0) {
       return {
         id: res.id,
         guest_name: res.guest_name,

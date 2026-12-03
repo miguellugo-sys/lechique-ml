@@ -22,6 +22,10 @@ import {
   UtensilsCrossed,
 } from "lucide-react";
 import { BrandLogos } from "@/components/brand-logos";
+import {
+  sanitizeAllergyList,
+  sanitizeAllergyText,
+} from "@/lib/allergyResolver";
 import { CapturaCierreView } from "@/components/ops/captura-cierre-view";
 import { DashboardHistoricoView } from "@/components/ops/dashboard-historico-view";
 import { MenuAlergiasView } from "@/components/ops/menu-alergias-view";
@@ -113,14 +117,12 @@ export function MobileServiceView({
     const mesas = comandas.length;
     const pax = comandas.reduce((s, c) => s + (c.pax || 0), 0);
     const alergias = comandas.reduce((s, c) => {
-      const gpCount = (c.guest_profiles ?? []).length;
-      if (gpCount > 0) return s + gpCount;
-      const hasNote =
-        (c.alergias_limpias ?? []).length > 0 ||
-        Boolean(
-          c.notas && /alerg|sin |vegan|celiac|marisco|gluten/i.test(c.notas)
-        );
-      return s + (hasNote ? 1 : 0);
+      const gps = (c.guest_profiles ?? []).filter(
+        (gp) => sanitizeAllergyText(gp.allergy).length > 0
+      );
+      if (gps.length > 0) return s + gps.length;
+      const cleanList = sanitizeAllergyList(c.alergias_limpias);
+      return s + (cleanList.length > 0 ? 1 : 0);
     }, 0);
     const celebraciones = comandas.filter(
       (c) =>
@@ -137,11 +139,9 @@ export function MobileServiceView({
     return comandas.filter((c) => {
       if (filter === "alergias") {
         return (
-          (c.guest_profiles ?? []).length > 0 ||
-          (c.alergias_limpias ?? []).length > 0 ||
-          Boolean(
-            c.notas && /alerg|sin |vegan|celiac|marisco|gluten/i.test(c.notas)
-          )
+          (c.guest_profiles ?? []).some(
+            (gp) => sanitizeAllergyText(gp.allergy).length > 0
+          ) || sanitizeAllergyList(c.alergias_limpias).length > 0
         );
       }
       if (filter === "celebraciones") {
@@ -387,16 +387,20 @@ export function MobileServiceView({
                                   {celebrationText}
                                 </span>
                               )}
-                              {((c.alergias_limpias ?? []).length > 0 ||
-                                guestProfiles.length > 0) && (
+                              {(sanitizeAllergyList(c.alergias_limpias).length > 0 ||
+                                guestProfiles.some(
+                                  (g) => sanitizeAllergyText(g.allergy).length > 0
+                                )) && (
                                 <span className="rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/25 px-2 py-0.5 inline-flex items-center gap-1">
                                   <AlertTriangle className="h-2.5 w-2.5" />
                                   <span>
-                                    {(c.alergias_limpias ?? [])
-                                      .filter(Boolean)
-                                      .join(", ") ||
+                                    {sanitizeAllergyList(
+                                      c.alergias_limpias
+                                    ).join(", ") ||
                                       guestProfiles
-                                        .map((g) => g.allergy)
+                                        .map((g) =>
+                                          sanitizeAllergyText(g.allergy)
+                                        )
                                         .filter(Boolean)
                                         .join(", ")}
                                   </span>

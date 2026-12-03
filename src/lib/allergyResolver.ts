@@ -10,6 +10,70 @@ export interface BuiltinAllergyTemplate {
   cambios: Record<string, string>;
 }
 
+const ADMIN_NOISE_REGEX =
+  /\b(pms\s*:|celebraci[oó]n\s*:|celebrations?\s*:|eventos?\s+especiales|ligas?\s+de\s+pago|excepci[oó]n\s+de\s+que\s+pague|excepcion\s+de\s+pago|waiver|lp\.?\s*aut|sin\s+alergias|sin\s+cambios|no\s+menciona|ninguna\s+alergia|no\s+allergies)\b/i;
+
+/**
+ * Limpia frases de celebración ("luna de miel" / "honeymoon") y bloques administrativos
+ * (PMS, Waiver, ligas de pago, N/A, SIN ALERGIAS, etc.) antes de mostrar o resolver alergias.
+ * Si no queda ninguna restricción alimentaria real, devuelve "".
+ */
+export function sanitizeAllergyText(text?: string | null): string {
+  if (!text || typeof text !== "string") return "";
+
+  const preCleaned = text
+    .replace(/\bluna\s+de\s+miel\b/gi, " ")
+    .replace(/\bhoneymoon\b/gi, " ")
+    .replace(/\bn\s*\/\s*a\b/gi, " ")
+    .trim();
+
+  if (!preCleaned) return "";
+
+  const rawSegments = preCleaned
+    .split(/[·|;\n]+|\/\/|,/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const kept: string[] = [];
+  for (const seg of rawSegments) {
+    const normSeg = seg
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .trim();
+
+    if (!normSeg) continue;
+    if (ADMIN_NOISE_REGEX.test(normSeg)) continue;
+    if (/^(na|n\/a|ninguna|ninguno|none|sin\s+restricciones)$/i.test(normSeg)) {
+      continue;
+    }
+
+    // Limpiar posibles restos de "Celebración:" o "PMS:" al inicio si vinieran pegados
+    const cleanSeg = seg
+      .replace(/\bluna\s+de\s+miel\b/gi, "")
+      .replace(/\bhoneymoon\b/gi, "")
+      .trim();
+
+    if (cleanSeg) {
+      kept.push(cleanSeg);
+    }
+  }
+
+  return kept.join(", ");
+}
+
+export function sanitizeAllergyList(items?: string[] | null): string[] {
+  if (!Array.isArray(items) || items.length === 0) return [];
+  const out: string[] = [];
+  for (const item of items) {
+    const cleaned = sanitizeAllergyText(item);
+    if (cleaned && !out.includes(cleaned)) {
+      out.push(cleaned);
+    }
+  }
+  return out;
+}
+
 export const DEFAULT_ALLERGY_TEMPLATES: BuiltinAllergyTemplate[] = [
   {
     keyword: "camaron",
@@ -235,12 +299,31 @@ function matchSegmentToTemplate(
   segment: string,
   templates: MergedTemplate[]
 ): MergedTemplate | null {
-  const norm = normalizeText(segment).replace(/^\d+\s+/, "");
+  const sanitized = sanitizeAllergyText(segment);
+  if (!sanitized) return null;
+
+  const norm = normalizeText(sanitized)
+    .replace(/\b(luna de miel|honeymoon)\b/g, " ")
+    .replace(/^\d+\s+/, "")
+    .trim();
   if (!norm) return null;
+  if (/\b(sin cambios|sin alergias|no menciona|ninguna)\b/.test(norm)) {
+    return null;
+  }
 
   const exact = templates.find((t) => {
     const kw = normalizeText(t.keyword);
-    return kw && (norm === kw || norm.includes(kw));
+    if (!kw) return false;
+    if (kw === "miel de abeja") {
+      return (
+        norm === kw ||
+        /\b(miel de abeja|sin miel|no miel|no come miel|alergia a la miel|alergia miel)\b/.test(
+          norm
+        ) ||
+        /\bmiel\b/.test(norm)
+      );
+    }
+    return norm === kw || norm.includes(kw);
   });
   if (exact) return exact;
 
@@ -296,7 +379,12 @@ function matchSegmentToTemplate(
   if (/\b(vegetarian|vegetariano|vegetariana|vegano|vegana|vegan)\b/.test(norm)) {
     return findByKw("vegetariano");
   }
-  if (/\b(miel|honey)\b/.test(norm)) {
+  if (
+    /\b(miel de abeja|sin miel|no miel|no come miel|alergia a la miel|alergia miel)\b/.test(
+      norm
+    ) ||
+    /\bmiel\b/.test(norm)
+  ) {
     return findByKw("miel de abeja");
   }
 
@@ -351,37 +439,28 @@ export function resolveDishChangesForReservation(
 ): ResolvedChangesOutput {
   const templates = mergeTemplates(templatesInput, menuItems);
 
-  // 1. Extraer texto de alergias de la reserva
+  // 1. Extraer texto de alergias ÚNICAMENTE de campos de alergia sanitizados
+  // PROHIBIDO leer notas, notes, celebraciones o celebrations para detectar alergias.
   const allergySources: string[] = [];
   if (Array.isArray(reservation.alergias_limpias)) {
-    allergySources.push(...reservation.alergias_limpias.filter(Boolean));
+    for (const item of sanitizeAllergyList(reservation.alergias_limpias)) {
+      allergySources.push(item);
+    }
   }
-  if (typeof reservation.allergies === "string" && reservation.allergies.trim()) {
-    allergySources.push(reservation.allergies.trim());
+  if (typeof reservation.allergies === "string") {
+    const clean = sanitizeAllergyText(reservation.allergies);
+    if (clean) allergySources.push(clean);
   }
-  if (typeof reservation.alergias === "string" && reservation.alergias.trim()) {
-    allergySources.push(reservation.alergias.trim());
+  if (typeof reservation.alergias === "string") {
+    const clean = sanitizeAllergyText(reservation.alergias);
+    if (clean) allergySources.push(clean);
   }
 
   const gps =
     reservation.guest_profiles ?? reservation.perfiles_comensales ?? [];
   for (const gp of gps) {
-    if (gp?.allergy?.trim()) allergySources.push(gp.allergy.trim());
-  }
-
-  if (
-    allergySources.length === 0 &&
-    typeof reservation.notas === "string" &&
-    reservation.notas.trim()
-  ) {
-    const note = reservation.notas;
-    if (
-      /\b(alerg|cerdo|puerco|pork|camaron|shrimp|gluten|celiac|queso|lacte|alcohol|res|pulpo|ostras|conchas|pescado|marisco|cebolla|hongo|champinon|vegetarian|vegan|miel)\b/i.test(
-        note
-      )
-    ) {
-      allergySources.push(note);
-    }
+    const clean = sanitizeAllergyText(gp?.allergy);
+    if (clean) allergySources.push(clean);
   }
 
   const rawAllergyText = allergySources.join(", ");

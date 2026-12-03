@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenAI, Type } from "@google/genai";
+import { sanitizeAllergyText } from "@/lib/allergyResolver";
 import {
   resolveMenuChangesWithAI,
   type ResolverAllergyTemplate,
@@ -237,13 +238,14 @@ REGLAS ESTRICTAS PARA EL REPORTE OPENTABLE DE LE CHIQUE:
 3. "guest_name": nombre completo del titular de la reserva.
 4. "pax": entero exacto de comensales de esa mesa (ej. 2, 3, 4).
 5. "table_number": número de mesa exacto que aparece junto al nombre (ej. "50", "51", "20", "40", "11", "14", "12", "30", "41", "21"). Si no aparece, "".
-6. "allergies": ÚNICAMENTE lo que venga bajo "Preferencias de comida y bebida" o menciones explícitas de alergias/dietas (ej. "1 no come cerdo", "1 alergia a camaron crudo").
-   - Si dice "N/A", "NO MENCIONA", "SIN ALERGIAS" o no hay restricción real, deja "allergies" vacío ("").
+6. "allergies": ÚNICAMENTE restricciones alimentarias o alergias reales que vengan bajo "Preferencias de comida y bebida" (ej. "1 no come cerdo", "1 alergia a camaron crudo", "sin gluten", "vegetariano").
+   - PROHIBIDO incluir en "allergies" notas de "PMS:", "Celebración:", "Luna de miel", "Eventos especiales", "ligas de pago", "excepción de que pague", "Waiver", "LP. AUT", "SIN ALERGIAS", "NO MENCIONA" o "N/A".
+   - Si no hay restricción alimentaria real, deja "allergies" completamente vacío ("").
    - JAMÁS inventes ni calcules textos como "24 comensales" o "38 comensales".
-7. "celebrations": ÚNICAMENTE lo que venga bajo "Eventos especiales" o "CELEBRACIONES:" (ej. "Aniversario", "Luna de miel", "Cumpleaños"). Si no hay evento especial, deja "celebrations" vacío ("").
+7. "celebrations": ÚNICAMENTE lo que venga bajo "Eventos especiales" o "CELEBRACIONES:" (ej. "Aniversario", "Luna de miel", "Cumpleaños"). "Luna de miel" SIEMPRE va aquí y NUNCA en "allergies". Si no hay evento especial, deja "celebrations" vacío ("").
 8. "category": "HUÉSPED XCARET" si menciona habitación ("Hab 4460", "Hab 3611") o PMS/huésped, o "PREFERENTE" si es externo/MDC.
 9. "room_number": número de habitación si aparece ("4460", "3611"), o "".
-10. "notes": notas administrativas ("MDC 25%", "LP. AUT", "Waiver ok", "Pendiente waiver", etc.), NUNCA en "allergies".${catalogText}
+10. "notes": ÚNICAMENTE notas administrativas ("PMS: ...", "ligas de pago", "excepción de que pague", "MDC 25%", "LP. AUT", "Waiver ok", "Pendiente waiver", etc.), NUNCA en "allergies".${catalogText}
 `;
 
     const response = await ai.models.generateContent({
@@ -302,7 +304,10 @@ REGLAS ESTRICTAS PARA EL REPORTE OPENTABLE DE LE CHIQUE:
       reservations?: ParsedReservation[];
     };
 
-    const rawReservations = parsed.reservations ?? [];
+    const rawReservations = (parsed.reservations ?? []).map((r) => ({
+      ...r,
+      allergies: sanitizeAllergyText(r.allergies ?? ""),
+    }));
     const resolverTemplates: ResolverAllergyTemplate[] = allergyTemplates.map(
       (t) => ({
         keyword: t.keyword,
@@ -315,7 +320,7 @@ REGLAS ESTRICTAS PARA EL REPORTE OPENTABLE DE LE CHIQUE:
         id: r.folio || String(idx),
         guest_name: r.guest_name,
         pax: Number(r.pax) || 2,
-        allergies: r.allergies ?? "",
+        allergies: r.allergies,
         table_number: r.table_number ?? "",
       })),
       allergyTemplates: resolverTemplates,
@@ -323,6 +328,14 @@ REGLAS ESTRICTAS PARA EL REPORTE OPENTABLE DE LE CHIQUE:
     });
 
     const enrichedReservations = rawReservations.map((r, idx) => {
+      if (!r.allergies) {
+        return {
+          ...r,
+          allergies: "",
+          menu_changes: [],
+          guest_profiles: [],
+        };
+      }
       const resMatch = resolvedList[idx];
       if (
         resMatch &&

@@ -24,6 +24,8 @@ import {
 import { BrandLogos } from "@/components/brand-logos";
 import {
   resolveDishChangesForReservation,
+  sanitizeAllergyList,
+  sanitizeAllergyText,
   type ResolvedChangesOutput,
 } from "@/lib/allergyResolver";
 import {
@@ -310,16 +312,19 @@ export function ComandasDiaView({
       const h = (c.hora || "20:00").trim();
       waveCounts.set(h, (waveCounts.get(h) ?? 0) + (c.pax || 0));
 
-      const gps = c.guest_profiles ?? [];
-      const alList = (c.alergias_limpias ?? []).filter(Boolean);
+      const gps = (c.guest_profiles ?? []).filter(
+        (gp) => sanitizeAllergyText(gp.allergy).length > 0
+      );
+      const alList = sanitizeAllergyList(c.alergias_limpias);
       if (alList.length > 0 || gps.length > 0) {
         allergyTables += 1;
         for (const a of alList) {
           if (!allergyChips.includes(a)) allergyChips.push(a);
         }
         for (const gp of gps) {
-          if (gp.allergy && !allergyChips.includes(gp.allergy)) {
-            allergyChips.push(gp.allergy);
+          const cleanGp = sanitizeAllergyText(gp.allergy);
+          if (cleanGp && !allergyChips.includes(cleanGp)) {
+            allergyChips.push(cleanGp);
           }
         }
       }
@@ -341,8 +346,10 @@ export function ComandasDiaView({
     const q = searchQuery.trim().toLowerCase();
     return comandas.filter((c) => {
       const hasAllergy =
-        (c.alergias_limpias ?? []).filter(Boolean).length > 0 ||
-        (c.guest_profiles ?? []).length > 0;
+        sanitizeAllergyList(c.alergias_limpias).length > 0 ||
+        (c.guest_profiles ?? []).some(
+          (gp) => sanitizeAllergyText(gp.allergy).length > 0
+        );
       const hasCeleb = Boolean(c.celebraciones?.trim());
 
       if (filterTab === "alergias" && !hasAllergy) return false;
@@ -396,13 +403,15 @@ export function ComandasDiaView({
         xcaretTables += 1;
       }
 
-      const gps = c.guest_profiles ?? [];
-      const alList = (c.alergias_limpias ?? []).filter(Boolean);
+      const gps = (c.guest_profiles ?? []).filter(
+        (gp) => sanitizeAllergyText(gp.allergy).length > 0
+      );
+      const alList = sanitizeAllergyList(c.alergias_limpias);
 
       if (gps.length > 0) {
         allergyPaxCount += Math.min(c.pax || 0, gps.length);
         for (const gp of gps) {
-          const label = (gp.allergy || "").trim();
+          const label = sanitizeAllergyText(gp.allergy);
           if (!label) continue;
           allergyMap.set(label, (allergyMap.get(label) ?? 0) + 1);
         }
@@ -911,9 +920,9 @@ export function ComandasDiaView({
             </thead>
             <tbody className="divide-y divide-slate-200">
               {filteredComandas.map((c) => {
-                const allergyText = (c.alergias_limpias ?? [])
-                  .filter(Boolean)
-                  .join(", ");
+                const allergyText = sanitizeAllergyList(c.alergias_limpias).join(
+                  ", "
+                );
                 const modCount = Object.values(
                   resolvedByComandaId.get(c.id)?.byDishId ??
                     c.sustituciones ??
@@ -1006,13 +1015,13 @@ export function ComandasDiaView({
                     {list.map((c) => {
                       const isExpanded = Boolean(expandedComandas[c.id]);
                       const draft = getDraft(c);
-                      const gps = draft.guest_profiles ?? [];
+                      const gps = (draft.guest_profiles ?? []).filter(
+                        (gp) => sanitizeAllergyText(gp.allergy).length > 0
+                      );
                       const allergyText =
-                        (draft.alergias_limpias ?? [])
-                          .filter(Boolean)
-                          .join(", ") ||
+                        sanitizeAllergyList(draft.alergias_limpias).join(", ") ||
                         gps
-                          .map((g) => g.allergy)
+                          .map((g) => sanitizeAllergyText(g.allergy))
                           .filter(Boolean)
                           .join(", ") ||
                         "";
@@ -1855,7 +1864,10 @@ export function ComandasDiaView({
                 className="grid grid-cols-1 md:grid-cols-3 print:grid-cols-3 gap-3 break-after-page"
               >
                 {pageGroup.map((c) => {
-                  const gps = c.guest_profiles ?? [];
+                  const gps = (c.guest_profiles ?? []).filter(
+                    (gp) => sanitizeAllergyText(gp.allergy).length > 0
+                  );
+                  const cleanAlList = sanitizeAllergyList(c.alergias_limpias);
                   const celeb = c.celebraciones?.trim();
 
                   return (
@@ -1908,9 +1920,11 @@ export function ComandasDiaView({
                       <div className="border-t border-black pt-1.5 font-mono text-[9px] space-y-0.5 min-h-[28px]">
                         <p className="font-bold">OBSERVACIONES:</p>
                         {gps.length > 0 ? (
-                          gps.map((gp, i) => <p key={i}>{gp.allergy}</p>)
-                        ) : (c.alergias_limpias ?? []).length > 0 ? (
-                          <p>{c.alergias_limpias?.join(" / ")}</p>
+                          gps.map((gp, i) => (
+                            <p key={i}>{sanitizeAllergyText(gp.allergy)}</p>
+                          ))
+                        ) : cleanAlList.length > 0 ? (
+                          <p>{cleanAlList.join(" / ")}</p>
                         ) : null}
                         {celeb && <p>{celeb}</p>}
                       </div>
