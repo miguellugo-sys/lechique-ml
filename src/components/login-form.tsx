@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Lock, ShieldCheck, AlertCircle } from "lucide-react";
 import { getSupabaseClient } from "@/lib/supabase";
-import { normalizeRole, ROLE_META } from "@/lib/roles";
+import { ROLE_META } from "@/lib/roles";
 import { APP_ROLES } from "@/types/ops";
 
 interface LoginFormProps {
@@ -44,21 +44,29 @@ export function LoginForm({ isConfigured, nextPath = "/comandas" }: LoginFormPro
         return;
       }
 
-      // Consultar profiles y su rol asignado en lechique-ops
+      // Consultar profiles y validar rol estricto
       const { data: profileData, error: profileError } = await supabase
         .from("profiles")
-        .select("id, role")
+        .select("role")
         .eq("id", authData.user.id)
-        .maybeSingle();
+        .single();
 
-      if (profileError) {
-        setError(`Acceso autenticado, pero falló la consulta de perfil: ${profileError.message}`);
+      const validRoles = APP_ROLES as readonly string[];
+      if (
+        profileError ||
+        !profileData?.role ||
+        !validRoles.includes(profileData.role)
+      ) {
+        await supabase.auth.signOut();
+        setError(
+          profileError
+            ? `Acceso denegado: ${profileError.message}`
+            : "Tu usuario no tiene un rol válido asignado en profiles."
+        );
         return;
       }
 
-      normalizeRole(profileData?.role ?? authData.user.app_metadata?.role);
-
-      router.push(nextPath);
+      router.replace(nextPath);
       router.refresh();
     } catch (err) {
       setError(
