@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import Link from "next/link";
 import {
@@ -69,11 +69,11 @@ interface ComandasWorkspaceProps {
 }
 
 const SECTION_LABELS: Record<OpsSection, string> = {
-  comandas: "Comandas del Día",
+  comandas: "Comandas del DÃ­a",
   caja: "Reporte de Caja",
   cierre: "Captura de Cierre",
-  historico: "Dashboard Histórico",
-  menu: "Menú y Alergias",
+  historico: "Dashboard HistÃ³rico",
+  menu: "MenÃº y Alergias",
 };
 
 function formatSpanishDate(isoDate: string): string {
@@ -153,7 +153,7 @@ export function ComandasWorkspace({
   const [newFolio, setNewFolio] = useState("");
   const [newMesa, setNewMesa] = useState("");
   const [newHora, setNewHora] = useState("20:00");
-  const [newCategoria, setNewCategoria] = useState("HUÉSPED XCARET");
+  const [newCategoria, setNewCategoria] = useState("HUÃ‰SPED XCARET");
   const [newHuesped, setNewHuesped] = useState("");
   const [newPax, setNewPax] = useState(2);
   const [newNotas, setNewNotas] = useState("");
@@ -290,7 +290,7 @@ export function ComandasWorkspace({
         (it) => ({
           id: it.id,
           orden: Number(it.orden) || 1,
-          seccion: `${it.seccion}${it.firma ? ` · ${it.firma}` : ""}`,
+          seccion: `${it.seccion}${it.firma ? ` Â· ${it.firma}` : ""}`,
           platillo: it.platillo,
           alergenos: it.alergenos ?? null,
           descripcion: null,
@@ -332,7 +332,7 @@ export function ComandasWorkspace({
         (it) => ({
           id: it.id,
           orden: Number(it.orden) || 1,
-          seccion: `${it.seccion}${it.firma ? ` · ${it.firma}` : ""}`,
+          seccion: `${it.seccion}${it.firma ? ` Â· ${it.firma}` : ""}`,
           platillo: it.platillo,
           alergenos: it.alergenos ?? null,
           descripcion: null,
@@ -391,7 +391,7 @@ export function ComandasWorkspace({
             nombre: profile.nombre,
             role: profile.role,
             online_at: new Date().toISOString(),
-            current_filter: `${SECTION_LABELS[activeSection]} · ${fecha}`,
+            current_filter: `${SECTION_LABELS[activeSection]} Â· ${fecha}`,
           });
         }
       });
@@ -588,230 +588,220 @@ export function ComandasWorkspace({
     });
   }
 
-  async function handleRecalculateAllergies() {
-    if (!fullAccess || comandas.length === 0) return;
-    let updatedCount = 0;
-
-    // Si hay un PDF guardado en pdf_url, re-analizarlo con /api/ai/parse-opentable
-    const pdfComanda = comandas.find((c) => Boolean(c.pdf_url ?? c.pdf_path));
-    const storedPdfPath = pdfComanda?.pdf_url ?? pdfComanda?.pdf_path;
-
-    if (storedPdfPath) {
-      try {
-        const { data: downloaded } = await supabase.storage
-          .from("comandas-pdfs")
-          .download(storedPdfPath);
-
-        if (downloaded) {
-          const buf = await downloaded.arrayBuffer();
-          const bytes = new Uint8Array(buf);
-          let binary = "";
-          for (let i = 0; i < bytes.byteLength; i += 1) {
-            binary += String.fromCharCode(bytes[i]);
-          }
-          const pdfBase64 = btoa(binary);
-
-          const templatesPayload = allergyTemplates
-            .filter((a) => a.activo)
-            .map((a) => {
-              const changesMap: Record<string, string> = {};
-              for (const [dishId, rep] of Object.entries(
-                a.sustituciones_por_tiempo ?? {}
-              )) {
-                if (typeof rep !== "string" || !rep.trim()) continue;
-                const dish = effectiveMenuItems.find((m) => m.id === dishId);
-                if (dish) changesMap[dish.platillo] = rep.trim();
-              }
-              return {
-                keyword: a.keyword,
-                changes_map: changesMap,
-              };
-            });
-
-          const aiRes = await fetch("/api/ai/parse-opentable", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              pdfBase64,
-              allergyTemplates: templatesPayload,
-            }),
-          });
-
-          if (aiRes.ok) {
-            const aiJson = (await aiRes.json()) as {
-              reservations?: Array<{
-                reservation_time?: string;
-                guest_name: string;
-                table_number?: string;
-                room_number?: string;
-                allergies?: string;
-                celebrations?: string;
-                notes?: string;
-                guest_profiles?: GuestProfile[];
-                menu_changes?: Array<{
-                  sort_order?: number;
-                  original_dish: string;
-                  replacement_dish: string;
-                }>;
-              }>;
-            };
-
-            for (const r of aiJson.reservations ?? []) {
-              const target = comandas.find(
-                (c) =>
-                  c.huesped.toLowerCase() === r.guest_name.toLowerCase() ||
-                  (r.table_number && c.mesa === r.table_number)
-              );
-              if (!target) continue;
-
-              const gps = r.guest_profiles ?? [];
-              const subs: Record<string, string> = {};
-              for (const gp of gps) {
-                for (const ch of gp.changes ?? []) {
-                  const matched = effectiveMenuItems.find(
-                    (m) =>
-                      m.platillo.toLowerCase() ===
-                        ch.original_dish.toLowerCase() ||
-                      Number(m.orden) === Number(ch.sort_order)
-                  );
-                  if (matched) subs[matched.id] = ch.replacement_dish;
-                }
-              }
-
-              const labels = r.allergies
-                ? r.allergies
-                    .split(/\/\/|,/)
-                    .map((s) => s.trim())
-                    .filter(Boolean)
-                : gps.map((g) => g.allergy).filter(Boolean);
-
-              const combinedNotes = [
-                r.celebrations ? `Celebración: ${r.celebrations}` : "",
-                r.allergies ? `Alergias: ${r.allergies}` : "",
-                r.room_number ? `Hab: ${r.room_number}` : "",
-                r.notes || "",
-              ]
-                .filter(Boolean)
-                .join(" · ");
-
-              updatedCount += 1;
-              await supabase
-                .from("shift_comandas")
-                .update({
-                  hora: r.reservation_time || target.hora || "20:00",
-                  habitacion: r.room_number || target.habitacion || null,
-                  celebraciones: r.celebrations || target.celebraciones || null,
-                  alergias_limpias: labels,
-                  guest_profiles: gps.length > 0 ? gps : target.guest_profiles,
-                  cambios_aplicados: Object.keys(subs).length,
-                  sustituciones: subs,
-                  notas: combinedNotes || target.notas,
-                  updated_by: profile.id,
-                })
-                .eq("id", target.id);
-            }
-
-            if (updatedCount > 0) {
-              await fetchComandas(fecha, turno);
-              setFeedback({
-                type: "info",
-                message: `Re-análisis IA completado en ${updatedCount} mesas desde el PDF guardado.`,
-              });
-              return;
-            }
-          }
+  function buildResolverTemplatesPayload() {
+    return allergyTemplates
+      .filter((a) => a.activo)
+      .map((a) => {
+        const changesMap: Record<string, string> = {};
+        for (const [dishId, rep] of Object.entries(
+          a.sustituciones_por_tiempo ?? {}
+        )) {
+          if (typeof rep !== "string" || !rep.trim()) continue;
+          const dish = effectiveMenuItems.find((m) => m.id === dishId);
+          if (dish) changesMap[dish.platillo] = rep.trim();
         }
-      } catch {
-        // Continuar con recalculo local si falla descarga o Gemini
+        return {
+          keyword: a.keyword,
+          alergia_limpia: a.alergia_limpia,
+          sustitucion_sugerida: a.sustitucion_sugerida,
+          changes_map: changesMap,
+        };
+      });
+  }
+
+  function mapMenuChangesToSustituciones(
+    menuChanges: Array<{
+      sort_order?: number;
+      original_dish: string;
+      replacement_dish: string;
+    }>
+  ): Record<string, string> {
+    const subs: Record<string, string> = {};
+    for (const ch of menuChanges) {
+      const matched = effectiveMenuItems.find(
+        (m) =>
+          m.platillo.trim().toLowerCase() ===
+            ch.original_dish.trim().toLowerCase() ||
+          Number(m.orden) === Number(ch.sort_order)
+      );
+      if (matched && ch.replacement_dish?.trim()) {
+        subs[matched.id] = ch.replacement_dish.trim();
       }
     }
+    return subs;
+  }
 
-    for (const c of comandas) {
-      const noteText = `${c.huesped} ${c.notas ?? ""}`.toLowerCase();
+  async function handleResolveOneWithAI(
+    comanda: ShiftComanda,
+    allergiesText: string
+  ): Promise<{
+    sustituciones: Record<string, string>;
+    guest_profiles: GuestProfile[];
+    cambios_aplicados: number;
+  } | null> {
+    const clean = allergiesText.trim();
+    if (!clean) return null;
 
-      const nextSubs: Record<string, string> = { ...(c.sustituciones ?? {}) };
-      const generatedProfiles: GuestProfile[] = [];
-      let guestCounter = 1;
+    const res = await fetch("/api/ai/resolve-menu-changes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        reservations: [
+          {
+            id: comanda.id,
+            guest_name: comanda.huesped,
+            pax: comanda.pax,
+            table_number: comanda.mesa,
+            allergies: clean,
+          },
+        ],
+        allergyTemplates: buildResolverTemplatesPayload(),
+        menuItems: effectiveMenuItems,
+      }),
+    });
 
-      for (const tpl of allergyTemplates) {
-        if (!tpl.activo || !tpl.keyword.trim()) continue;
-        if (!noteText.includes(tpl.keyword.toLowerCase())) continue;
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      resolved?: Array<{
+        id?: string;
+        guest_profiles: GuestProfile[];
+        menu_changes: Array<{
+          sort_order: number;
+          original_dish: string;
+          replacement_dish: string;
+        }>;
+      }>;
+    };
 
-        const tplChanges: GuestProfile["changes"] = [];
-        const perCourse = tpl.sustituciones_por_tiempo ?? {};
+    const item = json.resolved?.[0];
+    if (!item) return null;
 
-        for (const dish of effectiveMenuItems.filter((m) => m.activo)) {
-          const explicitReplacement = perCourse[dish.id]?.trim();
-          const dishAllergens = (dish.alergenos ?? "").toLowerCase();
-          const matchesAllergen =
-            dishAllergens.includes(tpl.keyword.toLowerCase()) ||
-            dish.platillo.toLowerCase().includes(tpl.keyword.toLowerCase());
-
-          if (explicitReplacement) {
-            tplChanges.push({
-              sort_order: dish.orden,
-              original_dish: dish.platillo,
-              replacement_dish: explicitReplacement,
-            });
-            if (!nextSubs[dish.id]) nextSubs[dish.id] = explicitReplacement;
-          } else if (matchesAllergen && tpl.sustitucion_sugerida.trim()) {
-            tplChanges.push({
-              sort_order: dish.orden,
-              original_dish: dish.platillo,
-              replacement_dish: tpl.sustitucion_sugerida,
-            });
-            if (!nextSubs[dish.id]) nextSubs[dish.id] = tpl.sustitucion_sugerida;
-          }
-        }
-
-        generatedProfiles.push({
-          guest_label: `Comensal ${guestCounter}`,
-          allergy: tpl.alergia_limpia || tpl.keyword,
-          changes: tplChanges,
-        });
-        guestCounter += 1;
-      }
-
-      const labels = generatedProfiles
-        .map((gp) => gp.allergy)
-        .filter(Boolean);
-      const totalGuestChanges = generatedProfiles.reduce(
-        (sum, gp) => sum + gp.changes.length,
+    const subs = mapMenuChangesToSustituciones(item.menu_changes ?? []);
+    const appliedCount = Math.max(
+      Object.keys(subs).length,
+      (item.guest_profiles ?? []).reduce(
+        (acc, gp) => acc + (gp.changes?.length ?? 0),
         0
-      );
+      )
+    );
+
+    return {
+      sustituciones: subs,
+      guest_profiles: item.guest_profiles ?? [],
+      cambios_aplicados: appliedCount,
+    };
+  }
+
+  async function handleRecalculateAllergies() {
+    if (!fullAccess || comandas.length === 0) return;
+
+    const candidates = comandas
+      .map((c) => {
+        const fromArr = (c.alergias_limpias ?? []).filter(Boolean).join(", ");
+        const fromGps = (c.guest_profiles ?? [])
+          .map((g) => g.allergy)
+          .filter(Boolean)
+          .join(", ");
+        const fromNotes =
+          c.notas &&
+          /alerg|sin |cerdo|camaron|gluten|vegan|pork|marisco|lacte|pescado|pulpo|res|queso|alcohol|cebolla|hongo|miel/i.test(
+            c.notas
+          )
+            ? c.notas
+            : "";
+        const allergiesText = fromArr || fromGps || fromNotes;
+        return { comanda: c, allergiesText: allergiesText.trim() };
+      })
+      .filter((item) => item.allergiesText.length > 0);
+
+    if (candidates.length === 0) {
+      setFeedback({
+        type: "info",
+        message:
+          "No se detectaron mesas con alergias o preferencias para resolver.",
+      });
+      return;
+    }
+
+    const res = await fetch("/api/ai/resolve-menu-changes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        reservations: candidates.map(({ comanda, allergiesText }) => ({
+          id: comanda.id,
+          guest_name: comanda.huesped,
+          pax: comanda.pax,
+          table_number: comanda.mesa,
+          allergies: allergiesText,
+        })),
+        allergyTemplates: buildResolverTemplatesPayload(),
+        menuItems: effectiveMenuItems,
+      }),
+    });
+
+    if (!res.ok) {
+      const errJson = (await res.json().catch(() => ({}))) as {
+        error?: string;
+      };
+      setFeedback({
+        type: "error",
+        message:
+          errJson.error ?? "No se pudo resolver las alergias con Gemini IA.",
+      });
+      return;
+    }
+
+    const json = (await res.json()) as {
+      resolved?: Array<{
+        id?: string;
+        guest_name: string;
+        allergies: string;
+        guest_profiles: GuestProfile[];
+        menu_changes: Array<{
+          sort_order: number;
+          original_dish: string;
+          replacement_dish: string;
+        }>;
+      }>;
+    };
+
+    let updatedCount = 0;
+    for (const item of json.resolved ?? []) {
+      const target = candidates.find(
+        (c) =>
+          (item.id && c.comanda.id === item.id) ||
+          c.comanda.huesped.toLowerCase() === item.guest_name.toLowerCase()
+      )?.comanda;
+      if (!target) continue;
+
+      const nextSubs = mapMenuChangesToSustituciones(item.menu_changes ?? []);
+      const gps = item.guest_profiles ?? [];
+      const labels = gps.map((gp) => gp.allergy).filter(Boolean);
       const appliedCount = Math.max(
-        totalGuestChanges,
-        Object.values(nextSubs).filter(
-          (v) => typeof v === "string" && v.trim().length > 0
-        ).length
+        Object.keys(nextSubs).length,
+        gps.reduce((sum, gp) => sum + (gp.changes?.length ?? 0), 0)
       );
 
-      if (
-        labels.length > 0 ||
-        appliedCount > 0 ||
-        generatedProfiles.length > 0
-      ) {
+      if (appliedCount > 0 || gps.length > 0) {
         updatedCount += 1;
         await supabase
           .from("shift_comandas")
           .update({
-            alergias_limpias: labels,
-            guest_profiles:
-              generatedProfiles.length > 0
-                ? generatedProfiles
-                : c.guest_profiles ?? [],
+            alergias_limpias:
+              labels.length > 0 ? labels : target.alergias_limpias ?? [],
+            guest_profiles: gps.length > 0 ? gps : target.guest_profiles ?? [],
             cambios_aplicados: appliedCount,
             sustituciones: nextSubs,
             updated_by: profile.id,
           })
-          .eq("id", c.id);
+          .eq("id", target.id);
       }
     }
 
     await fetchComandas(fecha, turno);
     setFeedback({
       type: "info",
-      message: `Alergias recalculadas en ${updatedCount} reservas.`,
+      message: `Motor IA resolvió sustituciones en ${updatedCount} mesas con alergias.`,
     });
   }
 
@@ -877,29 +867,13 @@ export function ComandasWorkspace({
       }
       const pdfBase64 = btoa(binary);
 
-      const templatesPayload = allergyTemplates
-        .filter((a) => a.activo)
-        .map((a) => {
-          const changesMap: Record<string, string> = {};
-          for (const [dishId, rep] of Object.entries(
-            a.sustituciones_por_tiempo ?? {}
-          )) {
-            if (typeof rep !== "string" || !rep.trim()) continue;
-            const dish = effectiveMenuItems.find((m) => m.id === dishId);
-            if (dish) changesMap[dish.platillo] = rep.trim();
-          }
-          return {
-            keyword: a.keyword,
-            changes_map: changesMap,
-          };
-        });
-
       const geminiRes = await fetch("/api/ai/parse-opentable", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           pdfBase64,
-          allergyTemplates: templatesPayload,
+          allergyTemplates: buildResolverTemplatesPayload(),
+          menuItems: effectiveMenuItems,
         }),
       });
 
@@ -931,7 +905,7 @@ export function ComandasWorkspace({
           type: "error",
           message:
             geminiJson.error ??
-            "No se pudo analizar el PDF con Gemini IA. Inténtalo de nuevo.",
+            "No se pudo analizar el PDF con Gemini IA. IntÃ©ntalo de nuevo.",
         });
         return;
       }
@@ -944,18 +918,18 @@ export function ComandasWorkspace({
         huesped: r.guest_name,
         pax: Number(r.pax) || 2,
         categoria:
-          r.category === "PREFERENTE" ? "PREFERENTE" : "HUÉSPED XCARET",
+          r.category === "PREFERENTE" ? "PREFERENTE" : "HUÃ‰SPED XCARET",
         room_number: r.room_number || "",
         allergies: (r.allergies ?? "").trim(),
         celebrations: (r.celebrations ?? "").trim(),
         notas: [
-          r.celebrations ? `Celebración: ${r.celebrations}` : "",
+          r.celebrations ? `CelebraciÃ³n: ${r.celebrations}` : "",
           r.allergies ? `Alergias: ${r.allergies}` : "",
           r.room_number ? `Hab: ${r.room_number}` : "",
           r.notes || "",
         ]
           .filter(Boolean)
-          .join(" · "),
+          .join(" Â· "),
         menu_changes: r.menu_changes ?? [],
         guest_profiles: r.guest_profiles ?? [],
       }));
@@ -1020,7 +994,7 @@ export function ComandasWorkspace({
           mesa: item.mesa || "S/M",
           table_number: item.mesa || "S/M",
           hora: item.hora || "20:00",
-          categoria: item.categoria || "HUÉSPED XCARET",
+          categoria: item.categoria || "HUÃ‰SPED XCARET",
           habitacion: item.room_number || null,
           celebraciones: item.celebrations || null,
           guest_profiles: guestProfiles,
@@ -1038,12 +1012,12 @@ export function ComandasWorkspace({
           notas:
             item.notas ||
             [
-              item.celebrations ? `Celebración: ${item.celebrations}` : "",
+              item.celebrations ? `CelebraciÃ³n: ${item.celebrations}` : "",
               item.allergies ? `Alergias: ${item.allergies}` : "",
               item.room_number ? `Hab: ${item.room_number}` : "",
             ]
               .filter(Boolean)
-              .join(" · ") ||
+              .join(" Â· ") ||
             null,
           created_by: profile.id,
           updated_by: profile.id,
@@ -1164,10 +1138,10 @@ export function ComandasWorkspace({
     icon: typeof UtensilsCrossed;
   }> = [
     { id: "comandas", label: "Pase & Comandas", icon: UtensilsCrossed },
-    { id: "menu", label: "Ingeniería de Menú", icon: BookOpen },
+    { id: "menu", label: "IngenierÃ­a de MenÃº", icon: BookOpen },
     { id: "caja", label: "Caja del Turno", icon: DollarSign },
     { id: "cierre", label: "Cierre Diario", icon: ClipboardCheck },
-    { id: "historico", label: "Analítica & Histórico", icon: BarChart3 },
+    { id: "historico", label: "AnalÃ­tica & HistÃ³rico", icon: BarChart3 },
   ];
 
   return (
@@ -1198,7 +1172,7 @@ export function ComandasWorkspace({
         {/* Sidebar Izquierdo Estilo Estudio (240px) */}
         <aside className="w-[240px] shrink-0 bg-[#FAF9F5] border-r border-[#E7E5DE] flex flex-col justify-between p-4 print:hidden">
           <div className="space-y-6">
-            {/* Bloque de marca dentro de cápsula oscura refinada */}
+            {/* Bloque de marca dentro de cÃ¡psula oscura refinada */}
             <div className="bg-[#18181B] rounded-2xl px-4 py-3 shadow-sm">
               <BrandLogos variant="dark" />
             </div>
@@ -1275,7 +1249,7 @@ export function ComandasWorkspace({
         {/* Columna derecha: Topbar Limpio + Canvas Principal */}
         <div className="flex-1 flex flex-col min-w-0">
           <header className="bg-[#FAF9F5]/90 backdrop-blur-md border-b border-[#E7E5DE] px-6 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0 print:hidden">
-            {/* Izquierda: Selector de fecha + cápsula de turno */}
+            {/* Izquierda: Selector de fecha + cÃ¡psula de turno */}
             <div className="flex flex-wrap items-center gap-3">
               <div className="flex items-center gap-1 bg-white border border-[#E7E5DE] px-3 py-1.5 rounded-full shadow-xs">
                 <button
@@ -1283,7 +1257,7 @@ export function ComandasWorkspace({
                   onClick={() => handleFechaChange(addDays(fecha, -1))}
                   disabled={restrictedPax && fecha <= initialDate}
                   className="p-0.5 text-[#71717A] hover:text-[#18181B] disabled:opacity-30 cursor-pointer"
-                  aria-label="Día anterior"
+                  aria-label="DÃ­a anterior"
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
                 </button>
@@ -1294,7 +1268,7 @@ export function ComandasWorkspace({
                   type="button"
                   onClick={() => handleFechaChange(addDays(fecha, 1))}
                   className="p-0.5 text-[#71717A] hover:text-[#18181B] cursor-pointer"
-                  aria-label="Día siguiente"
+                  aria-label="DÃ­a siguiente"
                 >
                   <ChevronRight className="h-3.5 w-3.5" />
                 </button>
@@ -1474,6 +1448,7 @@ export function ComandasWorkspace({
                 onClearAll={handleClearAll}
                 onOpenPdf={handleOpenPdf}
                 onRecalculateAllergies={handleRecalculateAllergies}
+                onResolveOneWithAI={handleResolveOneWithAI}
               />
             )}
 
@@ -1618,20 +1593,20 @@ export function ComandasWorkspace({
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="block font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
-                    Categoría
+                    CategorÃ­a
                   </label>
                   <select
                     value={newCategoria}
                     onChange={(e) => setNewCategoria(e.target.value)}
                     className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3.5 py-2.5 text-xs text-[#18181B] focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
                   >
-                    <option value="HUÉSPED XCARET">HUÉSPED XCARET</option>
+                    <option value="HUÃ‰SPED XCARET">HUÃ‰SPED XCARET</option>
                     <option value="PREFERENTE">PREFERENTE</option>
                   </select>
                 </div>
                 <div className="space-y-1">
                   <label className="block font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
-                    Huésped
+                    HuÃ©sped
                   </label>
                   <input
                     type="text"
@@ -1682,7 +1657,7 @@ export function ComandasWorkspace({
           <div className="bg-white text-[#18181B] border border-[#E7E5DE] rounded-3xl shadow-2xl w-full max-w-lg p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#E7E5DE] pb-3">
               <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold text-[#18181B]">
-                OpenTable del Día · Subir PDF con Gemini IA
+                OpenTable del DÃ­a Â· Subir PDF con Gemini IA
               </h2>
               <button
                 type="button"
@@ -1741,16 +1716,16 @@ export function ComandasWorkspace({
                                   {item.hora}
                                 </span>
                                 <span className="text-[#71717A]">
-                                  · {item.pax} PAX
+                                  Â· {item.pax} PAX
                                 </span>
                                 {item.allergies && (
                                   <span className="rounded-full bg-[#FFF1EE] text-[#C2410C] border border-[#FED7AA] px-2 py-0.5">
-                                    ⚠️ {item.allergies}
+                                    âš ï¸ {item.allergies}
                                   </span>
                                 )}
                                 {item.celebrations && (
                                   <span className="rounded-full bg-[#FEF9C3]/60 text-[#92400E] border border-[#FDE68A] px-2 py-0.5">
-                                    🥂 {item.celebrations}
+                                    ðŸ¥‚ {item.celebrations}
                                   </span>
                                 )}
                               </div>
@@ -1813,7 +1788,7 @@ export function ComandasWorkspace({
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="block font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
-                    Huésped
+                    HuÃ©sped
                   </label>
                   <input
                     type="text"

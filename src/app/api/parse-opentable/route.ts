@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenAI, Type } from "@google/genai";
+import {
+  resolveMenuChangesWithAI,
+  type ResolverAllergyTemplate,
+  type ResolverMenuItem,
+} from "@/lib/resolve-menu-changes";
 
 interface IncomingAllergyTemplate {
   keyword: string;
@@ -197,9 +202,14 @@ export async function POST(req: NextRequest) {
 
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
-    const { pdfBase64, allergyTemplates = [] } = (await req.json()) as {
+    const {
+      pdfBase64,
+      allergyTemplates = [],
+      menuItems = [],
+    } = (await req.json()) as {
       pdfBase64?: string;
       allergyTemplates?: IncomingAllergyTemplate[];
+      menuItems?: ResolverMenuItem[];
     };
 
     if (!pdfBase64) {
@@ -292,15 +302,46 @@ REGLAS ESTRICTAS PARA EL REPORTE OPENTABLE DE LE CHIQUE:
       reservations?: ParsedReservation[];
     };
 
-    const enrichedReservations = (parsed.reservations ?? []).map((r) => {
-      const matched = matchAllergiesToTemplates(
+    const rawReservations = parsed.reservations ?? [];
+    const resolverTemplates: ResolverAllergyTemplate[] = allergyTemplates.map(
+      (t) => ({
+        keyword: t.keyword,
+        changes_map: t.changes_map,
+      })
+    );
+
+    const resolvedList = await resolveMenuChangesWithAI({
+      reservations: rawReservations.map((r, idx) => ({
+        id: r.folio || String(idx),
+        guest_name: r.guest_name,
+        pax: Number(r.pax) || 2,
+        allergies: r.allergies ?? "",
+        table_number: r.table_number ?? "",
+      })),
+      allergyTemplates: resolverTemplates,
+      menuItems,
+    });
+
+    const enrichedReservations = rawReservations.map((r, idx) => {
+      const resMatch = resolvedList[idx];
+      if (
+        resMatch &&
+        (resMatch.menu_changes.length > 0 || resMatch.guest_profiles.length > 0)
+      ) {
+        return {
+          ...r,
+          menu_changes: resMatch.menu_changes,
+          guest_profiles: resMatch.guest_profiles,
+        };
+      }
+      const fallbackMatched = matchAllergiesToTemplates(
         r.allergies ?? "",
         allergyTemplates
       );
       return {
         ...r,
-        menu_changes: matched.menu_changes,
-        guest_profiles: matched.guest_profiles,
+        menu_changes: fallbackMatched.menu_changes,
+        guest_profiles: fallbackMatched.guest_profiles,
       };
     });
 

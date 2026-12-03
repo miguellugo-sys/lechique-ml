@@ -62,6 +62,14 @@ interface ComandasDiaViewProps {
   onClearAll: () => Promise<void>;
   onOpenPdf: (comanda: ShiftComanda) => Promise<void>;
   onRecalculateAllergies: () => Promise<void>;
+  onResolveOneWithAI?: (
+    comanda: ShiftComanda,
+    allergiesText: string
+  ) => Promise<{
+    sustituciones: Record<string, string>;
+    guest_profiles: import("@/types/ops").GuestProfile[];
+    cambios_aplicados: number;
+  } | null>;
 }
 
 export function ComandasDiaView({
@@ -83,6 +91,7 @@ export function ComandasDiaView({
   onDeleteComanda,
   onOpenPdf,
   onRecalculateAllergies,
+  onResolveOneWithAI,
 }: ComandasDiaViewProps) {
   const restrictedPax = isRestrictedPaxRole(profile.role);
   const fullAccess = hasFullComandasAccess(profile.role);
@@ -91,6 +100,7 @@ export function ComandasDiaView({
   const [draftEdits, setDraftEdits] = useState<
     Record<string, Partial<ShiftComanda>>
   >({});
+  const [resolvingOne, setResolvingOne] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [filterTab, setFilterTab] = useState<
     "todas" | "alergias" | "celebraciones" | "pendientes"
@@ -369,6 +379,7 @@ export function ComandasDiaView({
         mesero: draft.mesero ?? null,
         celebraciones: draft.celebraciones ?? null,
         alergias_limpias: draft.alergias_limpias ?? [],
+        guest_profiles: draft.guest_profiles ?? [],
         estado: draft.estado,
         notas: draft.notas ?? null,
         sustituciones: subs,
@@ -998,9 +1009,45 @@ export function ComandasDiaView({
                     </select>
                   </div>
                   <div className="col-span-2 space-y-1">
-                    <label className="block font-mono text-[10px] uppercase text-[#71717A]">
-                      Alergias / Preferencias
-                    </label>
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="block font-mono text-[10px] uppercase text-[#71717A]">
+                        Alergias / Preferencias
+                      </label>
+                      {onResolveOneWithAI && (
+                        <button
+                          type="button"
+                          disabled={resolvingOne}
+                          onClick={async () => {
+                            const alText = (draft.alergias_limpias ?? [])
+                              .filter(Boolean)
+                              .join(", ");
+                            if (!alText) return;
+                            setResolvingOne(true);
+                            try {
+                              const resolved = await onResolveOneWithAI(
+                                inspectedComanda,
+                                alText
+                              );
+                              if (resolved) {
+                                updateDraft(inspectedComanda.id, {
+                                  sustituciones: resolved.sustituciones,
+                                  guest_profiles: resolved.guest_profiles,
+                                  cambios_aplicados: resolved.cambios_aplicados,
+                                });
+                              }
+                            } finally {
+                              setResolvingOne(false);
+                            }
+                          }}
+                          className="rounded-full bg-[#18181B] text-white px-2.5 py-0.5 font-mono text-[9px] uppercase tracking-wider hover:bg-[#27272A] disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Sparkles className="h-2.5 w-2.5" />
+                          <span>
+                            {resolvingOne ? "Resolviendo..." : "Resolver IA"}
+                          </span>
+                        </button>
+                      )}
+                    </div>
                     <input
                       type="text"
                       value={(draft.alergias_limpias ?? []).join(", ")}
@@ -1066,6 +1113,40 @@ export function ComandasDiaView({
                             </button>
                           );
                         })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Desglose por Comensal */}
+                {(draft.guest_profiles ?? []).length > 0 && (
+                  <div className="rounded-2xl bg-white border border-[#E7E5DE] p-4 space-y-2.5">
+                    <p className="font-mono text-[10px] uppercase tracking-[0.16em] font-semibold text-[#71717A]">
+                      Desglose por Comensal ({draft.pax} PAX)
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {(draft.guest_profiles ?? []).map((gp, gpIdx) => {
+                        const gpCount = Math.max(
+                          gp.changes?.length ?? 0,
+                          (draft.guest_profiles ?? []).length === 1
+                            ? activeMods.length
+                            : 0
+                        );
+                        return (
+                          <div
+                            key={`${gp.guest_label}-${gpIdx}`}
+                            className="rounded-xl border border-[#FED7AA] bg-[#FFF1EE]/60 p-3 flex items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <p className="font-mono text-[10px] font-semibold uppercase text-[#C2410C] truncate">
+                                {gp.guest_label} · {gp.allergy}
+                              </p>
+                            </div>
+                            <span className="rounded-full bg-[#FEF9C3] text-[#92400E] border border-[#FDE68A] px-2.5 py-0.5 font-mono text-[9px] font-semibold uppercase shrink-0">
+                              {gpCount} CAMBIOS
+                            </span>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -1152,10 +1233,13 @@ export function ComandasDiaView({
                               {dishes.map((item) => {
                                 const subVal =
                                   (draft.sustituciones ?? {})[item.id] ?? "";
+                                const hasMod = subVal.trim().length > 0;
                                 return (
                                   <div
                                     key={item.id}
-                                    className="px-4 py-2.5 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center text-xs"
+                                    className={`px-4 py-2.5 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center text-xs transition-colors ${
+                                      hasMod ? "bg-[#FFF1EE]/65" : ""
+                                    }`}
                                   >
                                     <div className="sm:col-span-5 font-medium text-[#18181B]">
                                       <span className="font-mono text-[10px] text-[#71717A] mr-1.5">
@@ -1176,7 +1260,11 @@ export function ComandasDiaView({
                                           })
                                         }
                                         placeholder="Ej. * sin castacan..."
-                                        className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-1.5 text-xs text-[#18181B] focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
+                                        className={`w-full rounded-xl border px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#18181B]/15 ${
+                                          hasMod
+                                            ? "border-[#FED7AA] bg-white text-[#C2410C] font-semibold"
+                                            : "border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B]"
+                                        }`}
                                       />
                                     </div>
                                   </div>
