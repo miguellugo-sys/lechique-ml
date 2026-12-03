@@ -164,6 +164,25 @@ export function ComandasWorkspace({
   const [pdfStoragePath, setPdfStoragePath] = useState<string | null>(null);
   const [pdfParsing, setPdfParsing] = useState(false);
   const [pdfParsePreview, setPdfParsePreview] = useState<string | null>(null);
+  const [pdfDetectedList, setPdfDetectedList] = useState<
+    Array<{
+      folio: string;
+      hora: string;
+      mesa: string;
+      huesped: string;
+      pax: number;
+      categoria: string;
+      room_number: string;
+      allergies: string;
+      celebrations: string;
+      notas: string;
+      menu_changes: Array<{
+        sort_order: number;
+        original_dish: string;
+        replacement_dish: string;
+      }>;
+    }>
+  >([]);
   const [pdfTurno, setPdfTurno] = useState<Turno>("cena");
   const [pdfMesa, setPdfMesa] = useState("PDF");
   const [pdfHuesped, setPdfHuesped] = useState("");
@@ -729,6 +748,7 @@ export function ComandasWorkspace({
     setPdfStoragePath(null);
     setPdfParsing(false);
     setPdfParsePreview(null);
+    setPdfDetectedList([]);
     setPdfMesa("PDF");
     setPdfHuesped("");
     setPdfPax(2);
@@ -739,6 +759,7 @@ export function ComandasWorkspace({
     setPdfFile(file);
     setPdfStoragePath(null);
     setPdfParsePreview(null);
+    setPdfDetectedList([]);
 
     if (!file || !fullAccess) return;
 
@@ -784,13 +805,15 @@ export function ComandasWorkspace({
       }
       const pdfBase64 = btoa(binary);
 
+      const activeTemplates = allergyTemplates.filter((a) => a.activo);
+
       const geminiRes = await fetch("/api/ai/parse-opentable", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           pdfBase64,
           menuItems: effectiveMenuItems,
-          allergyTemplates,
+          allergyTemplates: activeTemplates,
         }),
       });
 
@@ -810,6 +833,7 @@ export function ComandasWorkspace({
             notes?: string;
             guest_profiles?: GuestProfile[];
             menu_changes?: Array<{
+              sort_order?: number;
               original_dish: string;
               replacement_dish: string;
             }>;
@@ -817,95 +841,54 @@ export function ComandasWorkspace({
         };
 
         const reservations = geminiJson.reservations ?? [];
-        if (reservations.length > 0) {
-          const baseCode = fecha.replaceAll("-", "").slice(2);
-          const rowsToInsert = reservations.map((r, idx) => {
-            const subs: Record<string, string> = {};
-            for (const ch of r.menu_changes ?? []) {
-              const matched = effectiveMenuItems.find(
-                (m) => m.platillo === ch.original_dish
-              );
-              if (matched) subs[matched.id] = ch.replacement_dish;
-            }
-            const guestProfiles = r.guest_profiles ?? [];
-            for (const gp of guestProfiles) {
-              for (const ch of gp.changes ?? []) {
-                const matched = effectiveMenuItems.find(
-                  (m) =>
-                    m.platillo === ch.original_dish ||
-                    Number(m.orden) === Number(ch.sort_order)
-                );
-                if (matched && !subs[matched.id]) {
-                  subs[matched.id] = ch.replacement_dish;
-                }
-              }
-            }
-            const labels = r.allergies
-              ? r.allergies
-                  .split(/\/\/|,/)
-                  .map((s) => s.trim())
-                  .filter(Boolean)
-              : guestProfiles.map((gp) => gp.allergy).filter(Boolean);
+        const mapped = reservations.map((r, idx) => {
+          const profileChanges = (r.guest_profiles ?? []).flatMap((gp) =>
+            (gp.changes ?? []).map((ch) => ({
+              sort_order: Number(ch.sort_order) || 1,
+              original_dish: ch.original_dish,
+              replacement_dish: ch.replacement_dish,
+            }))
+          );
+          const directChanges = (r.menu_changes ?? []).map((ch) => ({
+            sort_order: Number(ch.sort_order) || 1,
+            original_dish: ch.original_dish,
+            replacement_dish: ch.replacement_dish,
+          }));
 
-            const totalChanges = Math.max(
-              guestProfiles.reduce((s, gp) => s + (gp.changes?.length ?? 0), 0),
-              Object.keys(subs).length
-            );
+          return {
+            folio: r.folio || `OT-${String(idx + 1).padStart(2, "0")}`,
+            hora: r.reservation_time || "20:00",
+            mesa: r.table_number || "S/M",
+            huesped: r.guest_name,
+            pax: Number(r.pax) || 2,
+            categoria:
+              r.category === "PREFERENTE" ? "PREFERENTE" : "HUÉSPED XCARET",
+            room_number: r.room_number || "",
+            allergies:
+              r.allergies ||
+              (r.guest_profiles ?? []).map((gp) => gp.allergy).join(", "),
+            celebrations: r.celebrations || "",
+            notas: [r.celebrations, r.notes].filter(Boolean).join(" · "),
+            menu_changes:
+              profileChanges.length > 0 ? profileChanges : directChanges,
+          };
+        });
 
-            return {
-              fecha,
-              turno: pdfTurno,
-              folio:
-                r.folio ||
-                `OT-${baseCode}-${String(idx + 1).padStart(2, "0")}`,
-              mesa: r.table_number || "PDF",
-              hora: r.reservation_time || "20:00",
-              categoria:
-                r.category === "PREFERENTE" ? "PREFERENTE" : "HUÉSPED XCARET",
-              habitacion: r.room_number || null,
-              celebraciones: r.celebrations?.trim() || null,
-              guest_profiles: guestProfiles,
-              alergias_limpias: labels,
-              cambios_aplicados: totalChanges,
-              sustituciones: subs,
-              huesped: r.guest_name,
-              pax: Number(r.pax) || 2,
-              estado: "pendiente",
-              origen: "pdf_import",
-              pdf_url: storagePath,
-              pdf_nombre: file.name,
-              notas:
-                [r.celebrations, r.notes].filter(Boolean).join(" · ") ||
-                `Importado de ${file.name}`,
-              created_by: profile.id,
-              updated_by: profile.id,
-            };
-          });
-
-          const { count, error: insertErr } =
-            await resilientInsertComandas(rowsToInsert);
-          if (insertErr) {
-            setFeedback({ type: "error", message: insertErr });
-            return;
-          }
-
-          await recordAudit("shift_comanda.ai_pdf_imported", null, {
-            pdf_nombre: file.name,
-            count,
-            fecha,
-          });
-          setShowPdfModal(false);
-          resetPdfModalState();
-          await fetchComandas(fecha, turno);
-          setFeedback({
-            type: "info",
-            message: `Gemini IA importó ${count} reservaciones desde "${file.name}".`,
-          });
-          return;
+        setPdfDetectedList(mapped);
+        setPdfParsePreview(
+          geminiJson.service_summary ||
+            `${mapped.length} reservaciones detectadas por Gemini IA.`
+        );
+        if (mapped[0]) {
+          setPdfMesa(mapped[0].mesa);
+          setPdfHuesped(mapped[0].huesped);
+          setPdfPax(mapped[0].pax);
+          setPdfNotas(mapped[0].notas);
         }
+        return;
       }
 
-      // Fallback local (/api/parse-pdf)
+      // Respaldo con parseOpenTableText (/api/parse-pdf) si Gemini falla o falta GEMINI_API_KEY
       const parseRes = await fetch("/api/parse-pdf", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -914,8 +897,25 @@ export function ComandasWorkspace({
           pdf_nombre: file.name,
         }),
       });
+
       const parseJson = (await parseRes.json()) as {
         rawTextPreview?: string;
+        parsedComandas?: Array<{
+          folio: string;
+          reservation_time: string;
+          guest_name: string;
+          pax: number;
+          table_number: string;
+          category: string;
+          room_number: string;
+          allergies: string;
+          notes: string;
+          menu_changes: Array<{
+            sort_order: number;
+            original_dish: string;
+            replacement_dish: string;
+          }>;
+        }>;
         suggested?: {
           mesa: string;
           huesped: string;
@@ -924,7 +924,27 @@ export function ComandasWorkspace({
           notas: string;
         };
       };
-      setPdfParsePreview(parseJson.rawTextPreview ?? "");
+
+      const fallbackMapped = (parseJson.parsedComandas ?? []).map((p, idx) => ({
+        folio: p.folio || `OT-${String(idx + 1).padStart(2, "0")}`,
+        hora: p.reservation_time || "20:00",
+        mesa: p.table_number || "S/M",
+        huesped: p.guest_name,
+        pax: Number(p.pax) || 2,
+        categoria:
+          p.category === "PREFERENTE" ? "PREFERENTE" : "HUÉSPED XCARET",
+        room_number: p.room_number || "",
+        allergies: p.allergies || "",
+        celebrations: "",
+        notas: p.notes || "",
+        menu_changes: p.menu_changes ?? [],
+      }));
+
+      setPdfDetectedList(fallbackMapped);
+      setPdfParsePreview(
+        parseJson.rawTextPreview ||
+          `${fallbackMapped.length} reservaciones detectadas (respaldo local).`
+      );
       if (parseJson.suggested) {
         setPdfMesa(parseJson.suggested.mesa);
         setPdfHuesped(parseJson.suggested.huesped);
@@ -933,6 +953,91 @@ export function ComandasWorkspace({
       }
     } finally {
       setPdfParsing(false);
+    }
+  }
+
+  async function handleImportAllDetected() {
+    if (!fullAccess || !pdfFile || pdfDetectedList.length === 0) return;
+
+    setSubmitting(true);
+    setFeedback(null);
+    try {
+      const baseCode = fecha.replaceAll("-", "").slice(2);
+      const rowsToInsert = pdfDetectedList.map((item, idx) => {
+        const subs: Record<string, string> = {};
+        for (const ch of item.menu_changes ?? []) {
+          const matched = effectiveMenuItems.find(
+            (m) =>
+              m.platillo.toLowerCase() === ch.original_dish.toLowerCase() ||
+              Number(m.orden) === Number(ch.sort_order)
+          );
+          if (matched) subs[matched.id] = ch.replacement_dish;
+        }
+        const labels = item.allergies
+          ? item.allergies
+              .split(/\/\/|,/)
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : [];
+
+        const guestProfiles: GuestProfile[] =
+          labels.length > 0
+            ? labels.map((al, gIdx) => ({
+                guest_label: `Comensal ${gIdx + 1}`,
+                allergy: al,
+                changes: item.menu_changes ?? [],
+              }))
+            : [];
+
+        return {
+          fecha,
+          turno: pdfTurno,
+          folio:
+            item.folio ||
+            `OT-${baseCode}-${String(idx + 1).padStart(2, "0")}`,
+          mesa: item.mesa || "S/M",
+          hora: item.hora || "20:00",
+          categoria: item.categoria || "HUÉSPED XCARET",
+          habitacion: item.room_number || null,
+          celebraciones: item.celebrations || null,
+          guest_profiles: guestProfiles,
+          alergias_limpias: labels,
+          cambios_aplicados: Object.keys(subs).length,
+          sustituciones: subs,
+          huesped: item.huesped,
+          pax: Number(item.pax) || 2,
+          estado: "pendiente",
+          origen: "pdf_import",
+          pdf_url: pdfStoragePath,
+          pdf_nombre: pdfFile.name,
+          notas: item.notas || `Importado de ${pdfFile.name}`,
+          created_by: profile.id,
+          updated_by: profile.id,
+        };
+      });
+
+      const { count, error } = await resilientInsertComandas(rowsToInsert);
+      if (error) {
+        setFeedback({ type: "error", message: error });
+        return;
+      }
+
+      await recordAudit("shift_comanda.pdf_batch_imported", null, {
+        pdf_nombre: pdfFile.name,
+        pdf_url: pdfStoragePath,
+        count,
+        fecha,
+      });
+
+      setShowPdfModal(false);
+      resetPdfModalState();
+      await fetchComandas(fecha, turno);
+      setFeedback({
+        type: "info",
+        message: `Se importaron ${count} reservaciones a shift_comandas desde "${pdfFile.name}".`,
+      });
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -1643,9 +1748,63 @@ export function ComandasWorkspace({
               )}
 
               {pdfParsePreview !== null && (
-                <pre className="text-[11px] font-mono text-neutral-800 whitespace-pre-wrap max-h-28 overflow-y-auto border border-neutral-300 bg-neutral-50 p-3">
-                  {pdfParsePreview}
-                </pre>
+                <div className="space-y-3 border border-neutral-300 bg-neutral-50 p-3">
+                  <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-neutral-600">
+                    <span>{pdfParsePreview}</span>
+                    <span className="font-semibold text-black">
+                      {pdfDetectedList.length} mesas detectadas
+                    </span>
+                  </div>
+
+                  {pdfDetectedList.length > 0 && (
+                    <>
+                      <div className="max-h-56 overflow-y-auto border border-neutral-200 bg-white divide-y divide-neutral-200 text-xs">
+                        {pdfDetectedList.map((item, idx) => (
+                          <div
+                            key={`${item.folio}-${idx}`}
+                            className="p-2.5 flex items-start justify-between gap-2"
+                          >
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                                <span className="font-semibold text-black">
+                                  {item.hora}
+                                </span>
+                                <span>· {item.pax} PAX</span>
+                                {item.allergies && (
+                                  <span className="bg-black text-white px-1.5 py-0.2">
+                                    ⚠️ {item.allergies}
+                                  </span>
+                                )}
+                                {item.celebrations && (
+                                  <span className="border border-black px-1.5 py-0.2">
+                                    🥂 {item.celebrations}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="font-semibold text-black truncate">
+                                {item.huesped}
+                              </p>
+                            </div>
+                            <span className="bg-[#1C2127] text-white font-mono text-[10px] px-2 py-0.5 rounded-sm shrink-0">
+                              {item.mesa}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => void handleImportAllDetected()}
+                        className="w-full bg-[#1C2127] text-white hover:bg-black disabled:bg-neutral-400 py-2.5 px-4 font-mono text-[11px] uppercase tracking-wider font-semibold cursor-pointer rounded-sm"
+                      >
+                        {submitting
+                          ? "IMPORTANDO..."
+                          : `IMPORTAR TODAS LAS RESERVAS (${pdfDetectedList.length} MESAS)`}
+                      </button>
+                    </>
+                  )}
+                </div>
               )}
 
               <div className="grid grid-cols-2 gap-3">
