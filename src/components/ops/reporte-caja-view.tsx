@@ -1,19 +1,33 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+} from "react";
+import {
+  AlertTriangle,
   Cloud,
-  Download,
+  FileSpreadsheet,
+  FileUp,
+  Loader2,
   Minus,
   Plus,
+  Printer,
   Radio,
+  RefreshCw,
   Save,
   Trash2,
 } from "lucide-react";
+import { BrandLogos } from "@/components/brand-logos";
 import { getSupabaseClient } from "@/lib/supabase";
-import { TURNO_LABELS } from "@/lib/roles";
+import { hasFullComandasAccess, TURNO_LABELS } from "@/lib/roles";
 import {
   TURNOS,
+  type CashCategoria,
   type CashExtraItem,
   type CashMesaRow,
   type DailyCashReport,
@@ -34,6 +48,45 @@ interface ReporteCajaViewProps {
   ) => Promise<void>;
 }
 
+const CASH_CATEGORIAS: Array<{ value: CashCategoria; label: string }> = [
+  { value: "HUESPED XCARET", label: "HUÉSPED XCARET" },
+  { value: "PREFERENTE", label: "PREFERENTE" },
+  { value: "EXTERNO", label: "EXTERNO" },
+  { value: "CORTESIA", label: "CORTESÍA" },
+  { value: "EVENTO", label: "EVENTO" },
+];
+
+function mapApiCategoria(raw: string): CashCategoria {
+  const norm = raw
+    .toUpperCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim();
+  if (norm.includes("CORTESIA")) return "CORTESIA";
+  if (norm.includes("EVENTO")) return "EVENTO";
+  if (norm.includes("EXTERNO")) return "EXTERNO";
+  if (norm.includes("PREFERENTE")) return "PREFERENTE";
+  return "HUESPED XCARET";
+}
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result ?? "");
+      const idx = result.indexOf(",");
+      resolve(idx >= 0 ? result.slice(idx + 1) : result);
+    };
+    reader.onerror = () => reject(new Error("No se pudo leer el archivo PDF."));
+    reader.readAsDataURL(file);
+  });
+}
+
+function csvCell(value: string | number): string {
+  const str = String(value ?? "");
+  return `"${str.replace(/"/g, '""')}"`;
+}
+
 function emptyReport(fecha: string, turno: Turno): DailyCashReport {
   return {
     fecha,
@@ -42,7 +95,7 @@ function emptyReport(fecha: string, turno: Turno): DailyCashReport {
     maridajes: [],
     botellas: [],
     bar_premium: [],
-    cargos_extra: { privado: 0, mesa_chef: 0, no_show: 0 },
+    cargos_extra: { privado: 0, mesa_chef: 0, no_show: 0, cancelaciones: 0 },
     cortesias: [],
     pax_total: 0,
     total_alimentos: 0,
@@ -59,6 +112,7 @@ export function ReporteCajaView({
   onAudit,
 }: ReporteCajaViewProps) {
   const supabase = useMemo(() => getSupabaseClient(), []);
+  const canUploadClosingPdf = hasFullComandasAccess(profile.role);
   const [turno, setTurno] = useState<Turno>("cena");
   const [report, setReport] = useState<DailyCashReport>(() =>
     emptyReport(fecha, "cena")
@@ -66,6 +120,8 @@ export function ReporteCajaView({
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">(
     "idle"
   );
+  const [uploadingPdf, setUploadingPdf] = useState(false);
+  const pdfInputRef = useRef<HTMLInputElement | null>(null);
   const loadedRef = useRef(false);
 
   const totals = useMemo(() => {
@@ -77,12 +133,12 @@ export function ReporteCajaView({
       (sum, r) => sum + (Number(r.precio_manual) || 0),
       0
     );
-    const cargosTotal =
+    const extrasTotal =
       (report.cargos_extra.privado || 0) * 500 +
       (report.cargos_extra.mesa_chef || 0) * 600 +
       (report.cargos_extra.no_show || 0) * 3900;
 
-    const totalAlimentos = alimentosMesas + cargosTotal;
+    const totalAlimentos = alimentosMesas;
 
     const vinoMesas = report.mesas_data.reduce(
       (sum, r) => sum + (Number(r.total_vino) || 0),
@@ -102,9 +158,17 @@ export function ReporteCajaView({
     );
 
     const totalBebidas = vinoMesas + maridajesSum + botellasSum + barSum;
-    const totalGeneral = totalAlimentos + totalBebidas;
+    const totalGeneral = totalAlimentos + totalBebidas + extrasTotal;
+    const cancelaciones = Number(report.cargos_extra.cancelaciones ?? 0);
 
-    return { paxTotal, totalAlimentos, totalBebidas, totalGeneral };
+    return {
+      paxTotal,
+      cancelaciones,
+      totalAlimentos,
+      totalBebidas,
+      extrasTotal,
+      totalGeneral,
+    };
   }, [report]);
 
   useEffect(() => {
@@ -119,12 +183,20 @@ export function ReporteCajaView({
         .maybeSingle();
 
       if (!active) return;
-      if (error) {
+      if (error || !data) {
         setReport(emptyReport(fecha, turno));
-      } else if (data) {
-        setReport(data as DailyCashReport);
       } else {
-        setReport(emptyReport(fecha, turno));
+        const loaded = data as DailyCashReport;
+        setReport({
+          ...emptyReport(fecha, turno),
+          ...loaded,
+          cargos_extra: {
+            privado: Number(loaded.cargos_extra?.privado ?? 0),
+            mesa_chef: Number(loaded.cargos_extra?.mesa_chef ?? 0),
+            no_show: Number(loaded.cargos_extra?.no_show ?? 0),
+            cancelaciones: Number(loaded.cargos_extra?.cancelaciones ?? 0),
+          },
+        });
       }
       loadedRef.current = true;
     }
@@ -147,7 +219,7 @@ export function ReporteCajaView({
         cargos_extra: nextReport.cargos_extra,
         cortesias: nextReport.cortesias,
         pax_total: totals.paxTotal,
-        total_alimentos: totals.totalAlimentos,
+        total_alimentos: totals.totalAlimentos + totals.extrasTotal,
         total_bebidas: totals.totalBebidas,
         total_general: totals.totalGeneral,
         updated_by: profile.id,
@@ -170,6 +242,7 @@ export function ReporteCajaView({
           fecha: nextReport.fecha,
           turno: nextReport.turno,
           pax_total: totals.paxTotal,
+          cancelaciones: totals.cancelaciones,
           total_general: totals.totalGeneral,
         });
         onNotify(
@@ -183,6 +256,8 @@ export function ReporteCajaView({
       onNotify,
       profile.id,
       supabase,
+      totals.cancelaciones,
+      totals.extrasTotal,
       totals.paxTotal,
       totals.totalAlimentos,
       totals.totalBebidas,
@@ -199,12 +274,164 @@ export function ReporteCajaView({
     return () => clearTimeout(timer);
   }, [report, persistReport]);
 
+  async function handleClosingPdfUpload(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    setUploadingPdf(true);
+    try {
+      const pdfBase64 = await fileToBase64(file);
+      const res = await fetch("/api/ai/parse-cash-opentable", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pdfBase64 }),
+      });
+
+      const json = (await res.json()) as {
+        error?: string;
+        cancelaciones_count?: number;
+        no_show_count?: number;
+        reservations?: Array<{
+          estado: "SENTADA" | "CANCELADA" | "NO_SHOW";
+          categoria: string;
+          guest_name: string;
+          room_number: string;
+          table_number: string;
+          pax: number;
+          waiter: string;
+          food_amount: number;
+          beverage_items: Array<{
+            category:
+              | "MARIDAJE"
+              | "BOTELLA"
+              | "BAR_PREMIUM"
+              | "CORTESIA"
+              | "PRIVADO"
+              | "MESA_CHEF"
+              | "OTRO";
+            description: string;
+            quantity: number;
+            amount: number;
+          }>;
+          beverage_total: number;
+          beverage_concept: string;
+          needs_review: boolean;
+        }>;
+      };
+
+      if (!res.ok) {
+        onNotify("error", json.error ?? "Error al analizar PDF de cierre.");
+        return;
+      }
+
+      const reservations = json.reservations ?? [];
+      const seated = reservations.filter((r) => r.estado === "SENTADA");
+
+      const nextMesas: CashMesaRow[] = seated.map((r) => ({
+        id: crypto.randomUUID(),
+        categoria: mapApiCategoria(r.categoria),
+        nombre_huesped: r.guest_name,
+        hab: r.room_number,
+        mesa: r.table_number,
+        pax: Number(r.pax) || 0,
+        precio_manual: Number(r.food_amount) || 0,
+        total_vino: Number(r.beverage_total) || 0,
+        concepto_bebida: r.beverage_concept || "",
+        mesero: r.waiter || "",
+        needs_review: Boolean(r.needs_review),
+        estado: r.estado,
+      }));
+
+      const nextMaridajes: CashExtraItem[] = [];
+      const nextBotellas: CashExtraItem[] = [];
+      const nextBarPremium: CashExtraItem[] = [];
+      const nextCortesias: CashExtraItem[] = [];
+      let privadoCount = 0;
+      let mesaChefCount = 0;
+
+      for (const r of seated) {
+        const label = [
+          r.guest_name || "Huésped",
+          r.table_number ? `Mesa ${r.table_number}` : "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+
+        for (const item of r.beverage_items ?? []) {
+          const desc =
+            item.quantity > 1
+              ? `${item.quantity}x ${item.description}`
+              : item.description;
+          const entry: CashExtraItem = {
+            id: crypto.randomUUID(),
+            huesped_mesa: label,
+            concepto: desc,
+            monto: Number(item.amount) || 0,
+          };
+
+          if (item.category === "MARIDAJE") nextMaridajes.push(entry);
+          else if (item.category === "BOTELLA") nextBotellas.push(entry);
+          else if (item.category === "BAR_PREMIUM") nextBarPremium.push(entry);
+          else if (item.category === "CORTESIA") nextCortesias.push(entry);
+          else if (item.category === "PRIVADO") privadoCount += item.quantity || 1;
+          else if (item.category === "MESA_CHEF")
+            mesaChefCount += item.quantity || 1;
+        }
+      }
+
+      const cancelaciones = Number(json.cancelaciones_count ?? 0);
+      const noShows = Number(json.no_show_count ?? 0);
+
+      setReport((prev) => ({
+        ...prev,
+        mesas_data: nextMesas,
+        maridajes: nextMaridajes,
+        botellas: nextBotellas,
+        bar_premium: nextBarPremium,
+        cortesias: nextCortesias,
+        cargos_extra: {
+          privado: privadoCount,
+          mesa_chef: mesaChefCount,
+          no_show: noShows,
+          cancelaciones,
+        },
+      }));
+
+      await onAudit("daily_cash_report.pdf_loaded", null, {
+        fecha,
+        turno,
+        file_name: file.name,
+        mesas_sentadas: nextMesas.length,
+        cancelaciones,
+        no_show: noShows,
+      });
+
+      const reviewCount = nextMesas.filter((m) => m.needs_review).length;
+      onNotify(
+        "info",
+        `Cierre cargado: ${nextMesas.length} mesas sentadas, ${cancelaciones} cancelaciones, ${noShows} no-show.${
+          reviewCount > 0
+            ? ` ${reviewCount} fila(s) marcadas en ámbar para completar monto.`
+            : ""
+        }`
+      );
+    } catch (err) {
+      onNotify(
+        "error",
+        err instanceof Error ? err.message : "Error leyendo el PDF de cierre."
+      );
+    } finally {
+      setUploadingPdf(false);
+    }
+  }
+
   function handlePreloadFromComandas() {
     const source = comandas.filter(
       (c) => c.fecha === fecha && (turno === c.turno || comandas.length > 0)
     );
     if (source.length === 0) {
-      onNotify("error", "No hay comandas cargadas para precargar en Caja.");
+      onNotify("error", "No hay comandas cargadas para sincronizar en Caja.");
       return;
     }
 
@@ -213,19 +440,20 @@ export function ReporteCajaView({
       categoria:
         c.categoria === "PREFERENTE" ? "PREFERENTE" : "HUESPED XCARET",
       nombre_huesped: c.huesped,
-      hab: "",
+      hab: c.habitacion ?? "",
       mesa: c.mesa,
       pax: c.pax,
       precio_manual: 0,
       total_vino: 0,
       concepto_bebida: "",
       mesero: "",
+      needs_review: true,
     }));
 
     setReport((prev) => ({ ...prev, mesas_data: mapped }));
     onNotify(
       "info",
-      `Se precargaron ${mapped.length} mesas desde OpenTable / shift_comandas.`
+      `Se sincronizaron ${mapped.length} mesas desde las comandas del turno.`
     );
   }
 
@@ -241,6 +469,7 @@ export function ReporteCajaView({
       total_vino: 0,
       concepto_bebida: "",
       mesero: "",
+      needs_review: false,
     };
     setReport((prev) => ({ ...prev, mesas_data: [...prev.mesas_data, row] }));
   }
@@ -248,9 +477,21 @@ export function ReporteCajaView({
   function updateMesaRow(id: string, patch: Partial<CashMesaRow>) {
     setReport((prev) => ({
       ...prev,
-      mesas_data: prev.mesas_data.map((r) =>
-        r.id === id ? { ...r, ...patch } : r
-      ),
+      mesas_data: prev.mesas_data.map((r) => {
+        if (r.id !== id) return r;
+        const next = { ...r, ...patch };
+        if (
+          patch.precio_manual !== undefined ||
+          patch.total_vino !== undefined
+        ) {
+          const missingFood = (Number(next.precio_manual) || 0) === 0;
+          const missingBevPrice =
+            Boolean(next.concepto_bebida?.trim()) &&
+            (Number(next.total_vino) || 0) === 0;
+          next.needs_review = missingFood || missingBevPrice;
+        }
+        return next;
+      }),
     }));
   }
 
@@ -297,14 +538,135 @@ export function ReporteCajaView({
     }));
   }
 
+  function handleExportCsv() {
+    const lines: string[] = [];
+    lines.push(
+      [
+        csvCell("LE CHIQUE"),
+        csvCell(`FECHA: ${fecha}`),
+        csvCell(`TURNO: ${TURNO_LABELS[turno]}`),
+      ].join(",")
+    );
+    lines.push("");
+    lines.push(
+      [
+        "CATEGORÍA",
+        "NOMBRE HUÉSPED",
+        "HAB",
+        "MESA",
+        "PAX",
+        "ALIMENTOS ($)",
+        "BEBIDAS ($)",
+        "CONCEPTO BEBIDA",
+        "MESERO",
+      ]
+        .map(csvCell)
+        .join(",")
+    );
+
+    for (const r of report.mesas_data) {
+      lines.push(
+        [
+          r.categoria,
+          r.nombre_huesped,
+          r.hab,
+          r.mesa,
+          r.pax,
+          r.precio_manual,
+          r.total_vino,
+          r.concepto_bebida,
+          r.mesero,
+        ]
+          .map(csvCell)
+          .join(",")
+      );
+    }
+
+    const pushBreakdown = (title: string, items: CashExtraItem[]) => {
+      if (items.length === 0) return;
+      lines.push("");
+      lines.push(csvCell(title));
+      lines.push(["HUÉSPED / MESA", "CONCEPTO", "MONTO ($)"].map(csvCell).join(","));
+      for (const item of items) {
+        lines.push(
+          [item.huesped_mesa, item.concepto, item.monto].map(csvCell).join(",")
+        );
+      }
+    };
+
+    pushBreakdown("MARIDAJES POR HUÉSPED", report.maridajes);
+    pushBreakdown("BOTELLAS DE VINO", report.botellas);
+    pushBreakdown("BAR PREMIUM", report.bar_premium);
+    pushBreakdown("CORTESÍAS", report.cortesias);
+
+    lines.push("");
+    lines.push(csvCell("CARGOS EXTRA Y CONTROL DE CANCELACIONES"));
+    lines.push(
+      ["PRIVADO ($500)", report.cargos_extra.privado, (report.cargos_extra.privado || 0) * 500]
+        .map(csvCell)
+        .join(",")
+    );
+    lines.push(
+      ["MESA CHEF ($600)", report.cargos_extra.mesa_chef, (report.cargos_extra.mesa_chef || 0) * 600]
+        .map(csvCell)
+        .join(",")
+    );
+    lines.push(
+      ["NO SHOW ($3,900)", report.cargos_extra.no_show, (report.cargos_extra.no_show || 0) * 3900]
+        .map(csvCell)
+        .join(",")
+    );
+    lines.push(["CANCELACIONES", totals.cancelaciones, 0].map(csvCell).join(","));
+
+    lines.push("");
+    lines.push(
+      ["PAX TOTALES", totals.paxTotal].map(csvCell).join(",")
+    );
+    lines.push(
+      ["CANCELACIONES", totals.cancelaciones].map(csvCell).join(",")
+    );
+    lines.push(
+      ["ALIMENTO ($)", totals.totalAlimentos].map(csvCell).join(",")
+    );
+    lines.push(
+      ["BEBIDAS ($)", totals.totalBebidas].map(csvCell).join(",")
+    );
+    lines.push(
+      ["EXTRAS ($)", totals.extrasTotal].map(csvCell).join(",")
+    );
+    lines.push(
+      ["TOTAL GENERAL ($)", totals.totalGeneral].map(csvCell).join(",")
+    );
+
+    const blob = new Blob(["\uFEFF" + lines.join("\r\n")], {
+      type: "text/csv;charset=utf-8;",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `LeChique_Cierre_${fecha}_${turno}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
   return (
-    <div className="space-y-6 pb-20">
-      {/* Cabecera Turno en Vivo */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E7E5DE] pb-4">
+    <div className="space-y-3.5 pb-24">
+      <input
+        ref={pdfInputRef}
+        type="file"
+        accept="application/pdf"
+        onChange={handleClosingPdfUpload}
+        className="hidden"
+      />
+
+      {/* Cabecera compacta (pantalla) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E7E5DE] bg-white p-3.5 shadow-xs print:hidden">
         <div className="flex flex-wrap items-center gap-3">
-          <div className="inline-flex items-center gap-2 rounded-full border border-[#E7E5DE] bg-[#F6F5F0] text-[#18181B] px-3.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.16em]">
-            <Radio className="h-3 w-3 animate-pulse" />
-            <span>Turno en Vivo · {fecha}</span>
+          <div className="inline-flex items-center gap-2 rounded-full border border-[#E7E5DE] bg-[#F6F5F0] text-[#18181B] px-3.5 py-1.5 font-mono text-xs font-semibold tracking-wide">
+            <Radio className="h-3.5 w-3.5 text-emerald-600 animate-pulse" />
+            <span>LE CHIQUE · {fecha}</span>
           </div>
 
           <div className="flex items-center rounded-full bg-[#EFECE4] p-1 border border-[#E7E5DE]">
@@ -313,10 +675,10 @@ export function ReporteCajaView({
                 key={t}
                 type="button"
                 onClick={() => setTurno(t)}
-                className={`px-3.5 py-1.5 rounded-full font-mono text-[11px] uppercase tracking-wider transition-all duration-200 cursor-pointer ${
+                className={`px-3 py-1 rounded-full text-xs font-semibold tracking-wide transition-all cursor-pointer ${
                   turno === t
-                    ? "bg-[#FAF9F5] text-[#18181B] shadow-sm border border-[#E7E5DE]"
-                    : "text-[#71717A] hover:text-[#18181B]"
+                    ? "bg-[#18181B] text-white shadow-xs"
+                    : "text-[#52525B] hover:text-[#18181B]"
                 }`}
               >
                 {TURNO_LABELS[t]}
@@ -324,328 +686,425 @@ export function ReporteCajaView({
             ))}
           </div>
 
-          <span className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+          <span className="font-mono text-xs text-[#71717A]">
             {saveState === "saving"
-              ? "Auto-guardando..."
+              ? "Guardando..."
               : saveState === "saved"
-                ? "✓ Guardado en nube"
-                : "Listo"}
+                ? "Guardado en nube"
+                : ""}
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {canUploadClosingPdf && (
+            <button
+              type="button"
+              disabled={uploadingPdf}
+              onClick={() => pdfInputRef.current?.click()}
+              className="rounded-xl bg-[#18181B] text-white hover:bg-[#27272A] disabled:opacity-60 px-4 py-2 text-xs font-semibold tracking-wide flex items-center gap-2 cursor-pointer shadow-xs transition-all"
+            >
+              {uploadingPdf ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <FileUp className="h-4 w-4" />
+              )}
+              <span>
+                {uploadingPdf
+                  ? "Analizando PDF..."
+                  : "SUBIR PDF OPENTABLE DE CIERRE"}
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handlePreloadFromComandas}
-            className="rounded-full border border-[#E7E5DE] bg-[#EFECE4] text-[#52525B] px-4 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-[#EFECE4] hover:text-[#18181B] transition-all flex items-center gap-1.5 cursor-pointer"
+            className="rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] hover:bg-[#EFECE4] px-3 py-2 text-xs font-semibold tracking-wide flex items-center gap-1.5 cursor-pointer"
           >
-            <Download className="h-3.5 w-3.5" />
-            <span>Precargar Mesas desde OpenTable (PDF)</span>
+            <RefreshCw className="h-3.5 w-3.5" />
+            <span>Sincronizar mesas</span>
           </button>
 
           <button
             type="button"
             onClick={addMesaRow}
-            className="rounded-full bg-[#18181B] text-white font-semibold px-4 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-[#27272A] transition-all shadow-lg shadow-sm flex items-center gap-1.5 cursor-pointer"
+            className="rounded-xl border border-[#E7E5DE] bg-white text-[#18181B] hover:bg-[#F6F5F0] px-3 py-2 text-xs font-semibold tracking-wide flex items-center gap-1.5 cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" />
-            <span>Agregar Mesa</span>
+            <span>+ Agregar Fila</span>
           </button>
         </div>
       </div>
 
-      {/* Tabla: Mesas y Alimentos por Categoría */}
-      <section className="space-y-3">
-        <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold text-[#52525B]">
-          Mesas y Alimentos por Categoría
-        </h2>
+      {/* Encabezado oficial para impresión PDF */}
+      <div className="hidden print:block border-b-2 border-black pb-3 mb-3">
+        <div className="flex items-center justify-between">
+          <BrandLogos contextLabel="REPORTE DE CIERRE DE CAJA" />
+          <div className="text-right font-mono text-xs">
+            <p className="font-bold">LE CHIQUE · FECHA: {fecha}</p>
+            <p>TURNO: {TURNO_LABELS[turno].toUpperCase()}</p>
+          </div>
+        </div>
+      </div>
 
-        <div className="rounded-2xl border border-[#E7E5DE] overflow-x-auto bg-white shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
-          <table className="w-full text-left border-collapse text-xs">
+      {/* Tabla Principal Editable estilo Excel */}
+      <section className="rounded-2xl border border-[#E7E5DE] bg-white shadow-xs overflow-hidden print:border-black print:rounded-none print:shadow-none">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-[#E7E5DE] bg-[#FAF9F5] font-mono text-[10px] uppercase tracking-[0.14em] text-[#71717A]">
-                <th className="py-3 px-3">Categoría</th>
-                <th className="py-3 px-3">Nombre Huésped</th>
-                <th className="py-3 px-3">Hab</th>
-                <th className="py-3 px-3">Mesa</th>
-                <th className="py-3 px-3">PAX</th>
-                <th className="py-3 px-3">Precio Manual ($)</th>
-                <th className="py-3 px-3">Total Vino ($)</th>
-                <th className="py-3 px-3">Concepto Bebida</th>
-                <th className="py-3 px-3">Mesero</th>
-                <th className="py-3 px-3"></th>
+              <tr className="bg-[#F6F5F0] border-b border-[#E7E5DE] text-xs font-semibold tracking-wide text-slate-600 uppercase print:bg-neutral-100 print:border-black">
+                <th className="py-2.5 px-2.5 w-[150px]">Categoría</th>
+                <th className="py-2.5 px-2.5 min-w-[160px]">Nombre Huésped</th>
+                <th className="py-2.5 px-2 w-[72px]">Hab</th>
+                <th className="py-2.5 px-2 w-[72px]">Mesa</th>
+                <th className="py-2.5 px-2 w-[64px] text-center">PAX</th>
+                <th className="py-2.5 px-2 w-[112px] text-right">
+                  Alimentos ($)
+                </th>
+                <th className="py-2.5 px-2 w-[112px] text-right">
+                  Bebidas ($)
+                </th>
+                <th className="py-2.5 px-2.5 min-w-[170px]">
+                  Concepto Bebida
+                </th>
+                <th className="py-2.5 px-2 w-[115px]">Mesero</th>
+                <th className="py-2.5 px-2 w-[48px] text-center print:hidden">
+                  Acción
+                </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#E7E5DE]">
+            <tbody className="divide-y divide-[#E7E5DE] text-sm font-medium text-slate-900">
               {report.mesas_data.length === 0 ? (
                 <tr>
                   <td
                     colSpan={10}
-                    className="py-10 text-center text-[#71717A]"
+                    className="py-8 text-center text-sm text-[#71717A]"
                   >
-                    Sin mesas en caja. Usa &quot;Precargar Mesas desde
-                    OpenTable (PDF)&quot; o &quot;Agregar Mesa&quot;.
+                    Sube el PDF de OpenTable de cierre, sincroniza las mesas ya
+                    cargadas o agrega una fila manualmente.
                   </td>
                 </tr>
               ) : (
-                report.mesas_data.map((row) => (
-                  <tr key={row.id} className="hover:bg-[#FAF9F5] transition-colors">
-                    <td className="p-2">
-                      <select
-                        value={row.categoria}
-                        onChange={(e) =>
-                          updateMesaRow(row.id, {
-                            categoria: e.target
-                              .value as CashMesaRow["categoria"],
-                          })
-                        }
-                        className="rounded-xl border border-[#E7E5DE] px-2.5 py-1.5 font-mono text-[10px] uppercase bg-[#FAF9F5] text-[#18181B] focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
-                      >
-                        <option value="HUESPED XCARET">HUÉSPED XCARET</option>
-                        <option value="PREFERENTE">PREFERENTE</option>
-                      </select>
-                    </td>
-                    <td className="p-2">
-                      <input
-                        type="text"
-                        value={row.nombre_huesped}
-                        onChange={(e) =>
-                          updateMesaRow(row.id, {
-                            nombre_huesped: e.target.value,
-                          })
-                        }
-                        className="w-36 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
-                      />
-                    </td>
-                    <td className="p-2">
-                      <input
-                        type="text"
-                        value={row.hab}
-                        onChange={(e) =>
-                          updateMesaRow(row.id, { hab: e.target.value })
-                        }
-                        className="w-16 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-2.5 py-1.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
-                      />
-                    </td>
-                    <td className="p-2">
-                      <input
-                        type="text"
-                        value={row.mesa}
-                        onChange={(e) =>
-                          updateMesaRow(row.id, { mesa: e.target.value })
-                        }
-                        className="w-16 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-2.5 py-1.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
-                      />
-                    </td>
-                    <td className="p-2">
-                      <input
-                        type="number"
-                        min={1}
-                        value={row.pax}
-                        onChange={(e) =>
-                          updateMesaRow(row.id, {
-                            pax: Number(e.target.value) || 0,
-                          })
-                        }
-                        className="w-14 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-2.5 py-1.5 text-xs font-mono text-right focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
-                      />
-                    </td>
-                    <td className="p-2">
-                      <input
-                        type="number"
-                        min={0}
-                        step="0.01"
-                        value={row.precio_manual}
-                        onChange={(e) =>
-                          updateMesaRow(row.id, {
-                            precio_manual: Number(e.target.value) || 0,
-                          })
-                        }
-                        className="w-24 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-2.5 py-1.5 text-xs font-mono text-right focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
-                      />
-                    </td>
-                    <td className="p-2">
-                      <input
-                        type="number"
-                        min={0}
-                        step="0.01"
-                        value={row.total_vino}
-                        onChange={(e) =>
-                          updateMesaRow(row.id, {
-                            total_vino: Number(e.target.value) || 0,
-                          })
-                        }
-                        className="w-24 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-2.5 py-1.5 text-xs font-mono text-right focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
-                      />
-                    </td>
-                    <td className="p-2">
-                      <input
-                        type="text"
-                        value={row.concepto_bebida}
-                        onChange={(e) =>
-                          updateMesaRow(row.id, {
-                            concepto_bebida: e.target.value,
-                          })
-                        }
-                        className="w-32 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
-                      />
-                    </td>
-                    <td className="p-2">
-                      <input
-                        type="text"
-                        value={row.mesero}
-                        onChange={(e) =>
-                          updateMesaRow(row.id, { mesero: e.target.value })
-                        }
-                        className="w-24 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
-                      />
-                    </td>
-                    <td className="p-2 text-right">
-                      <button
-                        type="button"
-                        onClick={() => removeMesaRow(row.id)}
-                        className="p-1.5 rounded-lg text-[#71717A] hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </td>
-                  </tr>
-                ))
+                report.mesas_data.map((row) => {
+                  const foodNeedsReview =
+                    Boolean(row.needs_review) &&
+                    (Number(row.precio_manual) || 0) === 0;
+                  const bevNeedsReview =
+                    Boolean(row.needs_review) &&
+                    Boolean(row.concepto_bebida?.trim()) &&
+                    (Number(row.total_vino) || 0) === 0;
+
+                  return (
+                    <tr
+                      key={row.id}
+                      className="h-11 hover:bg-[#FAF9F5]/80 transition-colors"
+                    >
+                      <td className="py-1.5 px-2">
+                        <select
+                          value={row.categoria}
+                          onChange={(e) =>
+                            updateMesaRow(row.id, {
+                              categoria: e.target.value as CashCategoria,
+                            })
+                          }
+                          className="w-full rounded-lg border border-[#E7E5DE] bg-white px-2 py-1 text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#18181B]"
+                        >
+                          {CASH_CATEGORIAS.map((cat) => (
+                            <option key={cat.value} value={cat.value}>
+                              {cat.label}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="py-1.5 px-2">
+                        <input
+                          type="text"
+                          value={row.nombre_huesped}
+                          onChange={(e) =>
+                            updateMesaRow(row.id, {
+                              nombre_huesped: e.target.value,
+                            })
+                          }
+                          placeholder="Titular..."
+                          className="w-full rounded-lg border border-transparent hover:border-[#E7E5DE] focus:border-[#18181B] bg-transparent focus:bg-white px-2 py-1 text-sm font-medium text-slate-900 focus:outline-none"
+                        />
+                      </td>
+                      <td className="py-1.5 px-1.5">
+                        <input
+                          type="text"
+                          value={row.hab}
+                          onChange={(e) =>
+                            updateMesaRow(row.id, { hab: e.target.value })
+                          }
+                          placeholder="—"
+                          className="w-full rounded-lg border border-transparent hover:border-[#E7E5DE] focus:border-[#18181B] bg-transparent focus:bg-white px-2 py-1 font-mono text-sm text-slate-900 focus:outline-none"
+                        />
+                      </td>
+                      <td className="py-1.5 px-1.5">
+                        <input
+                          type="text"
+                          value={row.mesa}
+                          onChange={(e) =>
+                            updateMesaRow(row.id, { mesa: e.target.value })
+                          }
+                          placeholder="—"
+                          className="w-full rounded-lg border border-transparent hover:border-[#E7E5DE] focus:border-[#18181B] bg-transparent focus:bg-white px-2 py-1 font-mono text-sm font-semibold text-slate-900 focus:outline-none"
+                        />
+                      </td>
+                      <td className="py-1.5 px-1.5">
+                        <input
+                          type="number"
+                          min={0}
+                          value={row.pax}
+                          onChange={(e) =>
+                            updateMesaRow(row.id, {
+                              pax: Number(e.target.value) || 0,
+                            })
+                          }
+                          className="w-full rounded-lg border border-transparent hover:border-[#E7E5DE] focus:border-[#18181B] bg-transparent focus:bg-white px-1.5 py-1 text-center font-mono text-sm font-semibold text-slate-900 tabular-nums focus:outline-none"
+                        />
+                      </td>
+                      <td className="py-1.5 px-1.5">
+                        <input
+                          type="number"
+                          min={0}
+                          step="any"
+                          value={row.precio_manual}
+                          onChange={(e) =>
+                            updateMesaRow(row.id, {
+                              precio_manual: Number(e.target.value) || 0,
+                            })
+                          }
+                          title={
+                            foodNeedsReview
+                              ? "Monto de alimentos pendiente de captura"
+                              : undefined
+                          }
+                          className={`w-full rounded-lg border px-2 py-1 text-right font-mono text-sm font-semibold text-slate-900 tabular-nums focus:outline-none ${
+                            foodNeedsReview
+                              ? "border-amber-400 bg-amber-50/40"
+                              : "border-[#E7E5DE] bg-white focus:border-[#18181B]"
+                          }`}
+                        />
+                      </td>
+                      <td className="py-1.5 px-1.5">
+                        <input
+                          type="number"
+                          min={0}
+                          step="any"
+                          value={row.total_vino}
+                          onChange={(e) =>
+                            updateMesaRow(row.id, {
+                              total_vino: Number(e.target.value) || 0,
+                            })
+                          }
+                          title={
+                            bevNeedsReview
+                              ? "Bebida detectada sin precio en PDF"
+                              : undefined
+                          }
+                          className={`w-full rounded-lg border px-2 py-1 text-right font-mono text-sm font-semibold text-slate-900 tabular-nums focus:outline-none ${
+                            bevNeedsReview
+                              ? "border-amber-400 bg-amber-50/40"
+                              : "border-[#E7E5DE] bg-white focus:border-[#18181B]"
+                          }`}
+                        />
+                      </td>
+                      <td className="py-1.5 px-2">
+                        <input
+                          type="text"
+                          value={row.concepto_bebida}
+                          onChange={(e) =>
+                            updateMesaRow(row.id, {
+                              concepto_bebida: e.target.value,
+                            })
+                          }
+                          placeholder="Maridaje, botella..."
+                          className="w-full rounded-lg border border-transparent hover:border-[#E7E5DE] focus:border-[#18181B] bg-transparent focus:bg-white px-2 py-1 text-sm text-slate-900 focus:outline-none"
+                        />
+                      </td>
+                      <td className="py-1.5 px-1.5">
+                        <input
+                          type="text"
+                          value={row.mesero}
+                          onChange={(e) =>
+                            updateMesaRow(row.id, { mesero: e.target.value })
+                          }
+                          placeholder="Mesero"
+                          className="w-full rounded-lg border border-transparent hover:border-[#E7E5DE] focus:border-[#18181B] bg-transparent focus:bg-white px-2 py-1 text-sm text-slate-900 focus:outline-none"
+                        />
+                      </td>
+                      <td className="py-1.5 px-1.5 text-center print:hidden">
+                        <div className="inline-flex items-center gap-1">
+                          {(foodNeedsReview || bevNeedsReview) && (
+                            <span
+                              title="Revisar monto"
+                              className="text-amber-500"
+                            >
+                              <AlertTriangle className="h-3.5 w-3.5" />
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => removeMesaRow(row.id)}
+                            aria-label="Eliminar fila"
+                            className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
       </section>
 
-      {/* Secciones vinculadas: Maridajes, Botellas, Bar Premium, Cortesías */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      {/* Cuadrícula compacta de 2 columnas para desgloses */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
         {(
           [
             {
               key: "maridajes",
-              title: "Maridajes por Huésped (ej. SAASIL)",
-              defaultConcepto: "SAASIL",
+              title: "MARIDAJES POR HUÉSPED",
+              defaultConcepto: "Maridaje",
             },
             {
               key: "botellas",
-              title: "Botellas de Vino",
+              title: "BOTELLAS DE VINO",
               defaultConcepto: "Botella",
             },
             {
               key: "bar_premium",
-              title: "Bar Premium",
-              defaultConcepto: "Cóctel / Destilado",
+              title: "BAR PREMIUM",
+              defaultConcepto: "Bar Premium",
             },
             {
               key: "cortesias",
-              title: "Cortesías (Opcional)",
+              title: "CORTESÍAS",
               defaultConcepto: "Cortesía",
             },
           ] as const
-        ).map((section) => (
-          <div
-            key={section.key}
-            className="rounded-2xl border border-[#E7E5DE] bg-white p-5 space-y-3 shadow-[0_2px_12px_rgba(20,20,20,0.04)]"
-          >
-            <div className="flex items-center justify-between border-b border-[#E7E5DE] pb-2.5">
-              <h3 className="font-mono text-[11px] uppercase tracking-[0.16em] font-semibold text-[#18181B]">
-                {section.title}
-              </h3>
-              <button
-                type="button"
-                onClick={() => addExtraItem(section.key, section.defaultConcepto)}
-                className="rounded-full border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-3 py-1 font-mono text-[10px] uppercase tracking-wider hover:bg-[#18181B] transition-colors cursor-pointer"
-              >
-                + Añadir
-              </button>
-            </div>
-
-            {report[section.key].length === 0 ? (
-              <p className="text-xs text-[#71717A]">Sin registros.</p>
-            ) : (
-              <div className="space-y-2">
-                {report[section.key].map((item) => (
-                  <div
-                    key={item.id}
-                    className="grid grid-cols-12 gap-2 items-center"
-                  >
-                    <input
-                      type="text"
-                      value={item.huesped_mesa}
-                      onChange={(e) =>
-                        updateExtraItem(section.key, item.id, {
-                          huesped_mesa: e.target.value,
-                        })
-                      }
-                      placeholder="Huésped / Mesa"
-                      className="col-span-4 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] placeholder:text-[#A1A1AA] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
-                    />
-                    <input
-                      type="text"
-                      value={item.concepto}
-                      onChange={(e) =>
-                        updateExtraItem(section.key, item.id, {
-                          concepto: e.target.value,
-                        })
-                      }
-                      placeholder="Concepto"
-                      className="col-span-4 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] placeholder:text-[#A1A1AA] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
-                    />
-                    <input
-                      type="number"
-                      min={0}
-                      value={item.monto}
-                      onChange={(e) =>
-                        updateExtraItem(section.key, item.id, {
-                          monto: Number(e.target.value) || 0,
-                        })
-                      }
-                      className="col-span-3 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-2.5 py-1.5 text-xs font-mono text-right focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => removeExtraItem(section.key, item.id)}
-                      className="col-span-1 text-[#71717A] hover:text-rose-400 transition-colors cursor-pointer flex justify-center"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                ))}
+        ).map((block) => {
+          const items = report[block.key];
+          const subtotal = items.reduce(
+            (s, i) => s + (Number(i.monto) || 0),
+            0
+          );
+          return (
+            <section
+              key={block.key}
+              className="rounded-2xl border border-[#E7E5DE] bg-white p-3.5 shadow-xs space-y-2.5 print:border-black print:rounded-none"
+            >
+              <div className="flex items-center justify-between border-b border-[#E7E5DE] pb-2">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-xs font-semibold tracking-wide uppercase text-[#18181B]">
+                    {block.title}
+                  </h3>
+                  <span className="font-mono text-xs font-bold text-[#71717A] tabular-nums">
+                    (${subtotal.toLocaleString("es-MX")})
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => addExtraItem(block.key, block.defaultConcepto)}
+                  className="rounded-lg border border-[#E7E5DE] bg-[#FAF9F5] hover:bg-[#EFECE4] px-2.5 py-1 text-xs font-semibold text-[#18181B] flex items-center gap-1 cursor-pointer print:hidden"
+                >
+                  <Plus className="h-3 w-3" />
+                  <span>Agregar</span>
+                </button>
               </div>
-            )}
-          </div>
-        ))}
+
+              {items.length === 0 ? (
+                <p className="text-xs text-[#71717A] py-1">
+                  Sin registros en {block.title.toLowerCase()}.
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {items.map((item) => (
+                    <div
+                      key={item.id}
+                      className="grid grid-cols-12 gap-1.5 items-center"
+                    >
+                      <input
+                        type="text"
+                        value={item.huesped_mesa}
+                        onChange={(e) =>
+                          updateExtraItem(block.key, item.id, {
+                            huesped_mesa: e.target.value,
+                          })
+                        }
+                        placeholder="Huésped / Mesa"
+                        className="col-span-4 rounded-lg border border-[#E7E5DE] bg-[#FAF9F5] px-2.5 py-1.5 text-sm font-medium text-slate-900 focus:outline-none focus:border-[#18181B]"
+                      />
+                      <input
+                        type="text"
+                        value={item.concepto}
+                        onChange={(e) =>
+                          updateExtraItem(block.key, item.id, {
+                            concepto: e.target.value,
+                          })
+                        }
+                        placeholder="Concepto"
+                        className="col-span-5 rounded-lg border border-[#E7E5DE] bg-[#FAF9F5] px-2.5 py-1.5 text-sm text-slate-900 focus:outline-none focus:border-[#18181B]"
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        step="any"
+                        value={item.monto}
+                        onChange={(e) =>
+                          updateExtraItem(block.key, item.id, {
+                            monto: Number(e.target.value) || 0,
+                          })
+                        }
+                        className="col-span-2 rounded-lg border border-[#E7E5DE] bg-white px-2 py-1.5 text-right font-mono text-sm font-semibold text-slate-900 tabular-nums focus:outline-none focus:border-[#18181B]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removeExtraItem(block.key, item.id)}
+                        aria-label="Eliminar registro"
+                        className="col-span-1 flex justify-center text-slate-400 hover:text-rose-600 cursor-pointer print:hidden"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          );
+        })}
       </div>
 
-      {/* Cargos Extra y Penalizaciones */}
-      <section className="rounded-2xl border border-[#E7E5DE] bg-white p-5 space-y-3 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
-        <h3 className="font-mono text-[11px] uppercase tracking-[0.16em] font-semibold text-[#18181B]">
-          Cargos Extra y Penalizaciones
-        </h3>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      {/* Bloque de Cargos Extra y Control de Cancelaciones en una sola fila compacta */}
+      <section className="rounded-2xl border border-[#E7E5DE] bg-white p-3.5 shadow-xs print:border-black print:rounded-none">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {(
             [
-              { key: "privado", label: "Privado", unitPrice: 500 },
-              { key: "mesa_chef", label: "Mesa Chef", unitPrice: 600 },
-              { key: "no_show", label: "No Show", unitPrice: 3900 },
+              { key: "privado", label: "PRIVADO", unitPrice: 500 },
+              { key: "mesa_chef", label: "MESA CHEF", unitPrice: 600 },
+              { key: "no_show", label: "NO SHOW", unitPrice: 3900 },
             ] as const
           ).map((cargo) => {
-            const count = report.cargos_extra[cargo.key] ?? 0;
+            const count = Number(report.cargos_extra[cargo.key] ?? 0);
             return (
               <div
                 key={cargo.key}
-                className="rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] p-3.5 flex items-center justify-between"
+                className="rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-2.5 flex items-center justify-between gap-2"
               >
                 <div>
-                  <p className="font-mono text-xs font-semibold uppercase text-[#18181B]">
-                    {cargo.label}
+                  <p className="text-xs font-semibold tracking-wide text-[#18181B]">
+                    {cargo.label} (${cargo.unitPrice.toLocaleString("es-MX")} c/u)
                   </p>
-                  <p className="font-mono text-[10px] text-[#71717A] mt-0.5">
-                    ${cargo.unitPrice.toLocaleString("es-MX")} c/u · Subtotal $
-                    {(count * cargo.unitPrice).toLocaleString("es-MX")}
+                  <p className="font-mono text-xs text-[#71717A] tabular-nums">
+                    ${(count * cargo.unitPrice).toLocaleString("es-MX")}
                   </p>
                 </div>
-                <div className="flex items-center rounded-full border border-[#E7E5DE] bg-[#FAF9F5] overflow-hidden">
+                <div className="flex items-center rounded-full border border-[#E7E5DE] bg-white overflow-hidden">
                   <button
                     type="button"
                     onClick={() =>
@@ -657,11 +1116,11 @@ export function ReporteCajaView({
                         },
                       }))
                     }
-                    className="p-2 text-[#52525B] hover:bg-[#EFECE4] transition-colors cursor-pointer"
+                    className="p-1.5 text-[#52525B] hover:bg-[#EFECE4] cursor-pointer print:hidden"
                   >
-                    <Minus className="h-3 w-3" />
+                    <Minus className="h-3.5 w-3.5" />
                   </button>
-                  <span className="px-3 font-mono text-xs font-semibold tabular-nums text-[#18181B]">
+                  <span className="px-2.5 font-mono text-sm font-bold tabular-nums text-[#18181B]">
                     {count}
                   </span>
                   <button
@@ -675,57 +1134,124 @@ export function ReporteCajaView({
                         },
                       }))
                     }
-                    className="p-2 text-[#52525B] hover:bg-[#EFECE4] transition-colors cursor-pointer"
+                    className="p-1.5 text-[#52525B] hover:bg-[#EFECE4] cursor-pointer print:hidden"
                   >
-                    <Plus className="h-3 w-3" />
+                    <Plus className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>
             );
           })}
+
+          {/* Cancelaciones (conteo del PDF, editable) */}
+          <div className="rounded-xl border border-rose-200 bg-rose-50/40 px-3 py-2.5 flex items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold tracking-wide text-rose-800">
+                CANCELACIONES
+              </p>
+              <p className="text-xs text-rose-600">Conteo PDF · editable</p>
+            </div>
+            <input
+              type="number"
+              min={0}
+              value={totals.cancelaciones}
+              onChange={(e) =>
+                setReport((prev) => ({
+                  ...prev,
+                  cargos_extra: {
+                    ...prev.cargos_extra,
+                    cancelaciones: Math.max(0, Number(e.target.value) || 0),
+                  },
+                }))
+              }
+              className="w-16 rounded-lg border border-rose-200 bg-white px-2 py-1 text-center font-mono text-sm font-bold text-rose-900 tabular-nums focus:outline-none focus:border-rose-500"
+            />
+          </div>
         </div>
       </section>
 
-      {/* Resumen inferior fijo */}
-      <div className="sticky bottom-0 z-20 rounded-2xl border border-[#E7E5DE] bg-white/95 backdrop-blur-xl text-[#18181B] px-6 py-4 shadow-[0_8px_30px_rgba(20,20,20,0.08)] flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-6 font-mono">
+      {/* Barra de Resumen Fija al Fondo (Sticky Footer de Caja) */}
+      <div className="sticky bottom-0 z-20 rounded-2xl border border-[#E7E5DE] bg-white/95 backdrop-blur-xl text-[#18181B] px-4 py-3 shadow-[0_8px_30px_rgba(20,20,20,0.08)] flex flex-wrap items-center justify-between gap-3 print:static print:border-black print:rounded-none print:shadow-none">
+        <div className="flex flex-wrap items-center gap-5 font-mono">
           <div>
-            <p className="text-[10px] uppercase text-[#71717A]">PAX Total</p>
-            <p className="text-base font-semibold tabular-nums text-[#18181B]">
+            <p className="text-xs font-semibold tracking-wide uppercase text-[#71717A]">
+              PAX Totales
+            </p>
+            <p className="text-base sm:text-lg font-bold tabular-nums text-[#18181B]">
               {totals.paxTotal}
             </p>
           </div>
           <div>
-            <p className="text-[10px] uppercase text-[#71717A]">Alimentos</p>
-            <p className="text-base font-semibold tabular-nums text-[#18181B]">
+            <p className="text-xs font-semibold tracking-wide uppercase text-[#71717A]">
+              Cancelaciones
+            </p>
+            <p className="text-base sm:text-lg font-bold tabular-nums text-rose-700">
+              {totals.cancelaciones}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs font-semibold tracking-wide uppercase text-[#71717A]">
+              Alimentos ($)
+            </p>
+            <p className="text-base sm:text-lg font-bold tabular-nums text-[#18181B]">
               ${totals.totalAlimentos.toLocaleString("es-MX")}
             </p>
           </div>
           <div>
-            <p className="text-[10px] uppercase text-[#71717A]">Bebidas</p>
-            <p className="text-base font-semibold tabular-nums text-[#18181B]">
+            <p className="text-xs font-semibold tracking-wide uppercase text-[#71717A]">
+              Bebidas ($)
+            </p>
+            <p className="text-base sm:text-lg font-bold tabular-nums text-[#18181B]">
               ${totals.totalBebidas.toLocaleString("es-MX")}
             </p>
           </div>
           <div>
-            <p className="text-[10px] uppercase text-[#71717A]">
-              Total General
+            <p className="text-xs font-semibold tracking-wide uppercase text-[#71717A]">
+              Extras ($)
             </p>
-            <p className="text-lg font-semibold tabular-nums text-[#18181B]">
+            <p className="text-base sm:text-lg font-bold tabular-nums text-[#18181B]">
+              ${totals.extrasTotal.toLocaleString("es-MX")}
+            </p>
+          </div>
+          <div className="border-l border-[#E7E5DE] pl-4">
+            <p className="text-xs font-semibold tracking-wide uppercase text-[#71717A]">
+              Total General ($)
+            </p>
+            <p className="text-lg font-bold tabular-nums text-[#18181B]">
               ${totals.totalGeneral.toLocaleString("es-MX")}
             </p>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void persistReport(report, true)}
-          className="rounded-full bg-[#18181B] text-white px-5 py-2.5 font-mono text-[11px] uppercase tracking-wider font-semibold hover:bg-[#27272A] transition-all shadow-lg shadow-sm flex items-center gap-2 cursor-pointer"
-        >
-          <Cloud className="h-3.5 w-3.5" />
-          <Save className="h-3.5 w-3.5" />
-          <span>Generar Reporte de Caja y Guardar en Nube</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
+          <button
+            type="button"
+            onClick={() => void persistReport(report, true)}
+            className="rounded-xl bg-[#18181B] text-white px-4 py-2 text-xs font-semibold tracking-wide hover:bg-[#27272A] transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+          >
+            <Cloud className="h-4 w-4" />
+            <Save className="h-3.5 w-3.5" />
+            <span>GUARDAR EN NUBE</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] hover:bg-[#EFECE4] px-3.5 py-2 text-xs font-semibold tracking-wide flex items-center gap-1.5 cursor-pointer"
+          >
+            <FileSpreadsheet className="h-4 w-4 text-emerald-700" />
+            <span>EXPORTAR EXCEL (.CSV)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="rounded-xl border border-[#E7E5DE] bg-white text-[#18181B] hover:bg-[#F6F5F0] px-3.5 py-2 text-xs font-semibold tracking-wide flex items-center gap-1.5 cursor-pointer"
+          >
+            <Printer className="h-4 w-4" />
+            <span>IMPRIMIR REPORTE PDF</span>
+          </button>
+        </div>
       </div>
     </div>
   );

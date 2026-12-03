@@ -1258,7 +1258,7 @@ export function ComandasWorkspace({
       {/* Vista Escritorio (>= 768px) Sticky App Shell */}
       <div className="hidden md:flex h-screen w-screen overflow-hidden bg-[#F3F4F8] text-[#18181B] print:block print:h-auto print:w-auto print:overflow-visible print:bg-white">
         {/* Sidebar Izquierdo Grafito Noche (#11131A) */}
-        <aside className="w-[248px] h-screen shrink-0 bg-[#11131A] text-white flex flex-col justify-between p-4 overflow-y-auto border-r border-white/10 print:hidden">
+        <aside className="w-[216px] h-screen shrink-0 bg-[#11131A] text-white flex flex-col justify-between p-3.5 overflow-y-auto border-r border-white/10 print:hidden">
           <div className="space-y-6">
             {/* Logo Le Chique grande + Estrella Michelin en rojo oficial */}
             <div className="rounded-2xl bg-[#181B24] border border-white/10 px-3.5 py-3 shadow-lg">
@@ -1313,21 +1313,21 @@ export function ComandasWorkspace({
                 <p className="text-xs font-semibold text-white truncate">
                   {profile.nombre || profile.email}
                 </p>
-                <span className="inline-block mt-1 rounded-full bg-white/10 border border-white/10 px-2.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-slate-300">
+                <span className="inline-block mt-1 rounded-full bg-white/10 border border-white/10 px-2.5 py-0.5 font-mono text-xs uppercase tracking-wide text-slate-300">
                   {profile.role}
                 </span>
               </div>
               <button
                 type="button"
                 onClick={handleSignOut}
-                className="w-full rounded-xl border border-white/10 bg-white/5 py-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-300 hover:text-white hover:bg-white/10 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                className="w-full rounded-xl border border-white/10 bg-white/5 py-1.5 font-mono text-xs uppercase tracking-wide text-slate-300 hover:text-white hover:bg-white/10 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <LogOut className="h-3 w-3" />
+                <LogOut className="h-3.5 w-3.5" />
                 <span>Salir</span>
               </button>
             </div>
 
-            <div className="flex items-center justify-between px-2 font-mono text-[10px] uppercase tracking-[0.2em] text-slate-400">
+            <div className="flex items-center justify-between px-2 font-mono text-xs uppercase tracking-wide text-slate-400">
               <span>Le Chique</span>
               <span className="font-semibold text-white">by ML</span>
             </div>
@@ -1490,7 +1490,7 @@ export function ComandasWorkspace({
           </header>
 
           {/* Área de contenido con scroll exclusivo */}
-          <main className="flex-1 overflow-y-auto p-5 flex flex-col gap-4 print:overflow-visible print:p-0">
+          <main className="flex-1 overflow-y-auto p-4 flex flex-col gap-3.5 print:overflow-visible print:p-0">
             {feedback && (
               <div
                 className={`rounded-2xl px-4 py-3 border flex items-center justify-between text-xs print:hidden ${
@@ -1541,7 +1541,7 @@ export function ComandasWorkspace({
             )}
 
             {fullAccess && activeSection === "caja" && (
-              <div className="rounded-3xl bg-white border border-[#E7E5DE] p-6 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
+              <div className="rounded-3xl bg-white border border-[#E7E5DE] p-4 shadow-[0_2px_12px_rgba(20,20,20,0.04)] print:border-0 print:p-0 print:shadow-none">
                 <ReporteCajaView
                   profile={profile}
                   fecha={fecha}
@@ -1553,7 +1553,7 @@ export function ComandasWorkspace({
             )}
 
             {fullAccess && activeSection === "cierre" && (
-              <div className="rounded-3xl bg-white border border-[#E7E5DE] p-6 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
+              <div className="rounded-3xl bg-white border border-[#E7E5DE] p-4 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
                 <CapturaCierreView
                   profile={profile}
                   initialDate={fecha}

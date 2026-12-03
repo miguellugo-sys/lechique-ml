@@ -907,15 +907,15 @@ export function ComandasDiaView({
         </div>
       ) : viewMode === "table" ? (
         <div className="rounded-2xl bg-white border border-slate-200 shadow-xs overflow-x-auto print:hidden">
-          <table className="w-full text-left border-collapse text-xs">
+          <table className="w-full text-left border-collapse text-sm">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 font-mono text-[10px] uppercase tracking-wider text-slate-500">
-                <th className="py-3 px-4">Hora</th>
-                <th className="py-3 px-4">Mesa</th>
-                <th className="py-3 px-4">Huésped</th>
-                <th className="py-3 px-4">PAX</th>
-                <th className="py-3 px-4">Alergias / Celebración</th>
-                <th className="py-3 px-4">Cocina</th>
+              <tr className="border-b border-slate-200 bg-slate-50 font-mono text-xs font-semibold uppercase tracking-wide text-slate-600">
+                <th className="py-2.5 px-3.5">Hora</th>
+                <th className="py-2.5 px-3.5">Mesa</th>
+                <th className="py-2.5 px-3.5">Huésped</th>
+                <th className="py-2.5 px-3.5">PAX</th>
+                <th className="py-2.5 px-3.5">Alergias / Celebración</th>
+                <th className="py-2.5 px-3.5">Cocina</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">

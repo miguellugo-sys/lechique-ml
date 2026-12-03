@@ -152,9 +152,16 @@ export interface EventMenuItem {
   alergenos?: string | null;
 }
 
+export type CashCategoria =
+  | "HUESPED XCARET"
+  | "PREFERENTE"
+  | "EXTERNO"
+  | "CORTESIA"
+  | "EVENTO";
+
 export interface CashMesaRow {
   id: string;
-  categoria: "HUESPED XCARET" | "PREFERENTE";
+  categoria: CashCategoria;
   nombre_huesped: string;
   hab: string;
   mesa: string;
@@ -163,6 +170,8 @@ export interface CashMesaRow {
   total_vino: number;
   concepto_bebida: string;
   mesero: string;
+  needs_review?: boolean;
+  estado?: "SENTADA" | "CANCELADA" | "NO_SHOW";
 }
 
 export interface CashExtraItem {
@@ -184,6 +193,7 @@ export interface DailyCashReport {
     privado: number;
     mesa_chef: number;
     no_show: number;
+    cancelaciones?: number;
   };
   cortesias: CashExtraItem[];
   pax_total: number;
