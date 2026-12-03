@@ -69,11 +69,11 @@ interface ComandasWorkspaceProps {
 }
 
 const SECTION_LABELS: Record<OpsSection, string> = {
-  comandas: "Comandas del DÃ­a",
+  comandas: "Comandas del Día",
   caja: "Reporte de Caja",
   cierre: "Captura de Cierre",
-  historico: "Dashboard HistÃ³rico",
-  menu: "MenÃº y Alergias",
+  historico: "Dashboard Histórico",
+  menu: "Menú y Alergias",
 };
 
 function formatSpanishDate(isoDate: string): string {
@@ -153,7 +153,7 @@ export function ComandasWorkspace({
   const [newFolio, setNewFolio] = useState("");
   const [newMesa, setNewMesa] = useState("");
   const [newHora, setNewHora] = useState("20:00");
-  const [newCategoria, setNewCategoria] = useState("HUÃ‰SPED XCARET");
+  const [newCategoria, setNewCategoria] = useState("HUÉSPED XCARET");
   const [newHuesped, setNewHuesped] = useState("");
   const [newPax, setNewPax] = useState(2);
   const [newNotas, setNewNotas] = useState("");
@@ -290,7 +290,7 @@ export function ComandasWorkspace({
         (it) => ({
           id: it.id,
           orden: Number(it.orden) || 1,
-          seccion: `${it.seccion}${it.firma ? ` Â· ${it.firma}` : ""}`,
+          seccion: `${it.seccion}${it.firma ? ` · ${it.firma}` : ""}`,
           platillo: it.platillo,
           alergenos: it.alergenos ?? null,
           descripcion: null,
@@ -332,7 +332,7 @@ export function ComandasWorkspace({
         (it) => ({
           id: it.id,
           orden: Number(it.orden) || 1,
-          seccion: `${it.seccion}${it.firma ? ` Â· ${it.firma}` : ""}`,
+          seccion: `${it.seccion}${it.firma ? ` · ${it.firma}` : ""}`,
           platillo: it.platillo,
           alergenos: it.alergenos ?? null,
           descripcion: null,
@@ -391,7 +391,7 @@ export function ComandasWorkspace({
             nombre: profile.nombre,
             role: profile.role,
             online_at: new Date().toISOString(),
-            current_filter: `${SECTION_LABELS[activeSection]} Â· ${fecha}`,
+            current_filter: `${SECTION_LABELS[activeSection]} · ${fecha}`,
           });
         }
       });
@@ -905,7 +905,7 @@ export function ComandasWorkspace({
           type: "error",
           message:
             geminiJson.error ??
-            "No se pudo analizar el PDF con Gemini IA. IntÃ©ntalo de nuevo.",
+            "No se pudo analizar el PDF con Gemini IA. Inténtalo de nuevo.",
         });
         return;
       }
@@ -918,18 +918,18 @@ export function ComandasWorkspace({
         huesped: r.guest_name,
         pax: Number(r.pax) || 2,
         categoria:
-          r.category === "PREFERENTE" ? "PREFERENTE" : "HUÃ‰SPED XCARET",
+          r.category === "PREFERENTE" ? "PREFERENTE" : "HUÉSPED XCARET",
         room_number: r.room_number || "",
         allergies: (r.allergies ?? "").trim(),
         celebrations: (r.celebrations ?? "").trim(),
         notas: [
-          r.celebrations ? `CelebraciÃ³n: ${r.celebrations}` : "",
+          r.celebrations ? `Celebración: ${r.celebrations}` : "",
           r.allergies ? `Alergias: ${r.allergies}` : "",
           r.room_number ? `Hab: ${r.room_number}` : "",
           r.notes || "",
         ]
           .filter(Boolean)
-          .join(" Â· "),
+          .join(" · "),
         menu_changes: r.menu_changes ?? [],
         guest_profiles: r.guest_profiles ?? [],
       }));
@@ -994,7 +994,7 @@ export function ComandasWorkspace({
           mesa: item.mesa || "S/M",
           table_number: item.mesa || "S/M",
           hora: item.hora || "20:00",
-          categoria: item.categoria || "HUÃ‰SPED XCARET",
+          categoria: item.categoria || "HUÉSPED XCARET",
           habitacion: item.room_number || null,
           celebraciones: item.celebrations || null,
           guest_profiles: guestProfiles,
@@ -1012,12 +1012,12 @@ export function ComandasWorkspace({
           notas:
             item.notas ||
             [
-              item.celebrations ? `CelebraciÃ³n: ${item.celebrations}` : "",
+              item.celebrations ? `Celebración: ${item.celebrations}` : "",
               item.allergies ? `Alergias: ${item.allergies}` : "",
               item.room_number ? `Hab: ${item.room_number}` : "",
             ]
               .filter(Boolean)
-              .join(" Â· ") ||
+              .join(" · ") ||
             null,
           created_by: profile.id,
           updated_by: profile.id,
@@ -1138,10 +1138,10 @@ export function ComandasWorkspace({
     icon: typeof UtensilsCrossed;
   }> = [
     { id: "comandas", label: "Pase & Comandas", icon: UtensilsCrossed },
-    { id: "menu", label: "IngenierÃ­a de MenÃº", icon: BookOpen },
+    { id: "menu", label: "Ingeniería de Menú", icon: BookOpen },
     { id: "caja", label: "Caja del Turno", icon: DollarSign },
     { id: "cierre", label: "Cierre Diario", icon: ClipboardCheck },
-    { id: "historico", label: "AnalÃ­tica & HistÃ³rico", icon: BarChart3 },
+    { id: "historico", label: "Analítica & Histórico", icon: BarChart3 },
   ];
 
   return (
@@ -1167,17 +1167,17 @@ export function ComandasWorkspace({
         onSignOut={handleSignOut}
       />
 
-      {/* Vista Escritorio (>= 768px) SpoonLab Warm Culinary Studio */}
-      <div className="hidden md:flex md:flex-1 bg-[#F6F5F0] text-[#18181B]">
-        {/* Sidebar Izquierdo Estilo Estudio (240px) */}
-        <aside className="w-[240px] shrink-0 bg-[#FAF9F5] border-r border-[#E7E5DE] flex flex-col justify-between p-4 print:hidden">
+      {/* Vista Escritorio (>= 768px) Sticky App Shell */}
+      <div className="hidden md:flex h-screen w-screen overflow-hidden bg-[#F3F4F8] text-[#18181B] print:block print:h-auto print:w-auto print:overflow-visible print:bg-white">
+        {/* Sidebar Izquierdo Grafito Noche (#11131A) */}
+        <aside className="w-[248px] h-screen shrink-0 bg-[#11131A] text-white flex flex-col justify-between p-4 overflow-y-auto border-r border-white/10 print:hidden">
           <div className="space-y-6">
-            {/* Bloque de marca dentro de cÃ¡psula oscura refinada */}
-            <div className="bg-[#18181B] rounded-2xl px-4 py-3 shadow-sm">
-              <BrandLogos variant="dark" />
+            {/* Logo Le Chique grande + Estrella Michelin en rojo oficial */}
+            <div className="rounded-2xl bg-[#181B24] border border-white/10 px-3.5 py-3 shadow-lg">
+              <BrandLogos variant="dark" size="sidebar" />
             </div>
 
-            <nav className="space-y-1">
+            <nav className="space-y-1.5">
               {navItems
                 .filter((item) => !restrictedPax || item.id === "comandas")
                 .map((item) => {
@@ -1190,8 +1190,8 @@ export function ComandasWorkspace({
                       onClick={() => setActiveSection(item.id)}
                       className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-medium tracking-tight transition-all cursor-pointer ${
                         active
-                          ? "bg-[#18181B] text-white shadow-sm"
-                          : "text-[#52525B] hover:bg-[#EFECE4] hover:text-[#18181B]"
+                          ? "bg-[#E11D48] text-white shadow-md shadow-[#E11D48]/25"
+                          : "text-slate-300 hover:bg-white/10 hover:text-white"
                       }`}
                     >
                       <Icon className="h-4 w-4 shrink-0" />
@@ -1203,7 +1203,7 @@ export function ComandasWorkspace({
               {profile.role === "admin" && (
                 <Link
                   href="/admin"
-                  className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-medium tracking-tight text-[#52525B] hover:bg-[#EFECE4] hover:text-[#18181B] transition-all"
+                  className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-medium tracking-tight text-slate-300 hover:bg-white/10 hover:text-white transition-all"
                 >
                   <Shield className="h-4 w-4 shrink-0" />
                   <span>Equipo &amp; Accesos</span>
@@ -1212,76 +1212,76 @@ export function ComandasWorkspace({
             </nav>
           </div>
 
-          <div className="space-y-3 pt-4 border-t border-[#E7E5DE]">
+          <div className="space-y-3 pt-4 border-t border-white/10">
             {fullAccess && (
-              <div className="flex items-center gap-2 px-2 text-[11px] font-mono text-[#71717A]">
-                <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+              <div className="flex items-center gap-2 px-2 text-[11px] font-mono text-slate-300">
+                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
                 <span>{presenceUsers.length} en vivo</span>
               </div>
             )}
 
-            <div className="rounded-2xl border border-[#E7E5DE] bg-white p-3 space-y-2 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
+            <div className="rounded-2xl border border-white/10 bg-[#181B24] p-3 space-y-2">
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-[#18181B] truncate">
+                <p className="text-xs font-semibold text-white truncate">
                   {profile.nombre || profile.email}
                 </p>
-                <span className="inline-block mt-1 rounded-full bg-[#F6F5F0] border border-[#E7E5DE] px-2.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#71717A]">
+                <span className="inline-block mt-1 rounded-full bg-white/10 border border-white/10 px-2.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-slate-300">
                   {profile.role}
                 </span>
               </div>
               <button
                 type="button"
                 onClick={handleSignOut}
-                className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] py-1.5 font-mono text-[10px] uppercase tracking-wider text-[#71717A] hover:text-[#18181B] hover:bg-[#EFECE4] transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                className="w-full rounded-xl border border-white/10 bg-white/5 py-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-300 hover:text-white hover:bg-white/10 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <LogOut className="h-3 w-3" />
                 <span>Salir</span>
               </button>
             </div>
 
-            <div className="flex items-center justify-between px-2 font-mono text-[10px] uppercase tracking-[0.2em] text-[#71717A]">
+            <div className="flex items-center justify-between px-2 font-mono text-[10px] uppercase tracking-[0.2em] text-slate-400">
               <span>Le Chique</span>
-              <span className="font-semibold text-[#18181B]">by ML</span>
+              <span className="font-semibold text-white">by ML</span>
             </div>
           </div>
         </aside>
 
-        {/* Columna derecha: Topbar Limpio + Canvas Principal */}
-        <div className="flex-1 flex flex-col min-w-0">
-          <header className="bg-[#FAF9F5]/90 backdrop-blur-md border-b border-[#E7E5DE] px-6 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0 print:hidden">
-            {/* Izquierda: Selector de fecha + cÃ¡psula de turno */}
+        {/* Contenedor derecho fijo */}
+        <div className="flex-1 flex flex-col h-screen overflow-hidden min-w-0 print:h-auto print:overflow-visible">
+          <header className="shrink-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-sm px-6 py-3 flex flex-wrap items-center justify-between gap-3 print:hidden">
+            {/* Izquierda: Selector de fecha + cápsula de turno */}
             <div className="flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-1 bg-white border border-[#E7E5DE] px-3 py-1.5 rounded-full shadow-xs">
+              <div className="flex items-center gap-1 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-full">
                 <button
                   type="button"
                   onClick={() => handleFechaChange(addDays(fecha, -1))}
                   disabled={restrictedPax && fecha <= initialDate}
-                  className="p-0.5 text-[#71717A] hover:text-[#18181B] disabled:opacity-30 cursor-pointer"
-                  aria-label="DÃ­a anterior"
+                  className="p-0.5 text-slate-500 hover:text-slate-900 disabled:opacity-30 cursor-pointer"
+                  aria-label="Día anterior"
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
                 </button>
-                <span className="font-mono text-xs px-2 text-[#18181B] font-medium">
+                <span className="font-mono text-xs px-2 text-slate-900 font-semibold">
                   {formatSpanishDate(fecha)}
                 </span>
                 <button
                   type="button"
                   onClick={() => handleFechaChange(addDays(fecha, 1))}
-                  className="p-0.5 text-[#71717A] hover:text-[#18181B] cursor-pointer"
-                  aria-label="DÃ­a siguiente"
+                  className="p-0.5 text-slate-500 hover:text-slate-900 cursor-pointer"
+                  aria-label="Día siguiente"
                 >
                   <ChevronRight className="h-3.5 w-3.5" />
                 </button>
               </div>
 
-              <div className="flex items-center rounded-full bg-[#EFECE4] p-1 border border-[#E7E5DE]">
+              <div className="flex items-center rounded-full bg-slate-100 p-1 border border-slate-200">
                 <button
                   type="button"
                   onClick={() => handleTurnoChange("todos")}
                   className={`px-3 py-1 rounded-full font-mono text-[10px] uppercase tracking-wider transition-all duration-200 cursor-pointer ${
                     turno === "todos"
-                      ? "bg-[#18181B] text-white font-semibold"
-                      : "text-[#71717A] hover:text-[#18181B]"
+                      ? "bg-[#11131A] text-white font-semibold shadow-xs"
+                      : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
                   Todos
@@ -1293,8 +1293,8 @@ export function ComandasWorkspace({
                     onClick={() => handleTurnoChange(t)}
                     className={`px-3 py-1 rounded-full font-mono text-[10px] uppercase tracking-wider transition-all duration-200 cursor-pointer ${
                       turno === t
-                        ? "bg-[#18181B] text-white font-semibold"
-                        : "text-[#71717A] hover:text-[#18181B]"
+                        ? "bg-[#11131A] text-white font-semibold shadow-xs"
+                        : "text-slate-600 hover:text-slate-900"
                     }`}
                   >
                     {t === "evento_privado" ? "Evento" : TURNO_LABELS[t]}
@@ -1303,14 +1303,14 @@ export function ComandasWorkspace({
               </div>
             </div>
 
-            {/* Derecha: Acciones limpias */}
+            {/* Derecha: Botón principal Rojo Michelin + Reserva + Imprimir */}
             <div className="flex flex-wrap items-center gap-2">
               {fullAccess && (
                 <>
                   <button
                     type="button"
                     onClick={() => setShowPdfModal(true)}
-                    className="rounded-full bg-[#18181B] text-white px-4 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider hover:bg-[#27272A] transition-all flex items-center gap-1.5 cursor-pointer shadow-sm"
+                    className="rounded-full bg-[#E11D48] hover:bg-[#BE123C] text-white px-4 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer shadow-md shadow-[#E11D48]/20"
                   >
                     <FileUp className="h-3.5 w-3.5" />
                     <span>+ Subir OpenTable PDF</span>
@@ -1319,7 +1319,7 @@ export function ComandasWorkspace({
                   <button
                     type="button"
                     onClick={() => setShowNewModal(true)}
-                    className="rounded-full border border-[#E7E5DE] bg-white text-[#18181B] px-4 py-2 font-mono text-[11px] font-medium uppercase tracking-wider hover:bg-[#EFECE4] transition-all flex items-center gap-1 cursor-pointer"
+                    className="rounded-full border border-slate-200 bg-white text-slate-800 px-4 py-2 font-mono text-[11px] font-medium uppercase tracking-wider hover:bg-slate-50 transition-all flex items-center gap-1 cursor-pointer"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     <span>+ Reserva</span>
@@ -1332,15 +1332,15 @@ export function ComandasWorkspace({
                   <button
                     type="button"
                     onClick={() => setShowPrintMenu((prev) => !prev)}
-                    className="rounded-full border border-[#E7E5DE] bg-white text-[#18181B] px-4 py-2 font-mono text-[11px] font-medium uppercase tracking-wider hover:bg-[#EFECE4] transition-all flex items-center gap-1.5 cursor-pointer"
+                    className="rounded-full border border-slate-200 bg-white text-slate-800 px-4 py-2 font-mono text-[11px] font-medium uppercase tracking-wider hover:bg-slate-50 transition-all flex items-center gap-1.5 cursor-pointer"
                   >
-                    <Printer className="h-3.5 w-3.5" />
+                    <Printer className="h-3.5 w-3.5 text-slate-700" />
                     <span>Imprimir</span>
                     <ChevronDown className="h-3 w-3" />
                   </button>
 
                   {showPrintMenu && (
-                    <div className="absolute right-0 mt-2 w-60 rounded-2xl border border-[#E7E5DE] bg-white shadow-xl p-1.5 z-40 space-y-0.5">
+                    <div className="absolute right-0 mt-2 w-60 rounded-2xl border border-slate-200 bg-white shadow-xl p-1.5 z-40 space-y-0.5">
                       <button
                         type="button"
                         onClick={() => {
@@ -1351,7 +1351,7 @@ export function ComandasWorkspace({
                             nonce: Date.now(),
                           });
                         }}
-                        className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-[#18181B] hover:bg-[#F6F5F0] transition-colors cursor-pointer"
+                        className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
                       >
                         Imprimir Comandas 3x Hoja
                       </button>
@@ -1365,7 +1365,7 @@ export function ComandasWorkspace({
                             nonce: Date.now(),
                           });
                         }}
-                        className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-[#18181B] hover:bg-[#F6F5F0] transition-colors cursor-pointer"
+                        className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
                       >
                         3 en Blanco PDF
                       </button>
@@ -1379,7 +1379,7 @@ export function ComandasWorkspace({
                             nonce: Date.now(),
                           });
                         }}
-                        className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-[#18181B] hover:bg-[#F6F5F0] transition-colors cursor-pointer"
+                        className="w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
                       >
                         Hoja de Pre-Briefing
                       </button>
@@ -1392,7 +1392,7 @@ export function ComandasWorkspace({
                 <button
                   type="button"
                   onClick={() => void handleClearAll()}
-                  className="rounded-full border border-transparent px-3 py-2 font-mono text-[10px] uppercase tracking-wider text-[#71717A] hover:text-[#C2410C] hover:bg-[#FFF1EE] transition-all flex items-center gap-1 cursor-pointer"
+                  className="rounded-full border border-transparent px-3 py-2 font-mono text-[10px] uppercase tracking-wider text-slate-500 hover:text-rose-700 hover:bg-rose-50 transition-all flex items-center gap-1 cursor-pointer"
                 >
                   <Trash2 className="h-3 w-3" />
                   <span>Limpiar turno</span>
@@ -1401,8 +1401,8 @@ export function ComandasWorkspace({
             </div>
           </header>
 
-          {/* Canvas Principal (#F6F5F0) */}
-          <main className="flex-1 bg-[#F6F5F0] p-6 overflow-y-auto flex flex-col gap-5">
+          {/* Área de contenido con scroll exclusivo */}
+          <main className="flex-1 overflow-y-auto p-5 flex flex-col gap-4 print:overflow-visible print:p-0">
             {feedback && (
               <div
                 className={`rounded-2xl px-4 py-3 border flex items-center justify-between text-xs print:hidden ${
@@ -1593,20 +1593,20 @@ export function ComandasWorkspace({
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="block font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
-                    CategorÃ­a
+                    Categoría
                   </label>
                   <select
                     value={newCategoria}
                     onChange={(e) => setNewCategoria(e.target.value)}
                     className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3.5 py-2.5 text-xs text-[#18181B] focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
                   >
-                    <option value="HUÃ‰SPED XCARET">HUÃ‰SPED XCARET</option>
+                    <option value="HUÉSPED XCARET">HUÉSPED XCARET</option>
                     <option value="PREFERENTE">PREFERENTE</option>
                   </select>
                 </div>
                 <div className="space-y-1">
                   <label className="block font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
-                    HuÃ©sped
+                    Huésped
                   </label>
                   <input
                     type="text"
@@ -1657,7 +1657,7 @@ export function ComandasWorkspace({
           <div className="bg-white text-[#18181B] border border-[#E7E5DE] rounded-3xl shadow-2xl w-full max-w-lg p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#E7E5DE] pb-3">
               <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold text-[#18181B]">
-                OpenTable del DÃ­a Â· Subir PDF con Gemini IA
+                OpenTable del Día · Subir PDF con Gemini IA
               </h2>
               <button
                 type="button"
@@ -1716,16 +1716,16 @@ export function ComandasWorkspace({
                                   {item.hora}
                                 </span>
                                 <span className="text-[#71717A]">
-                                  Â· {item.pax} PAX
+                                  · {item.pax} PAX
                                 </span>
                                 {item.allergies && (
                                   <span className="rounded-full bg-[#FFF1EE] text-[#C2410C] border border-[#FED7AA] px-2 py-0.5">
-                                    âš ï¸ {item.allergies}
+                                    {item.allergies}
                                   </span>
                                 )}
                                 {item.celebrations && (
                                   <span className="rounded-full bg-[#FEF9C3]/60 text-[#92400E] border border-[#FDE68A] px-2 py-0.5">
-                                    ðŸ¥‚ {item.celebrations}
+                                    {item.celebrations}
                                   </span>
                                 )}
                               </div>
@@ -1788,7 +1788,7 @@ export function ComandasWorkspace({
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="block font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
-                    HuÃ©sped
+                    Huésped
                   </label>
                   <input
                     type="text"

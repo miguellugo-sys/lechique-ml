@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
@@ -276,9 +276,9 @@ export function MobileServiceView({
               {(
                 [
                   { id: "todas", label: "Todas" },
-                  { id: "alergias", label: "⚠️ Con Alergias" },
-                  { id: "celebraciones", label: "🥂 Celebraciones" },
-                  { id: "preferentes", label: "⭐ Preferentes" },
+                  { id: "alergias", label: "Con Alergias" },
+                  { id: "celebraciones", label: "Celebraciones" },
+                  { id: "preferentes", label: "Preferentes" },
                   { id: "proximos", label: "📅 Próximos Días" },
                 ] as const
               ).map((pill) => (
@@ -379,12 +379,12 @@ export function MobileServiceView({
                               </span>
                               {c.categoria === "PREFERENTE" && (
                                 <span className="rounded-full bg-[#F6F5F0] text-[#18181B] border border-[#E7E5DE] px-2 py-0.5">
-                                  ⭐ PREFERENTE
+                                  PREFERENTE
                                 </span>
                               )}
                               {celebrationText && (
                                 <span className="rounded-full bg-[#ECFDF5] text-[#065F46] border border-[#A7F3D0] px-2 py-0.5">
-                                  🥂 {celebrationText}
+                                  {celebrationText}
                                 </span>
                               )}
                               {((c.alergias_limpias ?? []).length > 0 ||

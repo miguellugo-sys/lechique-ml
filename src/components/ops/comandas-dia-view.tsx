@@ -3,11 +3,12 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
-  ArrowRight,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
+  Clock,
   Copy,
   FileText,
   LayoutGrid,
@@ -16,6 +17,8 @@ import {
   Search,
   Sparkles,
   Trash2,
+  Users,
+  Utensils,
   X,
 } from "lucide-react";
 import { BrandLogos } from "@/components/brand-logos";
@@ -112,6 +115,16 @@ export function ComandasDiaView({
   const [expandedAccordion, setExpandedAccordion] = useState<
     Record<string, boolean>
   >({});
+  const [showKpis, setShowKpis] = useState(true);
+  const [collapsedWaves, setCollapsedWaves] = useState<Record<string, boolean>>(
+    {}
+  );
+  const [expandedComandas, setExpandedComandas] = useState<
+    Record<string, boolean>
+  >({});
+  const [showMenuEditorFor, setShowMenuEditorFor] = useState<
+    Record<string, boolean>
+  >({});
   const [showBriefingModal, setShowBriefingModal] = useState(false);
   const [copiedWhatsapp, setCopiedWhatsapp] = useState(false);
   const [showBlank3Modal, setShowBlank3Modal] = useState(false);
@@ -185,7 +198,7 @@ export function ComandasDiaView({
   const groupedMenuSections = useMemo(() => {
     const map = new Map<string, MenuItem[]>();
     for (const item of activeMenu) {
-      const sec = (item.seccion || "DEGUSTACIÃ“N").toUpperCase();
+      const sec = (item.seccion || "DEGUSTACIÓN").toUpperCase();
       const list = map.get(sec) ?? [];
       list.push(item);
       map.set(sec, list);
@@ -277,11 +290,6 @@ export function ComandasDiaView({
   const totalPaxSelected = useMemo(
     () => comandas.reduce((acc, c) => acc + (c.pax || 0), 0),
     [comandas]
-  );
-
-  const inspectedComanda = useMemo(
-    () => comandas.find((c) => c.id === selectedComandaId) ?? null,
-    [comandas, selectedComandaId]
   );
 
   const bentoStats = useMemo(() => {
@@ -545,7 +553,7 @@ export function ComandasDiaView({
       {
         mesa: draft.mesa,
         hora: draft.hora ?? null,
-        categoria: draft.categoria ?? "HUÃ‰SPED XCARET",
+        categoria: draft.categoria ?? "HUÉSPED XCARET",
         habitacion: draft.habitacion ?? null,
         mesero: draft.mesero ?? null,
         celebraciones: draft.celebraciones ?? null,
@@ -581,7 +589,7 @@ export function ComandasDiaView({
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="rounded-2xl bg-[#18181B] text-white p-5 flex items-baseline justify-between shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
             <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/70">
-              PAX del dÃ­a ({initialDate})
+              PAX del día ({initialDate})
             </span>
             <span className="font-mono text-2xl font-semibold tabular-nums">
               {paxSummary.paxHoy}
@@ -607,7 +615,7 @@ export function ComandasDiaView({
 
         <div className="rounded-2xl bg-white border border-[#E7E5DE] p-5 space-y-3 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
           <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold text-[#18181B] border-b border-[#E7E5DE] pb-2.5">
-            ProyecciÃ³n de PAX Futuros
+            Proyección de PAX Futuros
           </h2>
           {paxSummary.futureDays.length === 0 ? (
             <p className="text-xs text-[#71717A]">
@@ -632,8 +640,8 @@ export function ComandasDiaView({
                   </div>
                   <div className="flex gap-2 font-mono text-[10px] uppercase opacity-75">
                     <span>Comida: {day.byTurno.comida}</span>
-                    <span>Â· Cena: {day.byTurno.cena}</span>
-                    <span>Â· Privado: {day.byTurno.evento_privado}</span>
+                    <span>· Cena: {day.byTurno.cena}</span>
+                    <span>· Privado: {day.byTurno.evento_privado}</span>
                   </div>
                 </button>
               ))}
@@ -645,141 +653,169 @@ export function ComandasDiaView({
   }
 
   return (
-    <div className="space-y-6">
-      {/* 1. Bento Grid Superior de Pulso Operativo (4 tarjetas) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 print:hidden">
-        <div className="rounded-2xl bg-white border border-[#E7E5DE] p-5 shadow-[0_2px_12px_rgba(20,20,20,0.04)] flex flex-col justify-between gap-3">
-          <div className="flex items-center justify-between">
-            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#71717A]">
-              OcupaciÃ³n del Turno
-            </span>
-            <span className="rounded-full bg-[#F6F5F0] border border-[#E7E5DE] px-2.5 py-0.5 font-mono text-[10px] text-[#18181B]">
-              {comandas.length} mesas
-            </span>
-          </div>
-          <p className="text-3xl font-semibold tracking-tight text-[#18181B] font-mono tabular-nums">
-            {totalPaxSelected}{" "}
-            <span className="text-sm font-normal text-[#71717A]">PAX</span>
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            {bentoStats.waves.map(([wave, pax]) => (
-              <span
-                key={wave}
-                className="rounded-full bg-[#FAF9F5] border border-[#E7E5DE] px-2 py-0.5 font-mono text-[10px] text-[#52525B]"
-              >
-                {wave} Â· {pax}
-              </span>
-            ))}
-          </div>
-        </div>
+    <div className="space-y-4">
+      {/* Toggle Resumen + Bento Grid Superior con Color Real */}
+      <div className="flex items-center justify-between print:hidden">
+        <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-slate-500 font-semibold">
+          Pulso Operativo del Turno
+        </p>
+        <button
+          type="button"
+          onClick={() => setShowKpis((prev) => !prev)}
+          className="rounded-full border border-slate-200 bg-white px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition-colors inline-flex items-center gap-1 cursor-pointer"
+        >
+          {showKpis ? (
+            <>
+              <span>Ocultar resumen</span>
+              <ChevronUp className="h-3 w-3" />
+            </>
+          ) : (
+            <>
+              <span>Mostrar resumen</span>
+              <ChevronDown className="h-3 w-3" />
+            </>
+          )}
+        </button>
+      </div>
 
-        <div className="rounded-2xl bg-white border border-[#E7E5DE] p-5 shadow-[0_2px_12px_rgba(20,20,20,0.04)] flex flex-col justify-between gap-3">
-          <div className="flex items-center justify-between">
-            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#71717A]">
-              Radar de Alergias
-            </span>
-            <AlertTriangle className="h-4 w-4 text-[#C2410C]" />
-          </div>
-          <p className="text-3xl font-semibold tracking-tight text-[#18181B] font-mono tabular-nums">
-            {bentoStats.allergyTables}{" "}
-            <span className="text-sm font-normal text-[#71717A]">mesas</span>
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            {bentoStats.allergyChips.length === 0 ? (
-              <span className="rounded-full bg-[#ECFDF5] text-[#065F46] border border-[#A7F3D0] px-2.5 py-0.5 font-mono text-[10px]">
-                Sin restricciones hoy
+      {showKpis && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 print:hidden">
+          {/* 1. Ocupación del Turno (Azul Cobalto) */}
+          <div className="rounded-2xl bg-white border border-slate-200 border-t-4 border-t-blue-600 p-4 shadow-xs flex flex-col justify-between gap-2.5">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-500 font-semibold">
+                Ocupación del Turno
               </span>
-            ) : (
-              bentoStats.allergyChips.map((chip) => (
+              <span className="h-7 w-7 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center">
+                <Users className="h-3.5 w-3.5" />
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between gap-2">
+              <p className="text-2xl font-bold tracking-tight text-slate-900 font-mono tabular-nums">
+                {totalPaxSelected}{" "}
+                <span className="text-xs font-normal text-slate-500">PAX</span>
+              </p>
+              <span className="rounded-full bg-blue-50 text-blue-700 px-2.5 py-0.5 font-mono text-[10px] font-semibold">
+                {comandas.length} mesas
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {bentoStats.waves.map(([wave, pax]) => (
                 <span
-                  key={chip}
-                  className="rounded-full bg-[#FFF1EE] text-[#C2410C] border border-[#FED7AA] px-2.5 py-0.5 font-mono text-[10px] truncate max-w-[160px]"
+                  key={wave}
+                  className="rounded-full bg-slate-50 border border-slate-200 px-2 py-0.5 font-mono text-[10px] text-slate-600"
                 >
-                  {chip}
+                  {wave} · {pax}
                 </span>
-              ))
+              ))}
+            </div>
+          </div>
+
+          {/* 2. Radar de Alergias (Rojo Coral / Michelin) */}
+          <div className="rounded-2xl bg-white border border-slate-200 border-t-4 border-t-[#E11D48] p-4 shadow-xs flex flex-col justify-between gap-2.5">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-500 font-semibold">
+                Radar de Alergias
+              </span>
+              <span className="h-7 w-7 rounded-full bg-rose-50 text-[#E11D48] flex items-center justify-center">
+                <AlertTriangle className="h-3.5 w-3.5" />
+              </span>
+            </div>
+            <p className="text-2xl font-bold tracking-tight text-slate-900 font-mono tabular-nums">
+              {bentoStats.allergyTables}{" "}
+              <span className="text-xs font-normal text-slate-500">mesas</span>
+            </p>
+            <div className="flex flex-wrap gap-1">
+              {bentoStats.allergyChips.length === 0 ? (
+                <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 font-mono text-[10px]">
+                  Sin restricciones hoy
+                </span>
+              ) : (
+                bentoStats.allergyChips.map((chip) => (
+                  <span
+                    key={chip}
+                    className="rounded-full bg-rose-50 text-rose-700 border border-rose-200 px-2.5 py-0.5 font-mono text-[10px] font-medium truncate max-w-[160px]"
+                  >
+                    {chip}
+                  </span>
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* 3. Hospitalidad & VIP (Ámbar Dorado) */}
+          <div className="rounded-2xl bg-white border border-slate-200 border-t-4 border-t-amber-500 p-4 shadow-xs flex flex-col justify-between gap-2.5">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-500 font-semibold">
+                Hospitalidad &amp; VIP
+              </span>
+              <span className="h-7 w-7 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center">
+                <Sparkles className="h-3.5 w-3.5" />
+              </span>
+            </div>
+            <p className="text-2xl font-bold tracking-tight text-slate-900 font-mono tabular-nums">
+              {bentoStats.celebrationTables}{" "}
+              <span className="text-xs font-normal text-slate-500">
+                celebraciones
+              </span>
+            </p>
+            <span className="self-start rounded-full bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 font-mono text-[10px] font-medium">
+              Aniversarios · Cumpleaños · VIP
+            </span>
+          </div>
+
+          {/* 4. Menú Activo (Verde Esmeralda) */}
+          <div className="rounded-2xl bg-white border border-slate-200 border-t-4 border-t-emerald-500 p-4 shadow-xs flex flex-col justify-between gap-2.5">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-500 font-semibold">
+                Menú Activo
+              </span>
+              <span className="h-7 w-7 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                <Utensils className="h-3.5 w-3.5" />
+              </span>
+            </div>
+            <div>
+              <p className="text-sm font-bold text-slate-900 leading-snug">
+                {activeEventMenu && useEventMenu
+                  ? activeEventMenu.event_name
+                  : "Degustación Le Chique"}
+              </p>
+              <p className="font-mono text-[11px] text-slate-500 mt-0.5">
+                {activeMenu.length} tiempos configurados
+              </p>
+            </div>
+            {activeEventMenu ? (
+              <button
+                type="button"
+                onClick={onToggleEventMenu}
+                className="self-start rounded-full bg-emerald-600 text-white px-3 py-1 font-mono text-[10px] uppercase tracking-wider hover:bg-emerald-700 transition-colors cursor-pointer"
+              >
+                {useEventMenu ? "Cambiar a Menú Base" : "Usar Menú Evento"}
+              </button>
+            ) : (
+              <span className="self-start rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 font-mono text-[10px] font-semibold">
+                Servicio Oficial
+              </span>
             )}
           </div>
         </div>
+      )}
 
-        <div className="rounded-2xl bg-white border border-[#E7E5DE] p-5 shadow-[0_2px_12px_rgba(20,20,20,0.04)] flex flex-col justify-between gap-3">
-          <div className="flex items-center justify-between">
-            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#71717A]">
-              Hospitalidad &amp; VIP
-            </span>
-            <span className="text-sm">ðŸ¥‚</span>
-          </div>
-          <p className="text-3xl font-semibold tracking-tight text-[#18181B] font-mono tabular-nums">
-            {bentoStats.celebrationTables}{" "}
-            <span className="text-sm font-normal text-[#71717A]">
-              celebraciones
-            </span>
-          </p>
-          <p className="text-xs text-[#71717A]">
-            Aniversarios, cumpleaÃ±os y lunas de miel detectados en turno.
-          </p>
-        </div>
-
-        <div
-          className={`rounded-2xl border p-5 shadow-[0_2px_12px_rgba(20,20,20,0.04)] flex flex-col justify-between gap-3 ${
-            activeEventMenu && useEventMenu
-              ? "bg-[#ECFDF5] border-[#A7F3D0]"
-              : "bg-white border-[#E7E5DE]"
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#71717A]">
-              MenÃº Activo
-            </span>
-            <Sparkles
-              className={`h-4 w-4 ${
-                activeEventMenu && useEventMenu
-                  ? "text-[#065F46]"
-                  : "text-[#18181B]"
-              }`}
-            />
-          </div>
-          <div>
-            <p className="text-sm font-semibold text-[#18181B] leading-snug">
-              {activeEventMenu && useEventMenu
-                ? activeEventMenu.event_name
-                : "DegustaciÃ³n Le Chique"}
-            </p>
-            <p className="font-mono text-xs text-[#71717A] mt-0.5">
-              {activeMenu.length} tiempos configurados
-            </p>
-          </div>
-          {activeEventMenu ? (
-            <button
-              type="button"
-              onClick={onToggleEventMenu}
-              className="self-start rounded-full bg-[#18181B] text-white px-3 py-1 font-mono text-[10px] uppercase tracking-wider hover:bg-[#27272A] transition-colors cursor-pointer"
-            >
-              {useEventMenu ? "Cambiar a MenÃº Base" : "Usar MenÃº Evento"}
-            </button>
-          ) : (
-            <span className="self-start rounded-full bg-[#ECFDF5] text-[#065F46] border border-[#A7F3D0] px-2.5 py-0.5 font-mono text-[10px]">
-              Servicio Oficial
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* 2. Barra de Filtros RÃ¡pidos + Buscador + Conmutador de Vista */}
-      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-        <div className="flex flex-wrap items-center gap-2.5">
+      {/* Barra Sticky de Búsqueda y Filtros Rápidos */}
+      <div className="sticky top-0 z-20 bg-[#F3F4F8]/95 backdrop-blur-md py-2.5 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-3 print:hidden">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
-            <Search className="h-3.5 w-3.5 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#71717A]" />
+            <Search className="h-3.5 w-3.5 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar huÃ©sped, mesa o alergia..."
-              className="w-64 rounded-full bg-white border border-[#E7E5DE] pl-9 pr-4 py-2 text-xs text-[#18181B] placeholder:text-[#A1A1AA] focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
+              placeholder="Buscar huésped, mesa o alergia..."
+              className="w-64 rounded-full bg-white border border-slate-200 pl-9 pr-4 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#E11D48]/25 focus:border-[#E11D48]"
             />
           </div>
 
-          <div className="flex flex-wrap items-center rounded-full bg-[#EFECE4] p-1 border border-[#E7E5DE] gap-0.5">
+          <div className="flex flex-wrap items-center rounded-full bg-white p-1 border border-slate-200 gap-0.5">
             {(
               [
                 { key: "todas", label: "Todas" },
@@ -792,10 +828,10 @@ export function ComandasDiaView({
                 key={f.key}
                 type="button"
                 onClick={() => setFilterTab(f.key)}
-                className={`rounded-full px-3.5 py-1.5 font-mono text-[10px] uppercase tracking-wider transition-all cursor-pointer ${
+                className={`rounded-full px-3 py-1 font-mono text-[10px] uppercase tracking-wider transition-all cursor-pointer ${
                   filterTab === f.key
-                    ? "bg-[#18181B] text-white font-semibold"
-                    : "text-[#71717A] hover:text-[#18181B]"
+                    ? "bg-[#11131A] text-white font-semibold"
+                    : "text-slate-600 hover:text-slate-900"
                 }`}
               >
                 {f.label}
@@ -808,34 +844,34 @@ export function ComandasDiaView({
               type="button"
               disabled={recalculating}
               onClick={() => void handleRecalculate()}
-              className="rounded-full border border-[#E7E5DE] bg-white px-3.5 py-2 font-mono text-[10px] uppercase tracking-wider text-[#18181B] hover:bg-[#EFECE4] disabled:opacity-40 transition-all flex items-center gap-1.5 cursor-pointer"
+              className="rounded-full border border-slate-200 bg-white px-3.5 py-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-800 hover:bg-slate-50 disabled:opacity-40 transition-all flex items-center gap-1.5 cursor-pointer"
             >
-              <Sparkles className="h-3 w-3" />
+              <Sparkles className="h-3 w-3 text-[#E11D48]" />
               <span>{recalculating ? "Re-analizando..." : "Re-analizar IA"}</span>
             </button>
           )}
         </div>
 
-        <div className="flex items-center rounded-full bg-[#EFECE4] p-1 border border-[#E7E5DE]">
+        <div className="flex items-center rounded-full bg-white p-1 border border-slate-200">
           <button
             type="button"
             onClick={() => setViewMode("cards")}
-            className={`rounded-full px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-all ${
+            className={`rounded-full px-3 py-1 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-all ${
               viewMode === "cards"
-                ? "bg-white text-[#18181B] shadow-xs font-semibold"
-                : "text-[#71717A] hover:text-[#18181B]"
+                ? "bg-[#11131A] text-white font-semibold"
+                : "text-slate-600 hover:text-slate-900"
             }`}
           >
             <LayoutGrid className="h-3 w-3" />
-            <span>Tarjetas</span>
+            <span>Acordeón</span>
           </button>
           <button
             type="button"
             onClick={() => setViewMode("table")}
-            className={`rounded-full px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-all ${
+            className={`rounded-full px-3 py-1 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-all ${
               viewMode === "table"
-                ? "bg-white text-[#18181B] shadow-xs font-semibold"
-                : "text-[#71717A] hover:text-[#18181B]"
+                ? "bg-[#11131A] text-white font-semibold"
+                : "text-slate-600 hover:text-slate-900"
             }`}
           >
             <List className="h-3 w-3" />
@@ -844,32 +880,31 @@ export function ComandasDiaView({
         </div>
       </div>
 
-      {/* 3. Tablero Principal Agrupado por Olas de Horario */}
+      {/* Tablero Principal: Ventanas Comprimidas Desplegables por Horario */}
       {filteredComandas.length === 0 ? (
-        <div className="rounded-3xl bg-white border border-[#E7E5DE] p-12 text-center shadow-[0_2px_12px_rgba(20,20,20,0.04)] print:hidden">
-          <p className="text-sm font-medium text-[#18181B]">
+        <div className="rounded-2xl bg-white border border-slate-200 p-12 text-center shadow-xs print:hidden">
+          <p className="text-sm font-semibold text-slate-900">
             Sin reservaciones para este filtro en {fecha}
           </p>
-          <p className="text-xs text-[#71717A] mt-1">
+          <p className="text-xs text-slate-500 mt-1">
             Sube el reporte OpenTable PDF o agrega una reserva manual desde la
             barra superior.
           </p>
         </div>
       ) : viewMode === "table" ? (
-        <div className="rounded-2xl bg-white border border-[#E7E5DE] shadow-[0_2px_12px_rgba(20,20,20,0.04)] overflow-x-auto print:hidden">
+        <div className="rounded-2xl bg-white border border-slate-200 shadow-xs overflow-x-auto print:hidden">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-[#E7E5DE] bg-[#FAF9F5] font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+              <tr className="border-b border-slate-200 bg-slate-50 font-mono text-[10px] uppercase tracking-wider text-slate-500">
                 <th className="py-3 px-4">Hora</th>
                 <th className="py-3 px-4">Mesa</th>
-                <th className="py-3 px-4">HuÃ©sped</th>
+                <th className="py-3 px-4">Huésped</th>
                 <th className="py-3 px-4">PAX</th>
-                <th className="py-3 px-4">Alergias / CelebraciÃ³n</th>
+                <th className="py-3 px-4">Alergias / Celebración</th>
                 <th className="py-3 px-4">Cocina</th>
-                <th className="py-3 px-4 text-right">AcciÃ³n</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#E7E5DE]">
+            <tbody className="divide-y divide-slate-200">
               {filteredComandas.map((c) => {
                 const allergyText = (c.alergias_limpias ?? [])
                   .filter(Boolean)
@@ -881,38 +916,41 @@ export function ComandasDiaView({
                 return (
                   <tr
                     key={c.id}
-                    onClick={() => onSelectComanda?.(c.id)}
-                    className="hover:bg-[#FAF9F5] cursor-pointer transition-colors"
+                    onClick={() => {
+                      setViewMode("cards");
+                      setExpandedComandas((prev) => ({ ...prev, [c.id]: true }));
+                      onSelectComanda?.(c.id);
+                    }}
+                    className="hover:bg-slate-50 cursor-pointer transition-colors"
                   >
-                    <td className="py-3 px-4 font-mono font-medium">
+                    <td className="py-3 px-4 font-mono font-semibold">
                       {c.hora || "20:00"}
                     </td>
                     <td className="py-3 px-4 font-mono">Mesa {c.mesa}</td>
-                    <td className="py-3 px-4 font-semibold text-[#18181B]">
+                    <td className="py-3 px-4 font-semibold text-slate-900">
                       {c.huesped}
                     </td>
                     <td className="py-3 px-4 font-mono">{c.pax}</td>
                     <td className="py-3 px-4">
                       <div className="flex flex-wrap gap-1.5">
                         {allergyText && (
-                          <span className="rounded-full bg-[#FFF1EE] text-[#C2410C] border border-[#FED7AA] px-2.5 py-0.5 font-mono text-[10px]">
-                            âš ï¸ {allergyText}
+                          <span className="rounded-full bg-rose-100 text-rose-800 px-2.5 py-0.5 font-mono text-[10px] font-semibold inline-flex items-center gap-1">
+                            <AlertTriangle className="h-3 w-3" />
+                            <span>{allergyText}</span>
                           </span>
                         )}
                         {c.celebraciones && (
-                          <span className="rounded-full bg-[#FEF9C3]/60 text-[#92400E] border border-[#FDE68A] px-2.5 py-0.5 font-mono text-[10px]">
-                            ðŸ¥‚ {c.celebraciones}
+                          <span className="rounded-full bg-amber-100 text-amber-800 px-2.5 py-0.5 font-mono text-[10px] font-semibold inline-flex items-center gap-1">
+                            <Sparkles className="h-3 w-3" />
+                            <span>{c.celebraciones}</span>
                           </span>
                         )}
                       </div>
                     </td>
-                    <td className="py-3 px-4 font-mono text-[11px] text-[#71717A]">
+                    <td className="py-3 px-4 font-mono text-[11px] text-slate-600">
                       {modCount > 0
-                        ? `${modCount} tiempos modificados`
+                        ? `${modCount} cambios en menú`
                         : "Sin cambios"}
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono text-[11px] font-semibold text-[#18181B]">
-                      Editar â†’
                     </td>
                   </tr>
                 );
@@ -921,565 +959,521 @@ export function ComandasDiaView({
           </table>
         </div>
       ) : (
-        <div className="space-y-6 print:hidden">
-          {comandasByWave.map(([wave, list]) => (
-            <section key={wave} className="space-y-3">
-              <div className="flex items-center gap-3">
-                <span className="rounded-full bg-[#18181B] text-white px-3 py-1 font-mono text-[11px] font-semibold">
-                  {wave}
-                </span>
-                <span className="font-mono text-[11px] text-[#71717A]">
-                  {list.length} mesas Â·{" "}
-                  {list.reduce((s, r) => s + (r.pax || 0), 0)} PAX
-                </span>
-                <div className="flex-1 h-px bg-[#E7E5DE]" />
-              </div>
+        <div className="space-y-4 print:hidden">
+          {comandasByWave.map(([wave, list]) => {
+            const isWaveCollapsed = Boolean(collapsedWaves[wave]);
+            const wavePax = list.reduce((s, r) => s + (r.pax || 0), 0);
 
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                {list.map((c) => {
-                  const gps = c.guest_profiles ?? [];
-                  const allergyText =
-                    (c.alergias_limpias ?? []).filter(Boolean).join(", ") ||
-                    gps.map((g) => g.allergy).filter(Boolean).join(", ") ||
-                    "";
-                  const celeb = c.celebraciones?.trim() || "";
-                  const modList = Object.values(c.sustituciones ?? {}).filter(
-                    (v) => typeof v === "string" && v.trim().length > 0
-                  );
+            return (
+              <section key={wave} className="space-y-2">
+                {/* Cabecera de Bloque de Hora colapsable */}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCollapsedWaves((prev) => ({
+                      ...prev,
+                      [wave]: !isWaveCollapsed,
+                    }))
+                  }
+                  className="w-full flex items-center gap-3 group cursor-pointer"
+                >
+                  <span className="rounded-full bg-[#11131A] text-white px-3 py-1 font-mono text-[11px] font-semibold inline-flex items-center gap-1.5">
+                    <Clock className="h-3 w-3 text-[#E11D48]" />
+                    <span>{wave}</span>
+                  </span>
+                  <span className="font-mono text-[11px] text-slate-600 font-medium">
+                    {list.length} mesas · {wavePax} PAX
+                  </span>
+                  <div className="flex-1 h-px bg-slate-200 group-hover:bg-slate-300 transition-colors" />
+                  <ChevronDown
+                    className={`h-4 w-4 text-slate-400 transition-transform ${
+                      isWaveCollapsed ? "-rotate-90" : ""
+                    }`}
+                  />
+                </button>
 
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => onSelectComanda?.(c.id)}
-                      className="rounded-2xl bg-white border border-[#E7E5DE] hover:border-[#18181B]/40 p-5 text-left shadow-[0_2px_12px_rgba(20,20,20,0.04)] hover:shadow-md transition-all flex flex-col justify-between gap-4 cursor-pointer group"
-                    >
-                      <div className="space-y-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 font-mono text-[11px]">
-                            <span className="rounded-full bg-[#F6F5F0] border border-[#E7E5DE] px-2.5 py-0.5 font-semibold text-[#18181B]">
-                              {c.hora || "20:00"}
-                            </span>
-                            <span className="rounded-full bg-[#18181B] text-white px-2.5 py-0.5 font-semibold">
-                              {c.pax} PAX
-                            </span>
-                          </div>
-                          <span className="rounded-full bg-[#FAF9F5] border border-[#E7E5DE] px-2.5 py-0.5 font-mono text-[10px] text-[#71717A]">
-                            Mesa {c.mesa}
-                          </span>
-                        </div>
-
-                        <div>
-                          <h3 className="text-base font-semibold tracking-tight text-[#18181B] truncate">
-                            {c.huesped}
-                          </h3>
-                          <p className="font-mono text-[10px] text-[#71717A] uppercase mt-0.5">
-                            {c.categoria || "HUÃ‰SPED XCARET"}
-                            {c.habitacion ? ` Â· Hab ${c.habitacion}` : ""}
-                          </p>
-                        </div>
-
-                        {(allergyText || celeb) && (
-                          <div className="flex flex-wrap gap-1.5">
-                            {allergyText && (
-                              <span className="rounded-full bg-[#FFF1EE] text-[#C2410C] border border-[#FED7AA] px-2.5 py-0.5 font-mono text-[10px]">
-                                âš ï¸ {allergyText}
-                              </span>
-                            )}
-                            {celeb && (
-                              <span className="rounded-full bg-[#FEF9C3]/60 text-[#92400E] border border-[#FDE68A] px-2.5 py-0.5 font-mono text-[10px]">
-                                ðŸ¥‚ {celeb}
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="pt-3 border-t border-[#E7E5DE] flex items-center justify-between gap-2 text-xs">
-                        <span className="font-mono text-[11px] text-[#71717A] truncate">
-                          {modList.length > 0
-                            ? `${modList.length} tiempos modificados: ${modList.slice(0, 2).join(", ")}`
-                            : "MenÃº estÃ¡ndar Â· Sin cambios"}
-                        </span>
-                        <span className="font-mono text-[11px] font-semibold text-[#18181B] shrink-0 inline-flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
-                          <span>Editar comanda</span>
-                          <ArrowRight className="h-3 w-3" />
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          ))}
-        </div>
-      )}
-
-      {/* 4. Inspector Deslizante de Comanda (Slide-over Drawer) */}
-      {inspectedComanda && (() => {
-        const draft = getDraft(inspectedComanda);
-        const activeMods = activeMenu
-          .map((dish) => ({
-            dish,
-            val: (draft.sustituciones ?? {})[dish.id]?.trim() || "",
-          }))
-          .filter((item) => item.val.length > 0);
-
-        return (
-          <div className="fixed inset-0 z-50 flex justify-end bg-black/35 backdrop-blur-xs print:hidden">
-            <div className="max-w-2xl w-full bg-white text-[#18181B] shadow-2xl border-l border-[#E7E5DE] flex flex-col h-full">
-              {/* Header Drawer */}
-              <div className="px-6 py-4 border-b border-[#E7E5DE] bg-[#FAF9F5] flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
-                    <span>{draft.folio}</span>
-                    <span>Â· Mesa {draft.mesa}</span>
-                    <span>Â· {draft.pax} PAX</span>
-                  </div>
-                  <h2 className="text-lg font-semibold tracking-tight text-[#18181B] truncate">
-                    {draft.huesped}
-                  </h2>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  {(inspectedComanda.pdf_url || inspectedComanda.pdf_path) && (
-                    <button
-                      type="button"
-                      onClick={() => void onOpenPdf(inspectedComanda)}
-                      className="rounded-full border border-[#E7E5DE] bg-white px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider text-[#18181B] hover:bg-[#EFECE4] inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <FileText className="h-3 w-3" />
-                      <span>PDF</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => onSelectComanda?.(null)}
-                    className="p-2 rounded-full hover:bg-[#EFECE4] text-[#71717A] hover:text-[#18181B] cursor-pointer"
-                    aria-label="Cerrar inspector"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-
-              {/* Cuerpo scrolleable */}
-              <div className="flex-1 overflow-y-auto p-6 space-y-6 bg-[#F6F5F0]">
-                {/* Datos rÃ¡pidos editables */}
-                <div className="rounded-2xl bg-white border border-[#E7E5DE] p-4 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                  <div className="col-span-2 space-y-1">
-                    <label className="block font-mono text-[10px] uppercase text-[#71717A]">
-                      HuÃ©sped
-                    </label>
-                    <input
-                      type="text"
-                      value={draft.huesped}
-                      onChange={(e) =>
-                        updateDraft(inspectedComanda.id, {
-                          huesped: e.target.value,
-                        })
-                      }
-                      className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-1.5 text-xs"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="block font-mono text-[10px] uppercase text-[#71717A]">
-                      Hora
-                    </label>
-                    <input
-                      type="text"
-                      value={draft.hora ?? ""}
-                      onChange={(e) =>
-                        updateDraft(inspectedComanda.id, {
-                          hora: e.target.value,
-                        })
-                      }
-                      className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-1.5 text-xs font-mono"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="block font-mono text-[10px] uppercase text-[#71717A]">
-                      PAX
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      value={draft.pax}
-                      onChange={(e) =>
-                        updateDraft(inspectedComanda.id, {
-                          pax: Number(e.target.value) || 1,
-                        })
-                      }
-                      className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-1.5 text-xs font-mono"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="block font-mono text-[10px] uppercase text-[#71717A]">
-                      Mesa
-                    </label>
-                    <input
-                      type="text"
-                      value={draft.mesa}
-                      onChange={(e) =>
-                        updateDraft(inspectedComanda.id, {
-                          mesa: e.target.value,
-                        })
-                      }
-                      className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-1.5 text-xs font-mono"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="block font-mono text-[10px] uppercase text-[#71717A]">
-                      Mesero
-                    </label>
-                    <input
-                      type="text"
-                      value={draft.mesero ?? ""}
-                      onChange={(e) =>
-                        updateDraft(inspectedComanda.id, {
-                          mesero: e.target.value,
-                        })
-                      }
-                      placeholder="Asignado"
-                      className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-1.5 text-xs"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="block font-mono text-[10px] uppercase text-[#71717A]">
-                      HabitaciÃ³n
-                    </label>
-                    <input
-                      type="text"
-                      value={draft.habitacion ?? ""}
-                      onChange={(e) =>
-                        updateDraft(inspectedComanda.id, {
-                          habitacion: e.target.value,
-                        })
-                      }
-                      className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-1.5 text-xs font-mono"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="block font-mono text-[10px] uppercase text-[#71717A]">
-                      Estado
-                    </label>
-                    <select
-                      value={draft.estado}
-                      onChange={(e) =>
-                        updateDraft(inspectedComanda.id, {
-                          estado: e.target.value as ComandaEstado,
-                        })
-                      }
-                      className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-1.5 text-xs"
-                    >
-                      {COMANDA_ESTADOS.map((st) => (
-                        <option key={st} value={st}>
-                          {ESTADO_LABELS[st]}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="col-span-2 space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <label className="block font-mono text-[10px] uppercase text-[#71717A]">
-                        Alergias / Preferencias
-                      </label>
-                      {onResolveOneWithAI && (
-                        <button
-                          type="button"
-                          disabled={resolvingOne}
-                          onClick={async () => {
-                            const alText = (draft.alergias_limpias ?? [])
-                              .filter(Boolean)
-                              .join(", ");
-                            if (!alText) return;
-                            setResolvingOne(true);
-                            try {
-                              const resolved = await onResolveOneWithAI(
-                                inspectedComanda,
-                                alText
-                              );
-                              if (resolved) {
-                                updateDraft(inspectedComanda.id, {
-                                  sustituciones: resolved.sustituciones,
-                                  guest_profiles: resolved.guest_profiles,
-                                  cambios_aplicados: resolved.cambios_aplicados,
-                                });
-                              }
-                            } finally {
-                              setResolvingOne(false);
-                            }
-                          }}
-                          className="rounded-full bg-[#18181B] text-white px-2.5 py-0.5 font-mono text-[9px] uppercase tracking-wider hover:bg-[#27272A] disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Sparkles className="h-2.5 w-2.5" />
-                          <span>
-                            {resolvingOne ? "Resolviendo..." : "Resolver IA"}
-                          </span>
-                        </button>
-                      )}
-                    </div>
-                    <input
-                      type="text"
-                      value={(draft.alergias_limpias ?? []).join(", ")}
-                      onChange={(e) =>
-                        updateDraft(inspectedComanda.id, {
-                          alergias_limpias: e.target.value
-                            .split(",")
-                            .map((s) => s.trim())
-                            .filter(Boolean),
-                        })
-                      }
-                      placeholder="Ej. 1 no come cerdo"
-                      className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-1.5 text-xs"
-                    />
-                  </div>
-                  <div className="col-span-2 space-y-1">
-                    <label className="block font-mono text-[10px] uppercase text-[#71717A]">
-                      CelebraciÃ³n
-                    </label>
-                    <input
-                      type="text"
-                      value={draft.celebraciones ?? ""}
-                      onChange={(e) =>
-                        updateDraft(inspectedComanda.id, {
-                          celebraciones: e.target.value,
-                        })
-                      }
-                      placeholder="Aniversario, CumpleaÃ±os..."
-                      className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-1.5 text-xs"
-                    />
-                  </div>
-                </div>
-
-                {/* Selector RÃ¡pido de Plantillas (17 chips) */}
-                {allergyTemplates.filter((t) => t.activo && t.keyword.trim())
-                  .length > 0 && (
-                  <div className="rounded-2xl bg-white border border-[#E7E5DE] p-4 space-y-2.5">
-                    <p className="font-mono text-[10px] uppercase tracking-[0.16em] font-semibold text-[#71717A]">
-                      Selector RÃ¡pido de Plantillas (1 Clic)
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {allergyTemplates
-                        .filter((t) => t.activo && t.keyword.trim())
-                        .map((tpl) => {
-                          const label = tpl.keyword.trim();
-                          const isChipActive = (
-                            draft.alergias_limpias ?? []
-                          ).some((a) => a.toLowerCase() === label.toLowerCase());
-                          return (
-                            <button
-                              key={tpl.id}
-                              type="button"
-                              onClick={() =>
-                                toggleTemplateChip(inspectedComanda, tpl)
-                              }
-                              className={`rounded-full px-3 py-1 font-mono text-[10px] uppercase tracking-wider border transition-all cursor-pointer ${
-                                isChipActive
-                                  ? "bg-[#18181B] text-white border-[#18181B] font-semibold"
-                                  : "bg-[#FAF9F5] text-[#52525B] border-[#E7E5DE] hover:border-[#18181B]"
-                              }`}
-                            >
-                              {isChipActive ? `âœ“ ${label}` : `+ ${label}`}
-                            </button>
-                          );
-                        })}
-                    </div>
-                  </div>
-                )}
-
-                {/* Desglose por Comensal */}
-                {(draft.guest_profiles ?? []).length > 0 && (
-                  <div className="rounded-2xl bg-white border border-[#E7E5DE] p-4 space-y-2.5">
-                    <p className="font-mono text-[10px] uppercase tracking-[0.16em] font-semibold text-[#71717A]">
-                      Desglose por Comensal ({draft.pax} PAX)
-                    </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {(draft.guest_profiles ?? []).map((gp, gpIdx) => {
-                        const gpCount = Math.max(
-                          gp.changes?.length ?? 0,
-                          (draft.guest_profiles ?? []).length === 1
-                            ? activeMods.length
-                            : 0
-                        );
-                        return (
-                          <div
-                            key={`${gp.guest_label}-${gpIdx}`}
-                            className="rounded-xl border border-[#FED7AA] bg-[#FFF1EE]/60 p-3 flex items-center justify-between gap-2"
-                          >
-                            <div className="min-w-0">
-                              <p className="font-mono text-[10px] font-semibold uppercase text-[#C2410C] truncate">
-                                {gp.guest_label} · {gp.allergy}
-                              </p>
-                            </div>
-                            <span className="rounded-full bg-[#FEF9C3] text-[#92400E] border border-[#FDE68A] px-2.5 py-0.5 font-mono text-[9px] font-semibold uppercase shrink-0">
-                              {gpCount} CAMBIOS
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {/* Resumen de Cambios Activos arriba */}
-                <div className="rounded-2xl bg-[#FFF1EE] border border-[#FED7AA] p-4 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <p className="font-mono text-[10px] uppercase tracking-[0.16em] font-semibold text-[#C2410C]">
-                      Resumen de Cambios Activos ({activeMods.length})
-                    </p>
-                    <CheckCircle2 className="h-3.5 w-3.5 text-[#C2410C]" />
-                  </div>
-                  {activeMods.length === 0 ? (
-                    <p className="text-xs text-[#9A3412]">
-                      MenÃº estÃ¡ndar completo sin modificaciones en cocina.
-                    </p>
-                  ) : (
-                    <div className="space-y-1">
-                      {activeMods.map(({ dish, val }) => (
-                        <div
-                          key={dish.id}
-                          className="flex items-center justify-between gap-2 text-xs text-[#7C2D12]"
-                        >
-                          <span className="font-medium truncate">
-                            #{dish.orden} {dish.platillo}
-                          </span>
-                          <span className="font-mono font-semibold shrink-0">
-                            {val}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* AcordeÃ³n Limpio de los 26 Tiempos por SecciÃ³n */}
-                <div className="space-y-2.5">
-                  <p className="font-mono text-[10px] uppercase tracking-[0.16em] font-semibold text-[#71717A]">
-                    MenÃº por SecciÃ³n ({activeMenu.length} tiempos)
-                  </p>
+                {!isWaveCollapsed && (
                   <div className="space-y-2">
-                    {groupedMenuSections.map(([sectionName, dishes]) => {
-                      const isOpenSec = expandedAccordion[sectionName] ?? true;
-                      const secMods = dishes.filter(
-                        (d) =>
-                          ((draft.sustituciones ?? {})[d.id] ?? "").trim()
-                            .length > 0
-                      ).length;
+                    {list.map((c) => {
+                      const isExpanded = Boolean(expandedComandas[c.id]);
+                      const draft = getDraft(c);
+                      const gps = draft.guest_profiles ?? [];
+                      const allergyText =
+                        (draft.alergias_limpias ?? [])
+                          .filter(Boolean)
+                          .join(", ") ||
+                        gps
+                          .map((g) => g.allergy)
+                          .filter(Boolean)
+                          .join(", ") ||
+                        "";
+                      const celeb = draft.celebraciones?.trim() || "";
+                      const activeMods = activeMenu
+                        .map((dish) => ({
+                          dish,
+                          val: (draft.sustituciones ?? {})[dish.id]?.trim() || "",
+                        }))
+                        .filter((item) => item.val.length > 0);
+                      const showFullMenu = Boolean(showMenuEditorFor[c.id]);
 
                       return (
                         <div
-                          key={sectionName}
-                          className="rounded-2xl bg-white border border-[#E7E5DE] overflow-hidden"
+                          key={c.id}
+                          className={`rounded-2xl bg-white border transition-all overflow-hidden ${
+                            isExpanded
+                              ? "border-slate-300 shadow-md"
+                              : "border-slate-200 shadow-xs hover:border-slate-300"
+                          }`}
                         >
+                          {/* Estado Comprimido (~56px) */}
                           <button
                             type="button"
-                            onClick={() =>
-                              setExpandedAccordion((prev) => ({
+                            onClick={() => {
+                              setExpandedComandas((prev) => ({
                                 ...prev,
-                                [sectionName]: !isOpenSec,
-                              }))
-                            }
-                            className="w-full px-4 py-2.5 bg-[#FAF9F5] flex items-center justify-between text-left cursor-pointer"
+                                [c.id]: !isExpanded,
+                              }));
+                              onSelectComanda?.(isExpanded ? null : c.id);
+                            }}
+                            className="w-full min-h-[56px] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-left cursor-pointer hover:bg-slate-50/70 transition-colors"
                           >
-                            <div className="flex items-center gap-2">
-                              {isOpenSec ? (
-                                <ChevronDown className="h-3.5 w-3.5 text-[#71717A]" />
-                              ) : (
-                                <ChevronRight className="h-3.5 w-3.5 text-[#71717A]" />
-                              )}
-                              <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#18181B]">
-                                {sectionName}
+                            {/* Izquierda: Hora + PAX + Mesa + Nombre + Categoría/Hab */}
+                            <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+                              <span className="rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-slate-800">
+                                {c.hora || "20:00"}
+                              </span>
+                              <span className="rounded-full bg-[#11131A] text-white px-2.5 py-0.5 font-mono text-[11px] font-semibold">
+                                {c.pax} PAX
+                              </span>
+                              <span className="rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 px-2.5 py-0.5 font-mono text-[11px] font-semibold">
+                                Mesa {c.mesa}
+                              </span>
+                              <span className="text-sm font-bold text-slate-900 truncate">
+                                {c.huesped}
+                              </span>
+                              <span className="hidden sm:inline font-mono text-[10px] uppercase text-slate-500">
+                                {c.categoria || "HUÉSPED XCARET"}
+                                {c.habitacion ? ` · HAB ${c.habitacion}` : ""}
                               </span>
                             </div>
-                            {secMods > 0 && (
-                              <span className="rounded-full bg-[#FFF1EE] text-[#C2410C] border border-[#FED7AA] px-2 py-0.5 font-mono text-[9px]">
-                                {secMods} cambios
+
+                            {/* Centro/Derecha: Píldoras vivas + contador cambios + flecha */}
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              {allergyText && (
+                                <span className="rounded-full bg-rose-100 text-rose-800 px-2.5 py-0.5 font-mono text-[10px] font-semibold inline-flex items-center gap-1">
+                                  <AlertTriangle className="h-3 w-3" />
+                                  <span>{allergyText}</span>
+                                </span>
+                              )}
+                              {celeb && (
+                                <span className="rounded-full bg-amber-100 text-amber-800 px-2.5 py-0.5 font-mono text-[10px] font-semibold inline-flex items-center gap-1">
+                                  <Sparkles className="h-3 w-3" />
+                                  <span>{celeb}</span>
+                                </span>
+                              )}
+                              <span
+                                className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold ${
+                                  activeMods.length > 0
+                                    ? "bg-emerald-100 text-emerald-800"
+                                    : "bg-slate-100 text-slate-500"
+                                }`}
+                              >
+                                {activeMods.length > 0
+                                  ? `${activeMods.length} cambios en menú`
+                                  : "Sin cambios"}
                               </span>
-                            )}
+                              <ChevronDown
+                                className={`h-4 w-4 text-slate-400 transition-transform duration-200 ${
+                                  isExpanded ? "rotate-180 text-slate-900" : ""
+                                }`}
+                              />
+                            </div>
                           </button>
 
-                          {isOpenSec && (
-                            <div className="divide-y divide-[#E7E5DE]">
-                              {dishes.map((item) => {
-                                const subVal =
-                                  (draft.sustituciones ?? {})[item.id] ?? "";
-                                const hasMod = subVal.trim().length > 0;
-                                return (
-                                  <div
-                                    key={item.id}
-                                    className={`px-4 py-2.5 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center text-xs transition-colors ${
-                                      hasMod ? "bg-[#FFF1EE]/65" : ""
-                                    }`}
+                          {/* Estado Desplegado (inline debajo de la barra) */}
+                          {isExpanded && (
+                            <div className="border-t border-slate-200 bg-slate-50/70 p-4 space-y-4">
+                              {/* 1. Fila compacta de campos rápidos */}
+                              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 text-xs">
+                                <div className="space-y-1">
+                                  <label className="block font-mono text-[9px] uppercase text-slate-500">
+                                    Mesa
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={draft.mesa}
+                                    onChange={(e) =>
+                                      updateDraft(c.id, { mesa: e.target.value })
+                                    }
+                                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono"
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <label className="block font-mono text-[9px] uppercase text-slate-500">
+                                    Hora
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={draft.hora ?? ""}
+                                    onChange={(e) =>
+                                      updateDraft(c.id, { hora: e.target.value })
+                                    }
+                                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono"
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <label className="block font-mono text-[9px] uppercase text-slate-500">
+                                    Categoría
+                                  </label>
+                                  <select
+                                    value={draft.categoria ?? "HUÉSPED XCARET"}
+                                    onChange={(e) =>
+                                      updateDraft(c.id, {
+                                        categoria: e.target.value,
+                                      })
+                                    }
+                                    className="w-full rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs"
                                   >
-                                    <div className="sm:col-span-5 font-medium text-[#18181B]">
-                                      <span className="font-mono text-[10px] text-[#71717A] mr-1.5">
-                                        #{item.orden}
-                                      </span>
-                                      {item.platillo}
-                                    </div>
-                                    <div className="sm:col-span-7">
-                                      <input
-                                        type="text"
-                                        value={subVal}
-                                        onChange={(e) =>
-                                          updateDraft(inspectedComanda.id, {
-                                            sustituciones: {
-                                              ...(draft.sustituciones ?? {}),
-                                              [item.id]: e.target.value,
-                                            },
-                                          })
-                                        }
-                                        placeholder="Ej. * sin castacan..."
-                                        className={`w-full rounded-xl border px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#18181B]/15 ${
-                                          hasMod
-                                            ? "border-[#FED7AA] bg-white text-[#C2410C] font-semibold"
-                                            : "border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B]"
-                                        }`}
-                                      />
-                                    </div>
+                                    <option value="HUÉSPED XCARET">
+                                      HUÉSPED XCARET
+                                    </option>
+                                    <option value="PREFERENTE">
+                                      PREFERENTE
+                                    </option>
+                                  </select>
+                                </div>
+                                <div className="space-y-1">
+                                  <label className="block font-mono text-[9px] uppercase text-slate-500">
+                                    Habitación
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={draft.habitacion ?? ""}
+                                    onChange={(e) =>
+                                      updateDraft(c.id, {
+                                        habitacion: e.target.value,
+                                      })
+                                    }
+                                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono"
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <label className="block font-mono text-[9px] uppercase text-slate-500">
+                                    Mesero
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={draft.mesero ?? ""}
+                                    onChange={(e) =>
+                                      updateDraft(c.id, { mesero: e.target.value })
+                                    }
+                                    placeholder="Asignado"
+                                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                                  />
+                                </div>
+                                <div className="space-y-1 col-span-2 sm:col-span-1">
+                                  <div className="flex items-center justify-between gap-1">
+                                    <label className="block font-mono text-[9px] uppercase text-slate-500">
+                                      Alergias
+                                    </label>
+                                    {onResolveOneWithAI && (
+                                      <button
+                                        type="button"
+                                        disabled={resolvingOne}
+                                        onClick={async () => {
+                                          const alText = (
+                                            draft.alergias_limpias ?? []
+                                          )
+                                            .filter(Boolean)
+                                            .join(", ");
+                                          if (!alText) return;
+                                          setResolvingOne(true);
+                                          try {
+                                            const resolved =
+                                              await onResolveOneWithAI(c, alText);
+                                            if (resolved) {
+                                              updateDraft(c.id, {
+                                                sustituciones:
+                                                  resolved.sustituciones,
+                                                guest_profiles:
+                                                  resolved.guest_profiles,
+                                                cambios_aplicados:
+                                                  resolved.cambios_aplicados,
+                                              });
+                                            }
+                                          } finally {
+                                            setResolvingOne(false);
+                                          }
+                                        }}
+                                        className="font-mono text-[9px] font-semibold text-[#E11D48] hover:underline cursor-pointer"
+                                      >
+                                        {resolvingOne ? "IA..." : "Resolver IA"}
+                                      </button>
+                                    )}
                                   </div>
-                                );
-                              })}
+                                  <input
+                                    type="text"
+                                    value={(draft.alergias_limpias ?? []).join(
+                                      ", "
+                                    )}
+                                    onChange={(e) =>
+                                      updateDraft(c.id, {
+                                        alergias_limpias: e.target.value
+                                          .split(",")
+                                          .map((s) => s.trim())
+                                          .filter(Boolean),
+                                      })
+                                    }
+                                    placeholder="Ej. 1 no cerdo"
+                                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <label className="block font-mono text-[9px] uppercase text-slate-500">
+                                    Celebración
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={draft.celebraciones ?? ""}
+                                    onChange={(e) =>
+                                      updateDraft(c.id, {
+                                        celebraciones: e.target.value,
+                                      })
+                                    }
+                                    placeholder="Cumpleaños..."
+                                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                                  />
+                                </div>
+                              </div>
+
+                              {/* 2. Barra de 17 chips de alergias rápidas */}
+                              {allergyTemplates.filter(
+                                (t) => t.activo && t.keyword.trim()
+                              ).length > 0 && (
+                                <div className="rounded-xl bg-white border border-slate-200 p-3 space-y-2">
+                                  <p className="font-mono text-[9px] uppercase tracking-wider font-semibold text-slate-500">
+                                    Plantillas Rápidas (1 Clic)
+                                  </p>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {allergyTemplates
+                                      .filter(
+                                        (t) => t.activo && t.keyword.trim()
+                                      )
+                                      .map((tpl) => {
+                                        const label = tpl.keyword.trim();
+                                        const isChipActive = (
+                                          draft.alergias_limpias ?? []
+                                        ).some(
+                                          (a) =>
+                                            a.toLowerCase() ===
+                                            label.toLowerCase()
+                                        );
+                                        return (
+                                          <button
+                                            key={tpl.id}
+                                            type="button"
+                                            onClick={() =>
+                                              toggleTemplateChip(c, tpl)
+                                            }
+                                            className={`rounded-full px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider border transition-all cursor-pointer ${
+                                              isChipActive
+                                                ? "bg-[#E11D48] text-white border-[#E11D48] font-semibold"
+                                                : "bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-400"
+                                            }`}
+                                          >
+                                            {isChipActive
+                                              ? `✓ ${label}`
+                                              : `+ ${label}`}
+                                          </button>
+                                        );
+                                      })}
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* 3. Vista compacta de tiempos modificados + desplegable 26 tiempos */}
+                              <div className="rounded-xl bg-white border border-slate-200 p-3 space-y-2.5">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2">
+                                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                                    <span className="font-mono text-[10px] uppercase tracking-wider font-semibold text-slate-800">
+                                      Tiempos Modificados ({activeMods.length})
+                                    </span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setShowMenuEditorFor((prev) => ({
+                                        ...prev,
+                                        [c.id]: !showFullMenu,
+                                      }))
+                                    }
+                                    className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-slate-700 hover:bg-slate-100 cursor-pointer"
+                                  >
+                                    {showFullMenu
+                                      ? "Ocultar los 26 tiempos"
+                                      : `Ver / editar ${activeMenu.length} tiempos`}
+                                  </button>
+                                </div>
+
+                                {activeMods.length === 0 ? (
+                                  <p className="text-xs text-slate-500">
+                                    Menú estándar · Sin cambios en cocina.
+                                  </p>
+                                ) : (
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                    {activeMods.map(({ dish, val }) => (
+                                      <div
+                                        key={dish.id}
+                                        className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-1.5 flex items-center justify-between gap-2 text-xs"
+                                      >
+                                        <span className="font-medium text-slate-800 truncate">
+                                          #{dish.orden} {dish.platillo}
+                                        </span>
+                                        <span className="font-mono font-semibold text-rose-800 shrink-0">
+                                          {val}
+                                        </span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+
+                                {showFullMenu && (
+                                  <div className="pt-2 border-t border-slate-200 space-y-2 max-h-96 overflow-y-auto">
+                                    {groupedMenuSections.map(
+                                      ([sectionName, dishes]) => {
+                                        const isOpenSec =
+                                          expandedAccordion[sectionName] ??
+                                          true;
+                                        return (
+                                          <div
+                                            key={sectionName}
+                                            className="rounded-xl border border-slate-200 overflow-hidden"
+                                          >
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                setExpandedAccordion(
+                                                  (prev) => ({
+                                                    ...prev,
+                                                    [sectionName]: !isOpenSec,
+                                                  })
+                                                )
+                                              }
+                                              className="w-full px-3 py-1.5 bg-slate-50 flex items-center justify-between text-left cursor-pointer font-mono text-[10px] font-bold uppercase text-slate-700"
+                                            >
+                                              <span>{sectionName}</span>
+                                              <ChevronDown
+                                                className={`h-3.5 w-3.5 transition-transform ${
+                                                  isOpenSec ? "rotate-180" : ""
+                                                }`}
+                                              />
+                                            </button>
+                                            {isOpenSec && (
+                                              <div className="divide-y divide-slate-100">
+                                                {dishes.map((item) => {
+                                                  const subVal =
+                                                    (draft.sustituciones ?? {})[
+                                                      item.id
+                                                    ] ?? "";
+                                                  const hasMod =
+                                                    subVal.trim().length > 0;
+                                                  return (
+                                                    <div
+                                                      key={item.id}
+                                                      className={`px-3 py-1.5 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center text-xs ${
+                                                        hasMod
+                                                          ? "bg-rose-50/70"
+                                                          : ""
+                                                      }`}
+                                                    >
+                                                      <div className="sm:col-span-5 font-medium text-slate-800">
+                                                        <span className="font-mono text-[10px] text-slate-400 mr-1.5">
+                                                          #{item.orden}
+                                                        </span>
+                                                        {item.platillo}
+                                                      </div>
+                                                      <div className="sm:col-span-7">
+                                                        <input
+                                                          type="text"
+                                                          value={subVal}
+                                                          onChange={(e) =>
+                                                            updateDraft(c.id, {
+                                                              sustituciones: {
+                                                                ...(draft.sustituciones ??
+                                                                  {}),
+                                                                [item.id]:
+                                                                  e.target
+                                                                    .value,
+                                                              },
+                                                            })
+                                                          }
+                                                          placeholder="Ej. * sin castacan..."
+                                                          className={`w-full rounded-lg border px-2.5 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-[#E11D48]/25 ${
+                                                            hasMod
+                                                              ? "border-rose-300 bg-white text-rose-800 font-semibold"
+                                                              : "border-slate-200 bg-slate-50 text-slate-800"
+                                                          }`}
+                                                        />
+                                                      </div>
+                                                    </div>
+                                                  );
+                                                })}
+                                              </div>
+                                            )}
+                                          </div>
+                                        );
+                                      }
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* Footer de acciones de la fila desplegada */}
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                <div className="flex items-center gap-2">
+                                  {(c.pdf_url || c.pdf_path) && (
+                                    <button
+                                      type="button"
+                                      onClick={() => void onOpenPdf(c)}
+                                      className="rounded-full border border-slate-200 bg-white px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-700 hover:bg-slate-100 inline-flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <FileText className="h-3 w-3" />
+                                      <span>Ver PDF</span>
+                                    </button>
+                                  )}
+                                  {allowDelete && (
+                                    <button
+                                      type="button"
+                                      onClick={() => void onDeleteComanda(c)}
+                                      className="rounded-full border border-rose-200 bg-rose-50 px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider text-rose-700 hover:bg-rose-100 inline-flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <Trash2 className="h-3 w-3" />
+                                      <span>Eliminar</span>
+                                    </button>
+                                  )}
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() => void handleSaveCard(c)}
+                                  className="rounded-full bg-[#11131A] text-white px-5 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider hover:bg-slate-800 transition-all cursor-pointer shadow-xs"
+                                >
+                                  Guardar Cambios
+                                </button>
+                              </div>
                             </div>
                           )}
                         </div>
                       );
                     })}
                   </div>
-                </div>
-              </div>
-
-              {/* Footer Drawer */}
-              <div className="px-6 py-4 border-t border-[#E7E5DE] bg-white flex items-center justify-between gap-3">
-                {allowDelete ? (
-                  <button
-                    type="button"
-                    onClick={() => void onDeleteComanda(inspectedComanda)}
-                    className="rounded-full border border-[#FED7AA] bg-[#FFF1EE] text-[#C2410C] px-4 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-[#FEE2E2] transition-colors inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>Eliminar</span>
-                  </button>
-                ) : (
-                  <div />
                 )}
-
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await handleSaveCard(inspectedComanda);
-                    onSelectComanda?.(null);
-                  }}
-                  className="rounded-full bg-[#18181B] text-white px-6 py-2.5 font-mono text-[11px] font-semibold uppercase tracking-wider hover:bg-[#27272A] transition-all cursor-pointer shadow-sm"
-                >
-                  GUARDAR CAMBIOS
-                </button>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
+              </section>
+            );
+          })}
+        </div>
+      )}
 
       {/* Modal: Pre-Briefing Ejecutivo Consolidado (1 página) */}
       {fullAccess && showBriefingModal && (
@@ -1718,7 +1712,7 @@ export function ComandasDiaView({
         </div>
       )}
 
-      {/* Modal: 3 en Blanco PDF (fondo blanco limpio para impresiÃ³n econÃ³mica) */}
+      {/* Modal: 3 en Blanco PDF (fondo blanco limpio para impresión económica) */}
       {fullAccess && showBlank3Modal && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-center justify-center p-4">
           <style>{`@media print { @page { size: letter landscape; margin: 6mm; } }`}</style>
@@ -1726,13 +1720,13 @@ export function ComandasDiaView({
             <div className="flex items-center justify-between border-b border-black pb-3 print:hidden">
               <div>
                 <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold">
-                  3 EN BLANCO PDF Â· ESTILO LE CHIQUE ({formattedShortDate})
+                  3 EN BLANCO PDF · ESTILO LE CHIQUE ({formattedShortDate})
                   {activeEventMenu && useEventMenu
-                    ? ` Â· ${activeEventMenu.event_name}`
+                    ? ` · ${activeEventMenu.event_name}`
                     : ""}
                 </h2>
                 <p className="font-mono text-[10px] text-neutral-500">
-                  Hoja carta horizontal Â· 3 comandas verticales por pÃ¡gina
+                  Hoja carta horizontal · 3 comandas verticales por página
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -1817,13 +1811,13 @@ export function ComandasDiaView({
             <div className="flex items-center justify-between border-b border-black pb-3 print:hidden">
               <div>
                 <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold">
-                  COMANDAS DEL TURNO (3 POR HOJA) Â· {formattedShortDate}
+                  COMANDAS DEL TURNO (3 POR HOJA) · {formattedShortDate}
                   {activeEventMenu && useEventMenu
-                    ? ` Â· ${activeEventMenu.event_name}`
+                    ? ` · ${activeEventMenu.event_name}`
                     : ""}
                 </h2>
                 <p className="font-mono text-[10px] text-neutral-500">
-                  {comandas.length} comandas Â· {totalPaxSelected} PAX Â· Hoja
+                  {comandas.length} comandas · {totalPaxSelected} PAX · Hoja
                   carta horizontal
                 </p>
               </div>

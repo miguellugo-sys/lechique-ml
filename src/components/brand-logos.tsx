@@ -7,6 +7,7 @@ interface MonochromeLogoProps {
   alt: string;
   fallbackLabel: string;
   darkSurface?: boolean;
+  preserveColor?: boolean;
   heightClass?: string;
 }
 
@@ -15,6 +16,7 @@ function MonochromeLogo({
   alt,
   fallbackLabel,
   darkSurface = false,
+  preserveColor = false,
   heightClass = "h-6",
 }: MonochromeLogoProps) {
   const [sourceIndex, setSourceIndex] = useState(0);
@@ -32,15 +34,17 @@ function MonochromeLogo({
     );
   }
 
+  const colorClasses = preserveColor
+    ? ""
+    : `grayscale contrast-125 ${darkSurface ? "brightness-0 invert" : ""}`;
+
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
       src={currentSrc}
       alt={alt}
       onError={() => setSourceIndex((prev) => prev + 1)}
-      className={`${heightClass} w-auto max-w-[132px] object-contain grayscale contrast-125 select-none ${
-        darkSurface ? "brightness-0 invert" : ""
-      }`}
+      className={`${heightClass} w-auto max-w-[170px] object-contain select-none ${colorClasses}`}
     />
   );
 }
@@ -48,26 +52,33 @@ function MonochromeLogo({
 interface BrandLogosProps {
   contextLabel?: string;
   variant?: "light" | "dark";
+  size?: "default" | "sidebar";
 }
 
 export function BrandLogos({
   contextLabel,
   variant = "light",
+  size = "default",
 }: BrandLogosProps) {
   const darkSurface = variant === "dark";
+  const lechiqueHeight =
+    size === "sidebar" ? "h-12 md:h-14" : "h-7";
+  const michelinHeight =
+    size === "sidebar" ? "h-9 md:h-10" : "h-6";
 
   return (
-    <div className="flex items-center gap-3 min-w-0">
+    <div className="flex items-center justify-between gap-3 min-w-0">
       <MonochromeLogo
         sources={["/logos/lechique.png", "/logos/lechique.svg"]}
         alt="Le Chique"
         fallbackLabel="LE CHIQUE"
         darkSurface={darkSurface}
+        heightClass={lechiqueHeight}
       />
       <span
         aria-hidden="true"
-        className={`h-4 w-px shrink-0 ${
-          darkSurface ? "bg-neutral-600" : "bg-neutral-300"
+        className={`h-6 w-px shrink-0 ${
+          darkSurface ? "bg-white/15" : "bg-neutral-300"
         }`}
       />
       <MonochromeLogo
@@ -75,6 +86,8 @@ export function BrandLogos({
         alt="Guía Michelin"
         fallbackLabel="GUÍA MICHELIN"
         darkSurface={darkSurface}
+        preserveColor
+        heightClass={michelinHeight}
       />
       {contextLabel && (
         <span
