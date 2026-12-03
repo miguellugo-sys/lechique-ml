@@ -1,10 +1,12 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Bot, Send, Sparkles, X } from "lucide-react";
+import { Bot, Send, X } from "lucide-react";
 import type { ActiveRole, MenuItem, ShiftComanda } from "@/types/ops";
 
 interface AssistantDrawerProps {
+  open: boolean;
+  onClose: () => void;
   role: ActiveRole;
   currentDate: string;
   comandasToday: ShiftComanda[];
@@ -26,13 +28,14 @@ const QUICK_PROMPTS = [
 ];
 
 export function AssistantDrawer({
+  open,
+  onClose,
   role,
   currentDate,
   comandasToday,
   futurePax,
   menuItems,
 }: AssistantDrawerProps) {
-  const [open, setOpen] = useState(false);
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -101,18 +104,9 @@ export function AssistantDrawer({
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="fixed bottom-12 right-5 z-40 bg-black text-white border border-black px-3.5 py-2.5 font-mono text-[11px] uppercase tracking-[0.16em] hover:bg-neutral-800 transition-colors flex items-center gap-2 shadow-sm cursor-pointer"
-      >
-        <Sparkles className="h-3.5 w-3.5" />
-        <span>ASISTENTE IA · LE CHIQUE</span>
-      </button>
-
       {open && (
-        <div className="fixed inset-y-0 right-0 z-50 w-full max-w-md bg-white border-l border-black flex flex-col">
-          <div className="border-b border-black px-5 py-3.5 flex items-center justify-between bg-black text-white">
+        <div className="fixed inset-y-0 right-0 z-50 w-full max-w-md bg-white border-l border-black flex flex-col shadow-2xl">
+          <div className="border-b border-black px-5 py-3.5 flex items-center justify-between bg-[#1C2127] text-white">
             <div className="flex items-center gap-2">
               <Bot className="h-4 w-4" />
               <div>
@@ -126,7 +120,7 @@ export function AssistantDrawer({
             </div>
             <button
               type="button"
-              onClick={() => setOpen(false)}
+              onClick={onClose}
               className="p-1 hover:opacity-70 cursor-pointer"
               aria-label="Cerrar asistente"
             >

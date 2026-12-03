@@ -13,13 +13,13 @@ import {
   AlertTriangle,
   BarChart3,
   BookOpen,
+  ChevronLeft,
+  ChevronRight,
   ClipboardCheck,
-  Clock,
   DollarSign,
   FileUp,
   LogOut,
-  Menu,
-  Radio,
+  Search,
   Shield,
   Sparkles,
   Users,
@@ -44,13 +44,11 @@ import {
   canDeleteComanda,
   hasFullComandasAccess,
   isRestrictedPaxRole,
-  ROLE_META,
   TURNO_LABELS,
 } from "@/lib/roles";
 import {
   TURNOS,
   type AllergyTemplate,
-  type AuditLog,
   type MenuItem,
   type OpsSection,
   type PresenceUser,
@@ -64,7 +62,7 @@ interface ComandasWorkspaceProps {
   initialDate: string;
   initialComandas: ShiftComanda[];
   initialUpcomingComandas?: ShiftComanda[];
-  initialAuditLogs: AuditLog[];
+  initialAuditLogs?: unknown[];
   initialMenuItems?: MenuItem[];
   initialAllergies?: AllergyTemplate[];
   schemaWarning?: string | null;
@@ -78,12 +76,29 @@ const SECTION_LABELS: Record<OpsSection, string> = {
   menu: "Menú y Alergias",
 };
 
+function formatSpanishDate(isoDate: string): string {
+  const d = new Date(`${isoDate}T12:00:00Z`);
+  if (Number.isNaN(d.getTime())) return isoDate;
+  const formatted = d.toLocaleDateString("es-MX", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: "UTC",
+  });
+  return formatted.charAt(0).toUpperCase() + formatted.slice(1);
+}
+
+function addDays(isoDate: string, delta: number): string {
+  const d = new Date(`${isoDate}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + delta);
+  return d.toISOString().slice(0, 10);
+}
+
 export function ComandasWorkspace({
   profile,
   initialDate,
   initialComandas,
   initialUpcomingComandas = [],
-  initialAuditLogs,
   initialMenuItems = [],
   initialAllergies = [],
   schemaWarning,
@@ -96,26 +111,31 @@ export function ComandasWorkspace({
   const allowDelete = canDeleteComanda(profile.role);
 
   const [activeSection, setActiveSection] = useState<OpsSection>("comandas");
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const [fecha, setFecha] = useState(initialDate);
   const [turno, setTurno] = useState<Turno | "todos">("todos");
+
+  // Columna de Reservaciones
+  const [resSearch, setResSearch] = useState("");
+  const [resOnlyAllergies, setResOnlyAllergies] = useState(false);
+  const [selectedComandaId, setSelectedComandaId] = useState<string | null>(
+    null
+  );
 
   const [comandas, setComandas] = useState<ShiftComanda[]>(initialComandas);
   const [upcomingComandas, setUpcomingComandas] = useState<ShiftComanda[]>(
     initialUpcomingComandas
   );
-  const [auditLogs, setAuditLogs] = useState<AuditLog[]>(initialAuditLogs);
   const [menuItems, setMenuItems] = useState<MenuItem[]>(initialMenuItems);
   const [allergyTemplates, setAllergyTemplates] =
     useState<AllergyTemplate[]>(initialAllergies);
   const [presenceUsers, setPresenceUsers] = useState<PresenceUser[]>([]);
-  const [loadingData, setLoadingData] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "error" | "info";
     message: string;
   } | null>(schemaWarning ? { type: "error", message: schemaWarning } : null);
 
-  // Modales: Agregar Manual & Subir PDF
+  // Modales
   const [showNewModal, setShowNewModal] = useState(false);
   const [showPdfModal, setShowPdfModal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -125,40 +145,17 @@ export function ComandasWorkspace({
   const [newFolio, setNewFolio] = useState("");
   const [newMesa, setNewMesa] = useState("");
   const [newHora, setNewHora] = useState("20:00");
-  const [newCategoria, setNewCategoria] = useState("HUESPED XCARET");
+  const [newCategoria, setNewCategoria] = useState("HUÉSPED XCARET");
   const [newHuesped, setNewHuesped] = useState("");
   const [newPax, setNewPax] = useState(2);
   const [newNotas, setNewNotas] = useState("");
 
-  // Carga PDF + lectura automática
+  // Carga PDF
   const [pdfFile, setPdfFile] = useState<File | null>(null);
   const [pdfStoragePath, setPdfStoragePath] = useState<string | null>(null);
   const [pdfParsing, setPdfParsing] = useState(false);
   const [pdfParsePreview, setPdfParsePreview] = useState<string | null>(null);
-  const [pdfPageCount, setPdfPageCount] = useState<number | null>(null);
-  const [pdfDetectedList, setPdfDetectedList] = useState<
-    Array<{
-      folio?: string;
-      hora?: string;
-      mesa: string;
-      huesped: string;
-      pax: number;
-      turno: Turno;
-      categoria?: string;
-      room_number?: string;
-      allergies?: string;
-      notas: string;
-      menu_changes?: Array<{
-        sort_order: number;
-        section: string;
-        original_dish: string;
-        replacement_dish: string;
-        reason: string;
-      }>;
-    }>
-  >([]);
   const [pdfTurno, setPdfTurno] = useState<Turno>("cena");
-  const [pdfFolio, setPdfFolio] = useState("");
   const [pdfMesa, setPdfMesa] = useState("PDF");
   const [pdfHuesped, setPdfHuesped] = useState("");
   const [pdfPax, setPdfPax] = useState(2);
@@ -175,7 +172,7 @@ export function ComandasWorkspace({
       details: Record<string, unknown>
     ) => {
       if (!fullAccess) return;
-      const { error } = await supabase.from("audit_logs").insert({
+      await supabase.from("audit_logs").insert({
         actor_id: profile.id,
         actor_email: profile.email,
         actor_role: profile.role,
@@ -184,9 +181,6 @@ export function ComandasWorkspace({
         entity_id: entityId,
         details,
       });
-      if (error) {
-        console.warn("No se pudo registrar audit_log:", error.message);
-      }
     },
     [fullAccess, profile.email, profile.id, profile.role, supabase]
   );
@@ -196,55 +190,37 @@ export function ComandasWorkspace({
       const safeFecha =
         restrictedPax && targetFecha < initialDate ? initialDate : targetFecha;
 
-      setLoadingData(true);
-      try {
-        let query = supabase
+      let query = supabase
+        .from("shift_comandas")
+        .select("*")
+        .eq("fecha", safeFecha)
+        .order("created_at", { ascending: false });
+
+      if (targetTurno !== "todos") {
+        query = query.eq("turno", targetTurno);
+      }
+
+      const { data, error } = await query;
+      if (error) {
+        setFeedback({ type: "error", message: error.message });
+        return;
+      }
+      setComandas((data as ShiftComanda[]) ?? []);
+      setFeedback((prev) => (prev?.type === "error" ? null : prev));
+
+      if (restrictedPax) {
+        const { data: futureData } = await supabase
           .from("shift_comandas")
           .select("*")
-          .eq("fecha", safeFecha)
-          .order("created_at", { ascending: false });
-
-        if (targetTurno !== "todos") {
-          query = query.eq("turno", targetTurno);
+          .gte("fecha", initialDate)
+          .order("fecha", { ascending: true });
+        if (futureData) {
+          setUpcomingComandas(futureData as ShiftComanda[]);
         }
-
-        const { data, error } = await query;
-        if (error) {
-          setFeedback({ type: "error", message: error.message });
-          return;
-        }
-        setComandas((data as ShiftComanda[]) ?? []);
-        setFeedback((prev) => (prev?.type === "error" ? null : prev));
-
-        if (restrictedPax) {
-          const { data: futureData } = await supabase
-            .from("shift_comandas")
-            .select("*")
-            .gte("fecha", initialDate)
-            .order("fecha", { ascending: true });
-          if (futureData) {
-            setUpcomingComandas(futureData as ShiftComanda[]);
-          }
-        }
-      } finally {
-        setLoadingData(false);
       }
     },
     [initialDate, restrictedPax, supabase]
   );
-
-  const fetchAuditLogs = useCallback(async () => {
-    if (!fullAccess) return;
-    const { data, error } = await supabase
-      .from("audit_logs")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(40);
-
-    if (!error && data) {
-      setAuditLogs(data as AuditLog[]);
-    }
-  }, [fullAccess, supabase]);
 
   const reloadMenuAndAllergies = useCallback(async () => {
     if (!fullAccess) return;
@@ -263,15 +239,16 @@ export function ComandasWorkspace({
     const safeFecha =
       restrictedPax && nextFecha < initialDate ? initialDate : nextFecha;
     setFecha(safeFecha);
+    setSelectedComandaId(null);
     void fetchComandas(safeFecha, turno);
   }
 
   function handleTurnoChange(nextTurno: Turno | "todos") {
     setTurno(nextTurno);
+    setSelectedComandaId(null);
     void fetchComandas(fecha, nextTurno);
   }
 
-  // Supabase Realtime: Presencia en vivo + shift_comandas + audit_logs
   useEffect(() => {
     const presenceChannel = supabase.channel("lechique-ops:comandas-presence", {
       config: { presence: { key: profile.id } },
@@ -307,20 +284,8 @@ export function ComandasWorkspace({
         () => {
           void fetchComandas(fecha, turno);
         }
-      );
-
-    if (fullAccess) {
-      dbChannel.on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "audit_logs" },
-        (payload) => {
-          const inserted = payload.new as AuditLog;
-          setAuditLogs((prev) => [inserted, ...prev].slice(0, 40));
-        }
-      );
-    }
-
-    dbChannel.subscribe();
+      )
+      .subscribe();
 
     return () => {
       void supabase.removeChannel(presenceChannel);
@@ -329,7 +294,6 @@ export function ComandasWorkspace({
   }, [
     activeSection,
     fecha,
-    fullAccess,
     turno,
     profile.email,
     profile.id,
@@ -338,6 +302,74 @@ export function ComandasWorkspace({
     supabase,
     fetchComandas,
   ]);
+
+  const sidebarReservations = useMemo(() => {
+    const q = resSearch.trim().toLowerCase();
+    return comandas.filter((item) => {
+      const allergies = item.alergias_limpias ?? [];
+      const changes = item.cambios_aplicados ?? 0;
+      const hasAlert =
+        allergies.length > 0 ||
+        changes > 0 ||
+        Boolean(item.notas && /alerg|sin |vegan|celiac|no /i.test(item.notas));
+
+      if (resOnlyAllergies && !hasAlert) return false;
+      if (!q) return true;
+
+      return (
+        item.huesped.toLowerCase().includes(q) ||
+        item.mesa.toLowerCase().includes(q) ||
+        (item.hora ?? "").toLowerCase().includes(q) ||
+        (item.notas ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [comandas, resOnlyAllergies, resSearch]);
+
+  const totalSidebarPax = useMemo(
+    () => sidebarReservations.reduce((sum, r) => sum + (r.pax || 0), 0),
+    [sidebarReservations]
+  );
+
+  async function resilientInsertComandas(
+    rows: Array<Record<string, unknown>>
+  ): Promise<{ count: number; error: string | null }> {
+    const { data, error } = await supabase
+      .from("shift_comandas")
+      .insert(rows)
+      .select("id");
+
+    if (!error) {
+      return { count: data?.length ?? rows.length, error: null };
+    }
+
+    // Reintentar solo con columnas base si alguna columna opcional difiere en Supabase
+    const coreRows = rows.map((r) => ({
+      fecha: r.fecha,
+      turno: r.turno,
+      folio: r.folio,
+      mesa: r.mesa,
+      huesped: r.huesped,
+      pax: r.pax,
+      estado: r.estado ?? "pendiente",
+      origen: r.origen ?? "pdf_import",
+      pdf_url: r.pdf_url ?? null,
+      pdf_nombre: r.pdf_nombre ?? null,
+      notas: r.notas ?? null,
+      created_by: r.created_by ?? profile.id,
+      updated_by: r.updated_by ?? profile.id,
+    }));
+
+    const retry = await supabase
+      .from("shift_comandas")
+      .insert(coreRows)
+      .select("id");
+
+    if (retry.error) {
+      return { count: 0, error: retry.error.message };
+    }
+
+    return { count: retry.data?.length ?? coreRows.length, error: null };
+  }
 
   async function handleSignOut() {
     await supabase.auth.signOut();
@@ -358,9 +390,8 @@ export function ComandasWorkspace({
           100 + Math.random() * 900
         )}`;
 
-      const { data, error } = await supabase
-        .from("shift_comandas")
-        .insert({
+      const { count, error } = await resilientInsertComandas([
+        {
           fecha,
           turno: newTurno,
           folio: folioValue,
@@ -374,21 +405,18 @@ export function ComandasWorkspace({
           notas: newNotas.trim() || null,
           created_by: profile.id,
           updated_by: profile.id,
-        })
-        .select("*")
-        .single();
+        },
+      ]);
 
       if (error) {
-        setFeedback({ type: "error", message: error.message });
+        setFeedback({ type: "error", message: error });
         return;
       }
 
-      const created = data as ShiftComanda;
-      await recordAudit("shift_comanda.created", created.id, {
-        folio: created.folio,
-        mesa: created.mesa,
-        turno: created.turno,
-        fecha: created.fecha,
+      await recordAudit("shift_comanda.created", null, {
+        folio: folioValue,
+        mesa: newMesa.trim(),
+        count,
       });
 
       setShowNewModal(false);
@@ -398,11 +426,7 @@ export function ComandasWorkspace({
       setNewPax(2);
       setNewNotas("");
       await fetchComandas(fecha, turno);
-      await fetchAuditLogs();
-      setFeedback({
-        type: "info",
-        message: `Comanda ${created.folio} agregada.`,
-      });
+      setFeedback({ type: "info", message: `Comanda ${folioValue} agregada.` });
     } finally {
       setSubmitting(false);
     }
@@ -430,7 +454,6 @@ export function ComandasWorkspace({
 
     await recordAudit(auditAction, id, patch as Record<string, unknown>);
     await fetchComandas(fecha, turno);
-    await fetchAuditLogs();
     setFeedback({ type: "info", message: "Comanda actualizada." });
   }
 
@@ -446,12 +469,11 @@ export function ComandasWorkspace({
       return;
     }
 
+    if (selectedComandaId === comanda.id) setSelectedComandaId(null);
     await recordAudit("shift_comanda.deleted", comanda.id, {
       folio: comanda.folio,
-      mesa: comanda.mesa,
     });
     await fetchComandas(fecha, turno);
-    await fetchAuditLogs();
   }
 
   async function handleClearAll() {
@@ -466,12 +488,12 @@ export function ComandasWorkspace({
       return;
     }
 
+    setSelectedComandaId(null);
     await recordAudit("shift_comanda.cleared_day", null, {
       fecha,
       count: comandas.length,
     });
     await fetchComandas(fecha, turno);
-    await fetchAuditLogs();
     setFeedback({
       type: "info",
       message: `Se limpiaron las comandas de ${fecha}.`,
@@ -539,7 +561,7 @@ export function ComandasWorkspace({
     await fetchComandas(fecha, turno);
     setFeedback({
       type: "info",
-      message: `Alergias recalculadas en ${updatedCount} reservas usando ${allergyTemplates.length} plantillas.`,
+      message: `Alergias recalculadas en ${updatedCount} reservas.`,
     });
   }
 
@@ -548,9 +570,6 @@ export function ComandasWorkspace({
     setPdfStoragePath(null);
     setPdfParsing(false);
     setPdfParsePreview(null);
-    setPdfPageCount(null);
-    setPdfDetectedList([]);
-    setPdfFolio("");
     setPdfMesa("PDF");
     setPdfHuesped("");
     setPdfPax(2);
@@ -561,8 +580,6 @@ export function ComandasWorkspace({
     setPdfFile(file);
     setPdfStoragePath(null);
     setPdfParsePreview(null);
-    setPdfPageCount(null);
-    setPdfDetectedList([]);
 
     if (!file || !fullAccess) return;
 
@@ -600,7 +617,6 @@ export function ComandasWorkspace({
 
       setPdfStoragePath(storagePath);
 
-      // Convertir PDF a base64 para lectura inteligente con Gemini (/api/parse-opentable)
       const arrayBuf = await file.arrayBuffer();
       const bytes = new Uint8Array(arrayBuf);
       let binary = "";
@@ -634,43 +650,25 @@ export function ComandasWorkspace({
             celebrations?: string;
             notes?: string;
             menu_changes?: Array<{
-              sort_order: number;
-              section: string;
               original_dish: string;
               replacement_dish: string;
-              reason: string;
             }>;
           }>;
         };
 
         const reservations = geminiJson.reservations ?? [];
-        const mapped = reservations.map((r, idx) => ({
-          folio: r.folio || `OT-${String(idx + 1).padStart(2, "0")}`,
-          hora: r.reservation_time,
-          mesa: r.table_number || "PDF",
-          huesped: r.guest_name,
-          pax: Number(r.pax) || 2,
-          turno: pdfTurno,
-          categoria: r.category,
-          room_number: r.room_number,
-          allergies: r.allergies,
-          notas: [r.celebrations, r.notes].filter(Boolean).join(" · "),
-          menu_changes: r.menu_changes,
-        }));
-
-        // Inserción automática en shift_comandas al recibir reservations de Gemini
-        if (mapped.length > 0) {
+        if (reservations.length > 0) {
           const baseCode = fecha.replaceAll("-", "").slice(2);
-          const rowsToInsert = mapped.map((item, idx) => {
+          const rowsToInsert = reservations.map((r, idx) => {
             const subs: Record<string, string> = {};
-            for (const ch of item.menu_changes ?? []) {
+            for (const ch of r.menu_changes ?? []) {
               const matched = menuItems.find(
                 (m) => m.platillo === ch.original_dish
               );
               if (matched) subs[matched.id] = ch.replacement_dish;
             }
-            const labels = item.allergies
-              ? item.allergies
+            const labels = r.allergies
+              ? r.allergies
                   .split(/\/\/|,/)
                   .map((s) => s.trim())
                   .filter(Boolean)
@@ -678,80 +676,56 @@ export function ComandasWorkspace({
 
             return {
               fecha,
-              turno: item.turno || pdfTurno,
+              turno: pdfTurno,
               folio:
-                item.folio ||
+                r.folio ||
                 `OT-${baseCode}-${String(idx + 1).padStart(2, "0")}`,
-              mesa: item.mesa || "PDF",
-              hora: item.hora || "20:00",
+              mesa: r.table_number || "PDF",
+              hora: r.reservation_time || "20:00",
               categoria:
-                item.categoria === "PREFERENTE"
-                  ? "PREFERENTE"
-                  : "HUÉSPED XCARET",
-              habitacion: item.room_number || null,
+                r.category === "PREFERENTE" ? "PREFERENTE" : "HUÉSPED XCARET",
+              habitacion: r.room_number || null,
               alergias_limpias: labels,
               cambios_aplicados: Object.keys(subs).length,
               sustituciones: subs,
-              huesped: item.huesped,
-              pax: item.pax || 2,
-              estado: "pendiente" as const,
-              origen: "pdf_import" as const,
+              huesped: r.guest_name,
+              pax: Number(r.pax) || 2,
+              estado: "pendiente",
+              origen: "pdf_import",
               pdf_url: storagePath,
               pdf_nombre: file.name,
-              notas: item.notas || `Importado de ${file.name}`,
+              notas:
+                [r.celebrations, r.notes].filter(Boolean).join(" · ") ||
+                `Importado de ${file.name}`,
               created_by: profile.id,
               updated_by: profile.id,
             };
           });
 
-          const { data: insertedRows, error: batchError } = await supabase
-            .from("shift_comandas")
-            .insert(rowsToInsert)
-            .select("*");
-
-          if (!batchError) {
-            await recordAudit("shift_comanda.ai_pdf_imported", null, {
-              pdf_nombre: file.name,
-              pdf_url: storagePath,
-              count: insertedRows?.length ?? rowsToInsert.length,
-              fecha,
-            });
-            setShowPdfModal(false);
-            resetPdfModalState();
-            await fetchComandas(fecha, turno);
-            await fetchAuditLogs();
-            setFeedback({
-              type: "info",
-              message: `Gemini IA importó ${insertedRows?.length ?? rowsToInsert.length} reservaciones desde "${file.name}".`,
-            });
+          const { count, error: insertErr } =
+            await resilientInsertComandas(rowsToInsert);
+          if (insertErr) {
+            setFeedback({ type: "error", message: insertErr });
             return;
           }
-        }
 
-        setPdfPageCount(1);
-        setPdfParsePreview(
-          geminiJson.service_summary ||
-            mapped
-              .map(
-                (m) =>
-                  `${m.hora} · ${m.huesped} (${m.pax} PAX)${
-                    m.allergies ? ` · ⚠️ ${m.allergies}` : ""
-                  }`
-              )
-              .join("\n")
-        );
-        setPdfDetectedList(mapped);
-
-        if (mapped[0]) {
-          setPdfMesa(mapped[0].mesa);
-          setPdfHuesped(mapped[0].huesped);
-          setPdfPax(mapped[0].pax);
-          setPdfNotas(mapped[0].notas);
+          await recordAudit("shift_comanda.ai_pdf_imported", null, {
+            pdf_nombre: file.name,
+            count,
+            fecha,
+          });
+          setShowPdfModal(false);
+          resetPdfModalState();
+          await fetchComandas(fecha, turno);
+          setFeedback({
+            type: "info",
+            message: `Gemini IA importó ${count} reservaciones desde "${file.name}".`,
+          });
+          return;
         }
-        return;
       }
 
-      // Fallback local con pdfjs-dist (/api/parse-pdf) si GEMINI_API_KEY no está configurada
+      // Fallback local (/api/parse-pdf)
       const parseRes = await fetch("/api/parse-pdf", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -760,18 +734,8 @@ export function ComandasWorkspace({
           pdf_nombre: file.name,
         }),
       });
-
       const parseJson = (await parseRes.json()) as {
-        error?: string;
-        pageCount?: number;
         rawTextPreview?: string;
-        detectedComandas?: Array<{
-          mesa: string;
-          huesped: string;
-          pax: number;
-          turno: Turno;
-          notas: string;
-        }>;
         suggested?: {
           mesa: string;
           huesped: string;
@@ -780,23 +744,8 @@ export function ComandasWorkspace({
           notas: string;
         };
       };
-
-      if (!parseRes.ok) {
-        setFeedback({
-          type: "error",
-          message:
-            parseJson.error ??
-            "El PDF se subió al bucket, pero no pudo extraerse el texto.",
-        });
-        return;
-      }
-
-      setPdfPageCount(parseJson.pageCount ?? null);
       setPdfParsePreview(parseJson.rawTextPreview ?? "");
-      setPdfDetectedList(parseJson.detectedComandas ?? []);
-
       if (parseJson.suggested) {
-        setPdfTurno(parseJson.suggested.turno);
         setPdfMesa(parseJson.suggested.mesa);
         setPdfHuesped(parseJson.suggested.huesped);
         setPdfPax(parseJson.suggested.pax);
@@ -804,82 +753,6 @@ export function ComandasWorkspace({
       }
     } finally {
       setPdfParsing(false);
-    }
-  }
-
-  async function handleImportDetectedPdfRows() {
-    if (!fullAccess || !pdfFile || !pdfStoragePath || pdfDetectedList.length === 0) {
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      const baseCode = fecha.replaceAll("-", "").slice(2);
-      const rowsToInsert = pdfDetectedList.map((item, idx) => {
-        const subs: Record<string, string> = {};
-        for (const ch of item.menu_changes ?? []) {
-          const matched = menuItems.find(
-            (m) => m.platillo === ch.original_dish
-          );
-          if (matched) subs[matched.id] = ch.replacement_dish;
-        }
-        const labels = item.allergies
-          ? item.allergies.split(" // ").filter(Boolean)
-          : [];
-
-        return {
-          fecha,
-          turno: item.turno || pdfTurno,
-          folio:
-            item.folio ||
-            `OT-${baseCode}-${String(idx + 1).padStart(2, "0")}`,
-          mesa: item.mesa || "PDF",
-          hora: item.hora || "20:00",
-          categoria:
-            item.categoria === "PREFERENTE" ? "PREFERENTE" : "HUESPED XCARET",
-          habitacion: item.room_number || null,
-          alergias_limpias: labels,
-          cambios_aplicados: Object.keys(subs).length,
-          sustituciones: subs,
-          huesped: item.huesped,
-          pax: item.pax || 2,
-          estado: "pendiente" as const,
-          origen: "pdf_import" as const,
-          pdf_url: pdfStoragePath,
-          pdf_nombre: pdfFile.name,
-          notas: item.notas || `Importado de ${pdfFile.name}`,
-          created_by: profile.id,
-          updated_by: profile.id,
-        };
-      });
-
-      const { data, error } = await supabase
-        .from("shift_comandas")
-        .insert(rowsToInsert)
-        .select("*");
-
-      if (error) {
-        setFeedback({ type: "error", message: error.message });
-        return;
-      }
-
-      await recordAudit("shift_comanda.pdf_batch_imported", null, {
-        pdf_nombre: pdfFile.name,
-        pdf_url: pdfStoragePath,
-        count: data?.length ?? rowsToInsert.length,
-        fecha,
-      });
-
-      setShowPdfModal(false);
-      resetPdfModalState();
-      await fetchComandas(fecha, turno);
-      await fetchAuditLogs();
-      setFeedback({
-        type: "info",
-        message: `Se importaron ${data?.length ?? rowsToInsert.length} comandas desde "${pdfFile.name}".`,
-      });
-    } finally {
-      setSubmitting(false);
     }
   }
 
@@ -893,32 +766,23 @@ export function ComandasWorkspace({
       if (!storagePath) {
         const safeName = pdfFile.name.replace(/[^a-zA-Z0-9._-]/g, "_");
         storagePath = `${fecha}/${Date.now()}_${safeName}`;
-
-        const { error: uploadError } = await supabase.storage
+        const { error } = await supabase.storage
           .from("comandas-pdfs")
           .upload(storagePath, pdfFile, {
             contentType: "application/pdf",
             upsert: false,
           });
-
-        if (uploadError) {
-          setFeedback({
-            type: "error",
-            message: `Error al subir PDF: ${uploadError.message}`,
-          });
+        if (error) {
+          setFeedback({ type: "error", message: error.message });
           return;
         }
       }
 
-      const folioValue =
-        pdfFolio.trim() ||
-        `PDF-${fecha.replaceAll("-", "").slice(2)}-${Math.floor(
-          100 + Math.random() * 900
-        )}`;
-
-      const { data, error: insertError } = await supabase
-        .from("shift_comandas")
-        .insert({
+      const folioValue = `PDF-${fecha.replaceAll("-", "").slice(2)}-${Math.floor(
+        100 + Math.random() * 900
+      )}`;
+      const { error } = await resilientInsertComandas([
+        {
           fecha,
           turno: pdfTurno,
           folio: folioValue,
@@ -929,34 +793,23 @@ export function ComandasWorkspace({
           origen: "pdf_import",
           pdf_url: storagePath,
           pdf_nombre: pdfFile.name,
-          notas:
-            pdfNotas.trim() ||
-            "PDF de Le Chique cargado manualmente para procesamiento.",
+          notas: pdfNotas.trim() || "PDF cargado manualmente.",
           created_by: profile.id,
           updated_by: profile.id,
-        })
-        .select("*")
-        .single();
+        },
+      ]);
 
-      if (insertError) {
-        setFeedback({ type: "error", message: insertError.message });
+      if (error) {
+        setFeedback({ type: "error", message: error });
         return;
       }
-
-      const created = data as ShiftComanda;
-      await recordAudit("shift_comanda.pdf_uploaded", created.id, {
-        folio: created.folio,
-        pdf_nombre: pdfFile.name,
-        pdf_url: storagePath,
-      });
 
       setShowPdfModal(false);
       resetPdfModalState();
       await fetchComandas(fecha, turno);
-      await fetchAuditLogs();
       setFeedback({
         type: "info",
-        message: `PDF "${pdfFile.name}" vinculado al folio ${created.folio}.`,
+        message: `PDF "${pdfFile.name}" vinculado al folio ${folioValue}.`,
       });
     } finally {
       setSubmitting(false);
@@ -994,231 +847,300 @@ export function ComandasWorkspace({
   ];
 
   return (
-    <div className="min-h-screen bg-white text-black flex flex-col">
-      {/* Cabecera GuestCenter */}
-      <header className="border-b border-black px-5 py-3 flex items-center justify-between gap-4 bg-white">
+    <div className="min-h-screen bg-[#232931] text-black flex flex-col">
+      {/* Header superior oscuro (#1C2127, h-12) */}
+      <header className="bg-[#1C2127] text-white h-12 px-4 border-b border-black flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={() => setSidebarOpen((prev) => !prev)}
-            className="lg:hidden border border-black p-1.5 hover:bg-black hover:text-white transition-colors cursor-pointer"
-            aria-label="Alternar barra lateral"
-          >
-            {sidebarOpen ? (
-              <X className="h-4 w-4" />
-            ) : (
-              <Menu className="h-4 w-4" />
-            )}
-          </button>
-          <BrandLogos contextLabel={SECTION_LABELS[activeSection]} />
-          <span className="hidden xl:inline-flex items-center gap-1.5 border border-black px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.16em]">
-            <span className="h-1.5 w-1.5 bg-black rounded-full animate-pulse" />
-            <span>
-              {restrictedPax
-                ? `Turno activo · SOLO PAX · ${fecha} (Cancún)`
-                : `Turno activo · ${SECTION_LABELS[activeSection]} · ${fecha} (Cancún)`}
-            </span>
-          </span>
+          <BrandLogos variant="dark" />
         </div>
 
-        <div className="flex items-center gap-3">
+        {/* Centro: Selector de fecha < Fecha > + punto verde + turno */}
+        <div className="hidden md:flex items-center gap-3">
+          <div className="flex items-center gap-1 bg-[#14181D] border border-neutral-700 px-2 py-1 rounded-sm">
+            <button
+              type="button"
+              onClick={() => handleFechaChange(addDays(fecha, -1))}
+              disabled={restrictedPax && fecha <= initialDate}
+              className="p-0.5 text-neutral-300 hover:text-white disabled:opacity-30 cursor-pointer"
+              aria-label="Día anterior"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+            </button>
+            <span className="h-2 w-2 rounded-full bg-emerald-400 mx-1" />
+            <span className="font-mono text-[11px] px-1">
+              {formatSpanishDate(fecha)}
+            </span>
+            <button
+              type="button"
+              onClick={() => handleFechaChange(addDays(fecha, 1))}
+              className="p-0.5 text-neutral-300 hover:text-white cursor-pointer"
+              aria-label="Día siguiente"
+            >
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <div className="flex items-center border border-neutral-700 bg-[#14181D] divide-x divide-neutral-700 rounded-sm">
+            <button
+              type="button"
+              onClick={() => handleTurnoChange("todos")}
+              className={`px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider cursor-pointer ${
+                turno === "todos"
+                  ? "bg-white text-black font-semibold"
+                  : "text-neutral-300 hover:text-white"
+              }`}
+            >
+              TODOS
+            </button>
+            {TURNOS.map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => handleTurnoChange(t)}
+                className={`px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider cursor-pointer ${
+                  turno === t
+                    ? "bg-white text-black font-semibold"
+                    : "text-neutral-300 hover:text-white"
+                }`}
+              >
+                {TURNO_LABELS[t]}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Derecha: ASISTENTE IA, ADMIN (solo admin), usuario, SALIR */}
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setAssistantOpen(true)}
+            className="border border-neutral-600 bg-[#14181D] text-white px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider hover:bg-white hover:text-black transition-colors flex items-center gap-1.5 cursor-pointer rounded-sm"
+          >
+            <Sparkles className="h-3 w-3" />
+            <span>ASISTENTE IA</span>
+          </button>
+
           {profile.role === "admin" && (
             <Link
               href="/admin"
-              className="bg-black text-white px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-[0.16em] hover:bg-neutral-800 transition-colors flex items-center gap-1.5"
+              className="bg-white text-black px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider font-semibold hover:bg-neutral-200 transition-colors flex items-center gap-1 rounded-sm"
             >
-              <Shield className="h-3.5 w-3.5" />
+              <Shield className="h-3 w-3" />
               <span>ADMIN</span>
             </Link>
           )}
 
-          {fullAccess && (
-            <div className="hidden sm:flex items-center gap-2 border border-neutral-300 px-2.5 py-1">
-              <Radio className="h-3 w-3 text-black animate-pulse" />
-              <span className="font-mono text-[11px] uppercase tracking-wider tabular-nums">
-                {presenceUsers.length} activos
-              </span>
-            </div>
-          )}
-
-          <div className="text-right hidden sm:block">
-            <p className="text-xs font-medium leading-tight">
-              {profile.nombre || profile.email}
-            </p>
-            <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-500">
-              {profile.role} · {ROLE_META[profile.role].label}
-            </p>
-          </div>
+          <span className="hidden xl:inline font-mono text-[10px] uppercase text-neutral-300 px-1">
+            {profile.nombre || profile.email} ({profile.role})
+          </span>
 
           <button
             type="button"
             onClick={handleSignOut}
-            className="border border-black px-3 py-1.5 font-mono text-[11px] uppercase tracking-[0.14em] hover:bg-black hover:text-white transition-colors flex items-center gap-1.5 cursor-pointer"
+            className="border border-neutral-600 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-neutral-200 hover:bg-white hover:text-black transition-colors flex items-center gap-1 cursor-pointer rounded-sm"
           >
-            <LogOut className="h-3.5 w-3.5" />
-            <span>Salir</span>
+            <LogOut className="h-3 w-3" />
+            <span>SALIR</span>
           </button>
         </div>
       </header>
 
-      {/* Shell: Barra lateral fija estilo OpenTable + Área principal */}
-      <div className="flex-1 flex flex-col lg:flex-row">
-        {/* Sidebar izquierda fija en escritorio y colapsable en móvil */}
-        <aside
-          className={`${
-            sidebarOpen ? "flex" : "hidden"
-          } lg:flex lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r border-neutral-200 bg-neutral-50 flex-col justify-between p-4 gap-6`}
-        >
-          <div className="space-y-4">
-            <div className="border-b border-neutral-200 pb-3 px-2">
-              <p className="font-mono text-xs uppercase tracking-[0.2em] font-semibold">
-                LE CHIQUE
-              </p>
-              <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-neutral-500">
-                SISTEMA OPERATIVO
-              </p>
-            </div>
-
-            <div className="space-y-1">
-              <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-neutral-500 px-2">
-                Navegación Operativa
-              </p>
-              <nav className="space-y-1">
-                {navItems
-                  .filter((item) => !restrictedPax || item.id === "comandas")
-                  .map((item) => {
-                    const Icon = item.icon;
-                    const isActive = activeSection === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          setActiveSection(item.id);
-                          setSidebarOpen(false);
-                        }}
-                        className={`w-full flex items-center gap-2.5 px-3 py-2 text-left font-mono text-[11px] uppercase tracking-wider transition-colors cursor-pointer ${
-                          isActive
-                            ? "bg-black text-white font-semibold"
-                            : "text-black hover:bg-neutral-200/70"
-                        }`}
-                      >
-                        <Icon className="h-3.5 w-3.5 shrink-0" />
-                        <span>{item.label}</span>
-                      </button>
-                    );
-                  })}
-
-                {profile.role === "admin" && (
-                  <Link
-                    href="/admin"
-                    className="w-full flex items-center gap-2.5 px-3 py-2 text-left font-mono text-[11px] uppercase tracking-wider border border-black bg-white text-black hover:bg-black hover:text-white transition-colors mt-2"
+      {/* Cuerpo GuestCenter: Rail izquierdo + Columna Reservaciones + Panel principal */}
+      <div className="flex-1 flex flex-col lg:flex-row min-h-0">
+        {/* Rail lateral izquierdo (#14181D, w-16 hover:w-52) */}
+        <aside className="bg-[#14181D] text-neutral-400 flex lg:flex-col justify-between lg:w-16 lg:hover:w-52 transition-all duration-200 overflow-hidden group shrink-0 border-b lg:border-b-0 lg:border-r border-black">
+          <nav className="flex lg:flex-col gap-1 p-2 w-full overflow-x-auto lg:overflow-x-visible">
+            {navItems
+              .filter((item) => !restrictedPax || item.id === "comandas")
+              .map((item) => {
+                const Icon = item.icon;
+                const active = activeSection === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setActiveSection(item.id)}
+                    className={`flex items-center gap-3 px-3 py-2.5 rounded-sm font-mono text-[11px] uppercase tracking-wider whitespace-nowrap transition-colors cursor-pointer ${
+                      active
+                        ? "bg-white text-black font-semibold"
+                        : "text-neutral-400 hover:bg-[#1C2127] hover:text-white"
+                    }`}
                   >
-                    <Shield className="h-3.5 w-3.5 shrink-0" />
-                    <span>Panel Admin</span>
-                  </Link>
-                )}
-              </nav>
-            </div>
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span className="lg:opacity-0 lg:group-hover:opacity-100 transition-opacity">
+                      {item.label}
+                    </span>
+                  </button>
+                );
+              })}
 
-            {fullAccess && (
-              <div className="border border-black bg-white p-3 space-y-2">
-                <p className="font-mono text-[10px] uppercase tracking-[0.16em] font-semibold">
-                  OpenTable del Día
-                </p>
-                <p className="text-[11px] text-neutral-600 leading-snug">
-                  Sube el PDF de OpenTable al bucket{" "}
-                  <code className="font-mono">comandas-pdfs</code> para
-                  precargar reservas y Caja.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setShowPdfModal(true)}
-                  className="w-full bg-black text-white py-2 font-mono text-[10px] uppercase tracking-wider hover:bg-neutral-800 flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <FileUp className="h-3.5 w-3.5" />
-                  <span>Subir PDF</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleRecalculateAllergies()}
-                  className="w-full border border-black bg-white text-black py-1.5 font-mono text-[10px] uppercase tracking-wider hover:bg-neutral-100 flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Sparkles className="h-3 w-3" />
-                  <span>Recalcular Alergias Limpias</span>
-                </button>
-              </div>
+            {profile.role === "admin" && (
+              <Link
+                href="/admin"
+                className="flex items-center gap-3 px-3 py-2.5 rounded-sm font-mono text-[11px] uppercase tracking-wider whitespace-nowrap text-neutral-300 hover:bg-[#1C2127] hover:text-white transition-colors"
+              >
+                <Shield className="h-4 w-4 shrink-0" />
+                <span className="lg:opacity-0 lg:group-hover:opacity-100 transition-opacity">
+                  Panel Admin
+                </span>
+              </Link>
             )}
-          </div>
+          </nav>
 
-          {/* Presencia + audit_logs compactos en sidebar para acceso completo */}
           {fullAccess && (
-            <div className="space-y-4 border-t border-neutral-200 pt-4">
-              <div className="space-y-2">
-                <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-neutral-600">
-                  <span className="flex items-center gap-1">
-                    <Users className="h-3 w-3" /> En vivo
-                  </span>
-                  <span>{presenceUsers.length}</span>
-                </div>
-                <div className="space-y-1 max-h-28 overflow-y-auto">
-                  {presenceUsers.map((u) => (
-                    <div
-                      key={u.user_id}
-                      className="flex items-center justify-between text-[11px] bg-white border border-neutral-200 px-2 py-1"
-                    >
-                      <span className="truncate pr-1">
-                        {u.nombre || u.email}
-                      </span>
-                      <span className="font-mono text-[9px] uppercase bg-black text-white px-1">
-                        {u.role}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-neutral-600">
-                  <span className="flex items-center gap-1">
-                    <Clock className="h-3 w-3" /> audit_logs
-                  </span>
-                  <span>{auditLogs.length}</span>
-                </div>
-                <div className="space-y-1 max-h-36 overflow-y-auto">
-                  {auditLogs.slice(0, 8).map((log) => (
-                    <div
-                      key={log.id}
-                      className="text-[10px] bg-white border border-neutral-200 px-2 py-1"
-                    >
-                      <div className="flex justify-between font-mono font-semibold">
-                        <span className="truncate">{log.action}</span>
-                        <span className="text-neutral-500">
-                          {new Date(log.created_at).toLocaleTimeString(
-                            "es-MX",
-                            { hour: "2-digit", minute: "2-digit" }
-                          )}
-                        </span>
-                      </div>
-                      <p className="text-neutral-500 truncate">
-                        {log.actor_email}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </div>
+            <div className="hidden lg:flex items-center gap-2 px-4 py-3 border-t border-neutral-800 text-[10px] font-mono text-neutral-400 whitespace-nowrap">
+              <Users className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+              <span className="opacity-0 group-hover:opacity-100 transition-opacity">
+                {presenceUsers.length} en vivo
+              </span>
             </div>
           )}
         </aside>
 
-        {/* Área de trabajo principal */}
-        <main className="flex-1 min-w-0 flex flex-col">
+        {/* Columna lateral de Reservaciones (w-[340px] blanca) */}
+        <section className="w-full lg:w-[340px] shrink-0 bg-white border-r border-neutral-200 flex flex-col max-h-[420px] lg:max-h-none">
+          <div className="p-3 border-b border-neutral-200 space-y-2">
+            <div className="relative">
+              <Search className="h-3.5 w-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-400" />
+              <input
+                type="text"
+                value={resSearch}
+                onChange={(e) => setResSearch(e.target.value)}
+                placeholder="Búsqueda por nombre, mesa o alergia..."
+                className="w-full border border-neutral-300 pl-8 pr-3 py-1.5 text-xs focus:border-black focus:outline-none rounded-sm"
+              />
+            </div>
+
+            <div className="flex items-center justify-between">
+              <label className="inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-neutral-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={resOnlyAllergies}
+                  onChange={(e) => setResOnlyAllergies(e.target.checked)}
+                  className="accent-black h-3 w-3"
+                />
+                <span>Solo con alergias/cambios</span>
+              </label>
+
+              {selectedComandaId && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedComandaId(null)}
+                  className="font-mono text-[10px] uppercase underline text-neutral-600 hover:text-black cursor-pointer"
+                >
+                  Ver todas
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Encabezado Reservaciones */}
+          <div className="px-3.5 py-2.5 border-b border-neutral-200 bg-neutral-50 flex items-center justify-between">
+            <span className="font-semibold text-xs tracking-tight">
+              Reservaciones
+            </span>
+            <span className="font-mono text-[11px] text-neutral-600 tabular-nums">
+              👥 {sidebarReservations.length} mesas · 👤 {totalSidebarPax} PAX
+            </span>
+          </div>
+
+          {/* Lista compacta estilo OpenTable */}
+          <div className="flex-1 overflow-y-auto divide-y divide-neutral-200">
+            {sidebarReservations.length === 0 ? (
+              <p className="p-6 text-center text-xs text-neutral-500">
+                Sin reservaciones para {fecha}.
+              </p>
+            ) : (
+              sidebarReservations.map((res) => {
+                const isSelected = selectedComandaId === res.id;
+                const hasAllergy =
+                  (res.alergias_limpias ?? []).length > 0 ||
+                  Boolean(
+                    res.notas &&
+                      /alerg|sin |vegan|celiac|marisco|gluten/i.test(res.notas)
+                  );
+                const hasCelebration = Boolean(
+                  res.notas &&
+                    /luna de miel|aniversario|cumple|vip|celebr/i.test(
+                      res.notas
+                    )
+                );
+
+                return (
+                  <button
+                    key={res.id}
+                    type="button"
+                    onClick={() => {
+                      if (!restrictedPax) {
+                        setActiveSection("comandas");
+                        setSelectedComandaId(isSelected ? null : res.id);
+                      }
+                    }}
+                    className={`w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer ${
+                      isSelected ? "bg-neutral-100" : "hover:bg-neutral-50"
+                    }`}
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-1.5 font-mono text-[11px] text-neutral-600">
+                        <span className="font-semibold text-black">
+                          {res.pax}
+                        </span>
+                        <span>· {res.hora || "20:00"}</span>
+                        {hasAllergy && (
+                          <span title="Alergia / Restricción">⚠️</span>
+                        )}
+                        {hasCelebration && <span title="Celebración">🥂</span>}
+                      </div>
+                      <p className="text-xs font-semibold text-black truncate">
+                        {res.huesped}
+                      </p>
+                    </div>
+
+                    <span className="bg-[#1C2127] text-white font-mono text-[11px] font-semibold px-2.5 py-1 rounded-sm shrink-0 min-w-[38px] text-center">
+                      {res.mesa}
+                    </span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          {/* Tarjeta inferior: OpenTable del Día */}
+          {fullAccess && (
+            <div className="p-3 border-t border-neutral-200 bg-neutral-50 space-y-2">
+              <p className="font-mono text-[10px] uppercase tracking-[0.16em] font-semibold">
+                OpenTable del Día
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowPdfModal(true)}
+                  className="bg-[#1C2127] text-white py-2 font-mono text-[10px] uppercase tracking-wider hover:bg-black flex items-center justify-center gap-1 cursor-pointer rounded-sm"
+                >
+                  <FileUp className="h-3 w-3" />
+                  <span>SUBIR PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleRecalculateAllergies()}
+                  className="border border-black bg-white text-black py-2 font-mono text-[10px] uppercase tracking-wider hover:bg-neutral-100 flex items-center justify-center gap-1 cursor-pointer rounded-sm"
+                >
+                  <Sparkles className="h-3 w-3" />
+                  <span>RECALCULAR</span>
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* Panel principal derecho (#232931, SIN MAPA DE MESAS) */}
+        <main className="flex-1 bg-[#232931] p-5 lg:p-6 overflow-y-auto flex flex-col gap-4">
           {feedback && (
             <div
-              className={`px-6 py-2.5 border-b flex items-center justify-between text-xs ${
+              className={`px-4 py-2.5 rounded-sm flex items-center justify-between text-xs ${
                 feedback.type === "error"
-                  ? "bg-black text-white border-black"
-                  : "bg-neutral-100 text-black border-neutral-300"
+                  ? "bg-black text-white border border-neutral-600"
+                  : "bg-white text-black border border-neutral-200"
               }`}
             >
               <div className="flex items-center gap-2">
@@ -1236,31 +1158,28 @@ export function ComandasWorkspace({
             </div>
           )}
 
-          <div className="flex-1 p-6">
-            {(activeSection === "comandas" || restrictedPax) && (
-              <ComandasDiaView
-                profile={profile}
-                fecha={fecha}
-                initialDate={initialDate}
-                turno={turno}
-                comandas={comandas}
-                upcomingComandas={upcomingComandas}
-                menuItems={menuItems}
-                allergyTemplates={allergyTemplates}
-                loadingData={loadingData}
-                onFechaChange={handleFechaChange}
-                onTurnoChange={handleTurnoChange}
-                onRefresh={() => void fetchComandas(fecha, turno)}
-                onOpenNewModal={() => setShowNewModal(true)}
-                onUpdateComanda={handleUpdateComanda}
-                onDeleteComanda={handleDeleteComanda}
-                onClearAll={handleClearAll}
-                onOpenPdf={handleOpenPdf}
-                onRecalculateAllergies={handleRecalculateAllergies}
-              />
-            )}
+          {(activeSection === "comandas" || restrictedPax) && (
+            <ComandasDiaView
+              profile={profile}
+              fecha={fecha}
+              initialDate={initialDate}
+              comandas={comandas}
+              upcomingComandas={upcomingComandas}
+              selectedComandaId={selectedComandaId}
+              menuItems={menuItems}
+              allergyTemplates={allergyTemplates}
+              onFechaChange={handleFechaChange}
+              onOpenNewModal={() => setShowNewModal(true)}
+              onUpdateComanda={handleUpdateComanda}
+              onDeleteComanda={handleDeleteComanda}
+              onClearAll={handleClearAll}
+              onOpenPdf={handleOpenPdf}
+              onRecalculateAllergies={handleRecalculateAllergies}
+            />
+          )}
 
-            {fullAccess && activeSection === "caja" && (
+          {fullAccess && activeSection === "caja" && (
+            <div className="bg-white rounded-sm p-5">
               <ReporteCajaView
                 profile={profile}
                 fecha={fecha}
@@ -1268,9 +1187,11 @@ export function ComandasWorkspace({
                 onNotify={notify}
                 onAudit={recordAudit}
               />
-            )}
+            </div>
+          )}
 
-            {fullAccess && activeSection === "cierre" && (
+          {fullAccess && activeSection === "cierre" && (
+            <div className="bg-white rounded-sm p-5">
               <CapturaCierreView
                 profile={profile}
                 initialDate={fecha}
@@ -1278,13 +1199,17 @@ export function ComandasWorkspace({
                 onNotify={notify}
                 onAudit={recordAudit}
               />
-            )}
+            </div>
+          )}
 
-            {fullAccess && activeSection === "historico" && (
+          {fullAccess && activeSection === "historico" && (
+            <div className="bg-white rounded-sm p-5">
               <DashboardHistoricoView initialDate={fecha} />
-            )}
+            </div>
+          )}
 
-            {fullAccess && activeSection === "menu" && (
+          {fullAccess && activeSection === "menu" && (
+            <div className="bg-white rounded-sm p-5">
               <MenuAlergiasView
                 menuItems={menuItems}
                 allergyTemplates={allergyTemplates}
@@ -1292,14 +1217,14 @@ export function ComandasWorkspace({
                 onNotify={notify}
                 onAudit={recordAudit}
               />
-            )}
-          </div>
+            </div>
+          )}
         </main>
       </div>
 
       {/* Modal: + Agregar Manual */}
       {fullAccess && showNewModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <div className="bg-white border border-black w-full max-w-md p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-neutral-200 pb-3">
               <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold">
@@ -1332,7 +1257,6 @@ export function ComandasWorkspace({
                     ))}
                   </select>
                 </div>
-
                 <div className="space-y-1">
                   <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
                     Hora
@@ -1341,7 +1265,6 @@ export function ComandasWorkspace({
                     type="text"
                     value={newHora}
                     onChange={(e) => setNewHora(e.target.value)}
-                    placeholder="20:00"
                     className="w-full border border-neutral-300 px-3 py-2 text-xs font-mono"
                   />
                 </div>
@@ -1357,11 +1280,10 @@ export function ComandasWorkspace({
                     required
                     value={newMesa}
                     onChange={(e) => setNewMesa(e.target.value)}
-                    placeholder="M-04"
+                    placeholder="50"
                     className="w-full border border-neutral-300 px-3 py-2 text-xs font-mono"
                   />
                 </div>
-
                 <div className="space-y-1">
                   <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
                     PAX
@@ -1376,7 +1298,6 @@ export function ComandasWorkspace({
                     className="w-full border border-neutral-300 px-3 py-2 text-xs font-mono"
                   />
                 </div>
-
                 <div className="space-y-1">
                   <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
                     Folio
@@ -1401,21 +1322,19 @@ export function ComandasWorkspace({
                     onChange={(e) => setNewCategoria(e.target.value)}
                     className="w-full border border-neutral-300 px-3 py-2 text-xs bg-white"
                   >
-                    <option value="HUESPED XCARET">HUÉSPED XCARET</option>
+                    <option value="HUÉSPED XCARET">HUÉSPED XCARET</option>
                     <option value="PREFERENTE">PREFERENTE</option>
                   </select>
                 </div>
-
                 <div className="space-y-1">
                   <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
-                    Apellido / Huésped
+                    Huésped
                   </label>
                   <input
                     type="text"
                     required
                     value={newHuesped}
                     onChange={(e) => setNewHuesped(e.target.value)}
-                    placeholder="Apellido"
                     className="w-full border border-neutral-300 px-3 py-2 text-xs"
                   />
                 </div>
@@ -1429,7 +1348,6 @@ export function ComandasWorkspace({
                   rows={2}
                   value={newNotas}
                   onChange={(e) => setNewNotas(e.target.value)}
-                  placeholder="Sin mariscos, menú degustación..."
                   className="w-full border border-neutral-300 px-3 py-2 text-xs"
                 />
               </div>
@@ -1445,7 +1363,7 @@ export function ComandasWorkspace({
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="bg-black text-white px-4 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-neutral-800 disabled:bg-neutral-400 cursor-pointer"
+                  className="bg-[#1C2127] text-white px-4 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-black cursor-pointer"
                 >
                   {submitting ? "Guardando..." : "Guardar Comanda"}
                 </button>
@@ -1455,13 +1373,13 @@ export function ComandasWorkspace({
         </div>
       )}
 
-      {/* Modal: Subir PDF */}
+      {/* Modal: SUBIR PDF */}
       {fullAccess && showPdfModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <div className="bg-white border border-black w-full max-w-lg p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-neutral-200 pb-3">
               <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold">
-                OpenTable del Día · Cargar y Leer PDF
+                OpenTable del Día · Subir PDF con Gemini IA
               </h2>
               <button
                 type="button"
@@ -1478,7 +1396,7 @@ export function ComandasWorkspace({
             <form onSubmit={handleUploadPdf} className="space-y-4">
               <div className="space-y-1">
                 <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
-                  Archivo PDF
+                  Archivo PDF de OpenTable
                 </label>
                 <input
                   type="file"
@@ -1487,36 +1405,20 @@ export function ComandasWorkspace({
                   onChange={(e) =>
                     void handlePdfFileSelected(e.target.files?.[0] ?? null)
                   }
-                  className="w-full border border-neutral-300 px-3 py-2 text-xs bg-white file:mr-3 file:border-0 file:bg-black file:text-white file:px-2.5 file:py-1 file:font-mono file:text-[10px] file:uppercase"
+                  className="w-full border border-neutral-300 px-3 py-2 text-xs bg-white file:mr-3 file:border-0 file:bg-[#1C2127] file:text-white file:px-2.5 file:py-1 file:font-mono file:text-[10px] file:uppercase"
                 />
               </div>
 
               {pdfParsing && (
-                <div className="border border-black bg-black text-white px-3 py-2 font-mono text-[11px] uppercase tracking-wider">
+                <div className="border border-black bg-[#1C2127] text-white px-3 py-2 font-mono text-[11px] uppercase tracking-wider">
                   ANALIZANDO PDF CON GEMINI IA...
                 </div>
               )}
 
               {pdfParsePreview !== null && (
-                <div className="border border-neutral-300 bg-neutral-50 p-3 space-y-2">
-                  <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-neutral-600">
-                    <span>Lectura automática ({pdfPageCount ?? 1} pág.)</span>
-                    <span>{pdfDetectedList.length} líneas detectadas</span>
-                  </div>
-                  <pre className="text-[11px] font-mono text-neutral-800 whitespace-pre-wrap max-h-28 overflow-y-auto border-t border-neutral-200 pt-2">
-                    {pdfParsePreview || "Sin texto legible en el PDF."}
-                  </pre>
-                  {pdfDetectedList.length > 1 && (
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={() => void handleImportDetectedPdfRows()}
-                      className="w-full border border-black bg-white text-black hover:bg-black hover:text-white transition-colors py-2 font-mono text-[10px] uppercase tracking-wider cursor-pointer"
-                    >
-                      Importar {pdfDetectedList.length} comandas detectadas
-                    </button>
-                  )}
-                </div>
+                <pre className="text-[11px] font-mono text-neutral-800 whitespace-pre-wrap max-h-28 overflow-y-auto border border-neutral-300 bg-neutral-50 p-3">
+                  {pdfParsePreview}
+                </pre>
               )}
 
               <div className="grid grid-cols-2 gap-3">
@@ -1536,25 +1438,9 @@ export function ComandasWorkspace({
                     ))}
                   </select>
                 </div>
-
                 <div className="space-y-1">
                   <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
-                    Folio (opcional)
-                  </label>
-                  <input
-                    type="text"
-                    value={pdfFolio}
-                    onChange={(e) => setPdfFolio(e.target.value)}
-                    placeholder="Auto"
-                    className="w-full border border-neutral-300 px-3 py-2 text-xs font-mono"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
-                    Mesa / Área
+                    Mesa
                   </label>
                   <input
                     type="text"
@@ -1563,7 +1449,20 @@ export function ComandasWorkspace({
                     className="w-full border border-neutral-300 px-3 py-2 text-xs font-mono"
                   />
                 </div>
+              </div>
 
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
+                    Huésped
+                  </label>
+                  <input
+                    type="text"
+                    value={pdfHuesped}
+                    onChange={(e) => setPdfHuesped(e.target.value)}
+                    className="w-full border border-neutral-300 px-3 py-2 text-xs"
+                  />
+                </div>
                 <div className="space-y-1">
                   <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
                     PAX
@@ -1571,24 +1470,11 @@ export function ComandasWorkspace({
                   <input
                     type="number"
                     min={1}
-                    max={200}
                     value={pdfPax}
                     onChange={(e) => setPdfPax(Number(e.target.value))}
                     className="w-full border border-neutral-300 px-3 py-2 text-xs font-mono"
                   />
                 </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-600">
-                  Etiqueta / Huésped
-                </label>
-                <input
-                  type="text"
-                  value={pdfHuesped}
-                  onChange={(e) => setPdfHuesped(e.target.value)}
-                  className="w-full border border-neutral-300 px-3 py-2 text-xs"
-                />
               </div>
 
               <div className="space-y-1">
@@ -1617,9 +1503,9 @@ export function ComandasWorkspace({
                 <button
                   type="submit"
                   disabled={submitting || !pdfFile}
-                  className="bg-black text-white px-4 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-neutral-800 disabled:bg-neutral-400 cursor-pointer"
+                  className="bg-[#1C2127] text-white px-4 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-black disabled:bg-neutral-400 cursor-pointer"
                 >
-                  {submitting ? "Subiendo..." : "Guardar Comanda PDF"}
+                  {submitting ? "Guardando..." : "Guardar Manualmente"}
                 </button>
               </div>
             </form>
@@ -1628,6 +1514,8 @@ export function ComandasWorkspace({
       )}
 
       <AssistantDrawer
+        open={assistantOpen}
+        onClose={() => setAssistantOpen(false)}
         role={profile.role}
         currentDate={fecha}
         comandasToday={comandas}
