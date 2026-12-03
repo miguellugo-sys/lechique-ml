@@ -56,7 +56,7 @@ ${rawText ? `\nTEXTO DEL MENÚ:\n${rawText}` : ""}
       : prompt;
 
     const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: "gemini-3.5-flash-lite",
       contents,
       config: {
         responseMimeType: "application/json",
@@ -90,9 +90,7 @@ ${rawText ? `\nTEXTO DEL MENÚ:\n${rawText}` : ""}
     return NextResponse.json(
       {
         error:
-          error instanceof Error
-            ? error.message
-            : "Error procesando el Menú Evento con Gemini.",
+          "No se pudo procesar el Menú Evento con Gemini IA en este momento.",
       },
       { status: 500 }
     );

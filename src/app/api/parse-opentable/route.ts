@@ -64,7 +64,7 @@ Instrucciones críticas:
 `;
 
     const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: "gemini-3.5-flash-lite",
       contents: [
         {
           inlineData: {
@@ -152,9 +152,7 @@ Instrucciones críticas:
     return NextResponse.json(
       {
         error:
-          error instanceof Error
-            ? error.message
-            : "Error procesando el PDF con Gemini.",
+          "No se pudo analizar el PDF con Gemini IA; usando lectura local de respaldo.",
       },
       { status: 500 }
     );

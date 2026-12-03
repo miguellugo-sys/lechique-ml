@@ -62,7 +62,7 @@ Devuelve un JSON con:
 `;
 
       const luckyRes = await ai.models.generateContent({
-        model: "gemini-2.5-flash",
+        model: "gemini-3.5-flash-lite",
         contents: luckyPrompt,
         config: {
           temperature: 0.95,
@@ -126,7 +126,7 @@ ${question}
 `;
 
     const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: "gemini-3.5-flash-lite",
       contents: contextPayload,
       config: {
         systemInstruction,
@@ -142,9 +142,7 @@ ${question}
     return NextResponse.json(
       {
         error:
-          error instanceof Error
-            ? error.message
-            : "Error al consultar el asistente IA.",
+          "No se pudo conectar con Gemini IA en este momento. Intenta de nuevo en unos segundos.",
       },
       { status: 500 }
     );
