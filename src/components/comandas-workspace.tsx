@@ -918,158 +918,72 @@ export function ComandasWorkspace({
       }
       const pdfBase64 = btoa(binary);
 
-      const activeTemplates = allergyTemplates.filter((a) => a.activo);
-
       const geminiRes = await fetch("/api/ai/parse-opentable", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          pdfBase64,
-          menuItems: effectiveMenuItems,
-          allergyTemplates: activeTemplates,
-        }),
+        body: JSON.stringify({ pdfBase64 }),
       });
 
-      if (geminiRes.ok) {
-        const geminiJson = (await geminiRes.json()) as {
-          service_summary?: string;
-          reservations?: Array<{
-            folio?: string;
-            reservation_time: string;
-            guest_name: string;
-            pax: number;
-            table_number?: string;
-            category?: string;
-            room_number?: string;
-            allergies?: string;
-            celebrations?: string;
-            notes?: string;
-            guest_profiles?: GuestProfile[];
-            menu_changes?: Array<{
-              sort_order?: number;
-              original_dish: string;
-              replacement_dish: string;
-            }>;
-          }>;
-        };
-
-        const reservations = geminiJson.reservations ?? [];
-        const mapped = reservations.map((r, idx) => {
-          const profileChanges = (r.guest_profiles ?? []).flatMap((gp) =>
-            (gp.changes ?? []).map((ch) => ({
-              sort_order: Number(ch.sort_order) || 1,
-              original_dish: ch.original_dish,
-              replacement_dish: ch.replacement_dish,
-            }))
-          );
-          const directChanges = (r.menu_changes ?? []).map((ch) => ({
-            sort_order: Number(ch.sort_order) || 1,
-            original_dish: ch.original_dish,
-            replacement_dish: ch.replacement_dish,
-          }));
-
-          return {
-            folio: r.folio || `OT-${String(idx + 1).padStart(2, "0")}`,
-            hora: r.reservation_time || "20:00",
-            mesa: r.table_number || "S/M",
-            huesped: r.guest_name,
-            pax: Number(r.pax) || 2,
-            categoria:
-              r.category === "PREFERENTE" ? "PREFERENTE" : "HUÉSPED XCARET",
-            room_number: r.room_number || "",
-            allergies:
-              r.allergies ||
-              (r.guest_profiles ?? []).map((gp) => gp.allergy).join(", "),
-            celebrations: r.celebrations || "",
-            notas: [
-              r.celebrations ? `Celebración: ${r.celebrations}` : "",
-              r.allergies ? `Alergias: ${r.allergies}` : "",
-              r.room_number ? `Hab: ${r.room_number}` : "",
-              r.notes || "",
-            ]
-              .filter(Boolean)
-              .join(" · "),
-            menu_changes:
-              profileChanges.length > 0 ? profileChanges : directChanges,
-          };
-        });
-
-        setPdfDetectedList(mapped);
-        setPdfParsePreview(
-          geminiJson.service_summary ||
-            `${mapped.length} reservaciones detectadas por Gemini IA.`
-        );
-        if (mapped[0]) {
-          setPdfMesa(mapped[0].mesa);
-          setPdfHuesped(mapped[0].huesped);
-          setPdfPax(mapped[0].pax);
-          setPdfNotas(mapped[0].notas);
-        }
-        return;
-      }
-
-      // Respaldo con parseOpenTableText (/api/parse-pdf) si Gemini falla o falta GEMINI_API_KEY
-      const parseRes = await fetch("/api/parse-pdf", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          pdf_path: storagePath,
-          pdf_nombre: file.name,
-        }),
-      });
-
-      const parseJson = (await parseRes.json()) as {
-        rawTextPreview?: string;
-        parsedComandas?: Array<{
-          folio: string;
+      const geminiJson = (await geminiRes.json()) as {
+        error?: string;
+        service_summary?: string;
+        reservations?: Array<{
+          folio?: string;
           reservation_time: string;
           guest_name: string;
           pax: number;
-          table_number: string;
-          category: string;
-          room_number: string;
-          allergies: string;
-          notes: string;
-          menu_changes: Array<{
-            sort_order: number;
-            original_dish: string;
-            replacement_dish: string;
-          }>;
+          table_number?: string;
+          category?: string;
+          room_number?: string;
+          allergies?: string;
+          celebrations?: string;
+          notes?: string;
         }>;
-        suggested?: {
-          mesa: string;
-          huesped: string;
-          pax: number;
-          turno: Turno;
-          notas: string;
-        };
       };
 
-      const fallbackMapped = (parseJson.parsedComandas ?? []).map((p, idx) => ({
-        folio: p.folio || `OT-${String(idx + 1).padStart(2, "0")}`,
-        hora: p.reservation_time || "20:00",
-        mesa: p.table_number || "S/M",
-        huesped: p.guest_name,
-        pax: Number(p.pax) || 2,
+      if (!geminiRes.ok) {
+        setFeedback({
+          type: "error",
+          message:
+            geminiJson.error ??
+            "No se pudo analizar el PDF con Gemini IA. Inténtalo de nuevo.",
+        });
+        return;
+      }
+
+      const reservations = geminiJson.reservations ?? [];
+      const mapped = reservations.map((r, idx) => ({
+        folio: r.folio || `OT-${String(idx + 1).padStart(2, "0")}`,
+        hora: r.reservation_time || "20:00",
+        mesa: r.table_number || "S/M",
+        huesped: r.guest_name,
+        pax: Number(r.pax) || 2,
         categoria:
-          p.category === "PREFERENTE" ? "PREFERENTE" : "HUÉSPED XCARET",
-        room_number: p.room_number || "",
-        allergies: p.allergies || "",
-        celebrations: "",
-        notas: p.notes || "",
-        menu_changes: p.menu_changes ?? [],
+          r.category === "PREFERENTE" ? "PREFERENTE" : "HUÉSPED XCARET",
+        room_number: r.room_number || "",
+        allergies: r.allergies || "",
+        celebrations: r.celebrations || "",
+        notas: [
+          r.celebrations ? `Celebración: ${r.celebrations}` : "",
+          r.allergies ? `Alergias: ${r.allergies}` : "",
+          r.room_number ? `Hab: ${r.room_number}` : "",
+          r.notes || "",
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        menu_changes: [],
       }));
 
-      setPdfDetectedList(fallbackMapped);
+      setPdfDetectedList(mapped);
       setPdfParsePreview(
-        parseJson.rawTextPreview ||
-          `${fallbackMapped.length} reservaciones detectadas (respaldo local).`
+        geminiJson.service_summary ||
+          `${mapped.length} reservaciones detectadas por Gemini IA.`
       );
-      if (parseJson.suggested) {
-        setPdfMesa(parseJson.suggested.mesa);
-        setPdfHuesped(parseJson.suggested.huesped);
-        setPdfPax(parseJson.suggested.pax);
-        setPdfNotas(parseJson.suggested.notas);
+      if (mapped[0]) {
+        setPdfMesa(mapped[0].mesa);
+        setPdfHuesped(mapped[0].huesped);
+        setPdfPax(mapped[0].pax);
+        setPdfNotas(mapped[0].notas);
       }
     } finally {
       setPdfParsing(false);

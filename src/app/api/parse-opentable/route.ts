@@ -12,14 +12,8 @@ export async function POST(req: NextRequest) {
 
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
-    const {
-      pdfBase64,
-      menuItems = [],
-      allergyTemplates = [],
-    } = (await req.json()) as {
+    const { pdfBase64 } = (await req.json()) as {
       pdfBase64?: string;
-      menuItems?: unknown[];
-      allergyTemplates?: unknown[];
     };
 
     if (!pdfBase64) {
@@ -31,28 +25,18 @@ export async function POST(req: NextRequest) {
 
     const prompt = `
 Eres el sistema operativo de alta gastronomía de Le Chique (Guía Michelin, Riviera Maya).
-Analiza este reporte PDF real de OpenTable de Le Chique y extrae TODAS las reservaciones con máxima precisión.
+Analiza este reporte PDF real de OpenTable de Le Chique y extrae TODAS las reservaciones con precisión absoluta.
 
-ESTRUCTURA REAL DEL REPORTE OPENTABLE DE LE CHIQUE:
-- Cada bloque inicia con Hora + PAX (ej. "6:00 p.m. 2", "7:30 p.m. 4", "8:00 p.m. 2"), seguido del nombre del huésped y el número de mesa (ej. "50", "51", "20", "40", "11", "14", "12", "30", "41", "21").
-- Puede incluir número de habitación ("Hab 4460", "Hab 3611"), relación especial ("MDC 25%"), y estatus administrativo/pago/waiver ("LP. AUT", "Waiver ok", "Pendiente waiver").
-  REGLA CRÍTICA: Pon habitación, "MDC 25%", "LP. AUT", "Waiver ok", "Pendiente waiver" en "notes" (notas administrativas), NUNCA los confundas ni los pongas como alergias.
-- En "Preferencias de comida y bebida" vienen las alergias/dietas reales por comensal (ej. "1 no come cerdo", "1 alergia a camaron crudo").
-- En "Eventos especiales" vienen las celebraciones (ej. "Aniversario", "Luna de miel", "Cumpleaños").
-
-Catálogo actual del menú degustación (menu_items con orden, sección, platillo y alérgenos):
-${JSON.stringify(menuItems)}
-
-Plantillas de alergias registradas (allergy_templates con keyword, sustitucion_sugerida y sustituciones_por_tiempo):
-${JSON.stringify(allergyTemplates)}
-
-Instrucciones de salida:
-1. Extrae todas las reservas con: folio, reservation_time, guest_name, pax (entero), table_number, category ("HUÉSPED XCARET" o "PREFERENTE"), room_number (ej. "4460"), celebrations, notes (incluyendo habitación, MDC, LP. AUT / Waiver y observaciones generales), allergies (resumen limpio o "" si no hay alergias).
-2. Para cada comensal con alergia o dieta distinta, llena "guest_profiles" con:
-   - guest_label: ej. "Comensal 1", "Comensal 2"
-   - allergy: ej. "Alergia a camarón crudo", "No come cerdo"
-   - changes: arreglo de sustituciones exactas de cocina (ej. "* sin castacan", "* solo pulpo", "* sin acocil", "* solo espuma", "* pescado") cruzando allergy_templates y menu_items.
-3. Si una mesa no tiene alergias, deja "allergies": "" y "guest_profiles": [].
+REGLAS ESTRICTAS PARA EL REPORTE OPENTABLE DE LE CHIQUE:
+1. Cada reserva real empieza con Hora + PAX (ej. "6:00 p.m. 2", "7:00 p.m. 2", "7:30 p.m. 4", "8:00 p.m. 2"), seguido del nombre completo del huésped y el número de mesa que aparece justo debajo/al lado (ej. "50", "51", "20", "40", "11", "14", "12", "30", "41", "21").
+   - NUNCA crees una reserva a partir de textos dentro de las notas como "*Hora:* 6:00 hrs.", fechas de creación o códigos PMS, y NUNCA dupliques reservas.
+2. Extrae "table_number" (el número de mesa como "50", "51", "20", etc.). Si no aparece, déjalo "".
+3. Extrae "allergies" ÚNICAMENTE de la sección "Preferencias de comida y bebida" o menciones explícitas de alergias/dietas (ej. "1 no come cerdo", "1 alergia a camaron crudo").
+   - Si dice "N/A", "NO MENCIONA", "SIN ALERGIAS" o no hay restricción real, deja "allergies" vacío ("").
+   - NUNCA inventes textos como "24 comensales" o "38 comensales".
+4. Extrae "celebrations" ÚNICAMENTE de "Eventos especiales" o "CELEBRACIONES:" (ej. "Aniversario", "Luna de miel", "Cumpleaños"). Si no hay evento especial, deja "celebrations" vacío ("").
+5. Pon habitación ("Hab 4460"), "MDC 25%", "LP. AUT", "Waiver ok", "Pendiente waiver" en "notes" (y "room_number" si aplica), NUNCA en "allergies".
+6. NO apliques cambios de platillos automáticamente: devuelve siempre "menu_changes": [] y "guest_profiles": [].
 `;
 
     const response = await ai.models.generateContent({
@@ -87,46 +71,6 @@ Instrucciones de salida:
                   allergies: { type: Type.STRING },
                   celebrations: { type: Type.STRING },
                   notes: { type: Type.STRING },
-                  guest_profiles: {
-                    type: Type.ARRAY,
-                    items: {
-                      type: Type.OBJECT,
-                      properties: {
-                        guest_label: { type: Type.STRING },
-                        allergy: { type: Type.STRING },
-                        changes: {
-                          type: Type.ARRAY,
-                          items: {
-                            type: Type.OBJECT,
-                            properties: {
-                              sort_order: { type: Type.NUMBER },
-                              original_dish: { type: Type.STRING },
-                              replacement_dish: { type: Type.STRING },
-                            },
-                            required: [
-                              "sort_order",
-                              "original_dish",
-                              "replacement_dish",
-                            ],
-                          },
-                        },
-                      },
-                      required: ["guest_label", "allergy", "changes"],
-                    },
-                  },
-                  menu_changes: {
-                    type: Type.ARRAY,
-                    items: {
-                      type: Type.OBJECT,
-                      properties: {
-                        sort_order: { type: Type.NUMBER },
-                        section: { type: Type.STRING },
-                        original_dish: { type: Type.STRING },
-                        replacement_dish: { type: Type.STRING },
-                        reason: { type: Type.STRING },
-                      },
-                    },
-                  },
                 },
                 required: ["reservation_time", "guest_name", "pax"],
               },
@@ -144,7 +88,7 @@ Instrucciones de salida:
     return NextResponse.json(
       {
         error:
-          "No se pudo analizar el PDF con Gemini IA; usando lectura local de respaldo.",
+          "No se pudo analizar el PDF con Gemini IA. Verifica GEMINI_API_KEY e inténtalo de nuevo.",
       },
       { status: 500 }
     );

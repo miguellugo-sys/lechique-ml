@@ -214,6 +214,8 @@ export function ComandasDiaView({
         categoria: draft.categoria ?? "HUÉSPED XCARET",
         habitacion: draft.habitacion ?? null,
         mesero: draft.mesero ?? null,
+        celebraciones: draft.celebraciones ?? null,
+        alergias_limpias: draft.alergias_limpias ?? [],
         estado: draft.estado,
         notas: draft.notas ?? null,
         sustituciones: subs,
@@ -608,7 +610,42 @@ export function ComandasDiaView({
                     </div>
                     <div className="space-y-1">
                       <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-500">
-                        Notas / Alergias
+                        Alergias / Preferencias
+                      </label>
+                      <input
+                        type="text"
+                        value={(draft.alergias_limpias ?? []).join(", ")}
+                        onChange={(e) =>
+                          updateDraft(comanda.id, {
+                            alergias_limpias: e.target.value
+                              .split(",")
+                              .map((s) => s.trim())
+                              .filter(Boolean),
+                          })
+                        }
+                        placeholder="Ej. 1 no come cerdo, 1 alergia camaron..."
+                        className="w-full border border-neutral-300 px-2.5 py-1.5 text-xs focus:border-black focus:outline-none"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-500">
+                        Celebración
+                      </label>
+                      <input
+                        type="text"
+                        value={draft.celebraciones ?? ""}
+                        onChange={(e) =>
+                          updateDraft(comanda.id, {
+                            celebraciones: e.target.value,
+                          })
+                        }
+                        placeholder="Aniversario, Luna de miel, Cumpleaños..."
+                        className="w-full border border-neutral-300 px-2.5 py-1.5 text-xs focus:border-black focus:outline-none"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block font-mono text-[10px] uppercase tracking-wider text-neutral-500">
+                        Notas Administrativas
                       </label>
                       <input
                         type="text"
@@ -698,10 +735,10 @@ export function ComandasDiaView({
                     </div>
                   </div>
 
-                  {/* Tiempos del menú degustación (edición directa) */}
+                  {/* Tiempos del menú degustación agrupados por sección (edición directa) */}
                   <div className="space-y-2">
                     <p className="font-mono text-[10px] uppercase tracking-[0.16em] font-semibold text-neutral-700">
-                      Menú Degustación &amp; Sustituciones por Tiempo (
+                      Cambios por Platillo · Menú Degustación (
                       {activeMenu.length} tiempos)
                     </p>
                     {activeMenu.length === 0 ? (
@@ -712,44 +749,48 @@ export function ComandasDiaView({
                       </p>
                     ) : (
                       <div className="border border-neutral-200 divide-y divide-neutral-200">
-                        {activeMenu.map((item) => {
-                          const subVal =
-                            (draft.sustituciones ?? {})[item.id] ?? "";
-                          return (
-                            <div
-                              key={item.id}
-                              className="p-2.5 grid grid-cols-1 md:grid-cols-12 gap-2 items-center text-xs"
-                            >
-                              <div className="md:col-span-1 font-mono text-[11px] text-neutral-500">
-                                #{item.orden}
-                              </div>
-                              <div className="md:col-span-5">
-                                <span className="font-mono text-[10px] uppercase text-neutral-500 mr-1.5">
-                                  [{item.seccion}]
-                                </span>
-                                <span className="font-medium">
-                                  {item.platillo}
-                                </span>
-                              </div>
-                              <div className="md:col-span-6">
-                                <input
-                                  type="text"
-                                  value={subVal}
-                                  onChange={(e) =>
-                                    updateDraft(comanda.id, {
-                                      sustituciones: {
-                                        ...(draft.sustituciones ?? {}),
-                                        [item.id]: e.target.value,
-                                      },
-                                    })
-                                  }
-                                  placeholder="Sustitución o ajuste..."
-                                  className="w-full border border-neutral-200 px-2.5 py-1 text-xs focus:border-black focus:outline-none"
-                                />
-                              </div>
+                        {groupedMenuSections.map(([sectionName, dishes]) => (
+                          <div key={sectionName}>
+                            <div className="bg-neutral-100 px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-neutral-700 border-b border-neutral-200">
+                              {sectionName}
                             </div>
-                          );
-                        })}
+                            <div className="divide-y divide-neutral-100">
+                              {dishes.map((item) => {
+                                const subVal =
+                                  (draft.sustituciones ?? {})[item.id] ?? "";
+                                return (
+                                  <div
+                                    key={item.id}
+                                    className="px-3 py-2 grid grid-cols-1 md:grid-cols-12 gap-2 items-center text-xs"
+                                  >
+                                    <div className="md:col-span-1 font-mono text-[11px] text-neutral-500">
+                                      #{item.orden}
+                                    </div>
+                                    <div className="md:col-span-5 font-medium">
+                                      {item.platillo}
+                                    </div>
+                                    <div className="md:col-span-6">
+                                      <input
+                                        type="text"
+                                        value={subVal}
+                                        onChange={(e) =>
+                                          updateDraft(comanda.id, {
+                                            sustituciones: {
+                                              ...(draft.sustituciones ?? {}),
+                                              [item.id]: e.target.value,
+                                            },
+                                          })
+                                        }
+                                        placeholder="Ej. * sin castacan, * solo pulpo..."
+                                        className="w-full border border-neutral-200 px-2.5 py-1 text-xs focus:border-black focus:outline-none"
+                                      />
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ))}
                       </div>
                     )}
                   </div>
@@ -760,7 +801,7 @@ export function ComandasDiaView({
                       onClick={() => void handleSaveCard(comanda)}
                       className="bg-[#1C2127] text-white px-4 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-black cursor-pointer rounded-sm"
                     >
-                      Guardar Cambios
+                      GUARDAR CAMBIOS
                     </button>
                   </div>
                 </div>
@@ -902,11 +943,13 @@ export function ComandasDiaView({
                       </span>
                       <span>#{slot}</span>
                     </div>
-                    <div className="grid grid-cols-2 gap-1 text-[9px]">
-                      <span>SR./SRA.: ____________</span>
-                      <span>HORA: ________</span>
-                      <span>PAX: ___ | MESA: ___</span>
-                      <span>MESERO: ______</span>
+                    <div className="flex justify-between text-[9px]">
+                      <span>SR./SRA.: _________________</span>
+                      <span>________</span>
+                    </div>
+                    <div className="flex justify-between text-[9px]">
+                      <span>PAX: _____</span>
+                      <span>MESERO: __________</span>
                     </div>
                   </div>
 
@@ -998,19 +1041,16 @@ export function ComandasDiaView({
                               ? `${activeEventMenu.event_name} (${formattedShortDate})`
                               : `Le Chique (${formattedShortDate})`}
                           </span>
-                          <span>{c.folio}</span>
                         </div>
-                        <div className="text-[10px] font-bold truncate">
-                          SR./SRA.: {c.huesped}
+                        <div className="flex justify-between items-baseline text-[10px]">
+                          <span className="font-bold truncate pr-2">
+                            SR./SRA.: {c.huesped}
+                          </span>
+                          <span className="shrink-0">{c.hora || "20:00"}</span>
                         </div>
                         <div className="flex justify-between text-[9px]">
-                          <span>HORA: {c.hora || "20:00"}</span>
-                          <span>
-                            PAX: {c.pax} | MESA: {c.mesa}
-                          </span>
-                        </div>
-                        <div className="text-[9px]">
-                          MESERO: {c.mesero || "__________"}
+                          <span>PAX: {c.pax}</span>
+                          <span>MESERO: {c.mesero || "__________"}</span>
                         </div>
                       </div>
 
@@ -1038,16 +1078,15 @@ export function ComandasDiaView({
 
                       <div className="border-t border-black pt-1.5 font-mono text-[9px] space-y-0.5">
                         <p className="font-bold">OBSERVACIONES:</p>
-                        {celeb && <p>🥂 {celeb}</p>}
                         {gps.length > 0 ? (
-                          gps.map((gp, i) => (
-                            <p key={i}>
-                              • {gp.guest_label}: {gp.allergy}
-                            </p>
-                          ))
-                        ) : (
-                          <p>{c.notas || "SIN ALERGIAS"}</p>
-                        )}
+                          gps.map((gp, i) => <p key={i}>{gp.allergy}</p>)
+                        ) : (c.alergias_limpias ?? []).length > 0 ? (
+                          <p>{c.alergias_limpias?.join(" / ")}</p>
+                        ) : null}
+                        {celeb && <p>{celeb}</p>}
+                        {gps.length === 0 &&
+                          (c.alergias_limpias ?? []).length === 0 &&
+                          !celeb && <p>SIN ALERGIAS</p>}
                       </div>
                     </div>
                   );
@@ -1093,7 +1132,11 @@ function FragmentBlock({
           <tr key={dish.id} className="border-b border-neutral-200">
             <td className="py-0.5 pr-1">{dish.platillo}</td>
             <td className="py-0.5 pr-1 font-bold">
-              {changeLabel ? `* ${changeLabel}` : ""}
+              {changeLabel
+                ? changeLabel.startsWith("*")
+                  ? changeLabel
+                  : `* ${changeLabel}`
+                : ""}
             </td>
             <td className="py-0.5 text-center text-neutral-400">[ ]</td>
             <td className="py-0.5 text-center text-neutral-400">[ ]</td>
