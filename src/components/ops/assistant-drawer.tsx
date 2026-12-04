@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
-import { RefreshCw, Send, Sparkles, X } from "lucide-react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Lock, Send, Sparkles, X } from "lucide-react";
+import { getSupabaseClient } from "@/lib/supabase";
 import type { ActiveRole, MenuItem, ShiftComanda } from "@/types/ops";
 
 interface AssistantDrawerProps {
@@ -23,12 +24,21 @@ interface ChatMessage {
 }
 
 interface LuckyDayData {
+  date: string;
   lucky_number: number;
   number_meaning: string;
   motivational_quote: string;
   daily_mission: string;
   power_word: string;
   completed?: boolean;
+}
+
+function getLocalTodayIso(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 }
 
 const QUICK_PROMPTS = [
@@ -49,6 +59,7 @@ export function AssistantDrawer({
   futurePax,
   menuItems,
 }: AssistantDrawerProps) {
+  const supabase = useMemo(() => getSupabaseClient(), []);
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(false);
   const [luckyLoading, setLuckyLoading] = useState(false);
@@ -56,27 +67,62 @@ export function AssistantDrawer({
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [bubbleDismissed, setBubbleDismissed] = useState(false);
 
-  const storageKey = `lechique_lucky_${userId}_${currentDate}`;
+  const today = getLocalTodayIso();
+  const storageKey = `lechique_lucky_day_${userId}`;
+  const isTodayClaimed = Boolean(luckyData && luckyData.date === today);
 
   useEffect(() => {
     let active = true;
-    const timer = setTimeout(() => {
-      if (!active) return;
+    async function loadDailyLuck() {
+      let localMatch: LuckyDayData | null = null;
       try {
         const raw = localStorage.getItem(storageKey);
-        setLuckyData(raw ? (JSON.parse(raw) as LuckyDayData) : null);
+        if (raw) {
+          const parsed = JSON.parse(raw) as LuckyDayData;
+          if (parsed && parsed.date === today && parsed.lucky_number) {
+            localMatch = parsed;
+          }
+        }
       } catch {
-        setLuckyData(null);
+        localMatch = null;
       }
-    }, 0);
+
+      if (localMatch) {
+        if (active) setLuckyData(localMatch);
+        return;
+      }
+
+      try {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        const remote = user?.user_metadata?.lucky_day as
+          | LuckyDayData
+          | undefined;
+        if (remote && remote.date === today && remote.lucky_number) {
+          if (active) setLuckyData(remote);
+          try {
+            localStorage.setItem(storageKey, JSON.stringify(remote));
+          } catch {
+            // Ignorar errores de cuota
+          }
+          return;
+        }
+      } catch {
+        // Ignorar errores de red al leer metadata
+      }
+
+      if (active) setLuckyData(null);
+    }
+
+    void loadDailyLuck();
     return () => {
       active = false;
-      clearTimeout(timer);
     };
-  }, [storageKey]);
+  }, [open, storageKey, supabase, today]);
 
   async function handleLuckyDay() {
-    if (luckyLoading) return;
+    if (luckyLoading || isTodayClaimed) return;
     setLuckyLoading(true);
     try {
       const res = await fetch("/api/ai/assistant", {
@@ -85,7 +131,7 @@ export function AssistantDrawer({
         body: JSON.stringify({
           mode: "lucky_day",
           role,
-          currentDate,
+          currentDate: today,
           comandasToday,
         }),
       });
@@ -104,6 +150,7 @@ export function AssistantDrawer({
       }
 
       const payload: LuckyDayData = {
+        date: today,
         lucky_number: json.lucky_number,
         number_meaning: json.number_meaning,
         motivational_quote: json.motivational_quote,
@@ -117,6 +164,7 @@ export function AssistantDrawer({
       } catch {
         // Ignorar errores de cuota
       }
+      void supabase.auth.updateUser({ data: { lucky_day: payload } });
     } finally {
       setLuckyLoading(false);
     }
@@ -134,6 +182,7 @@ export function AssistantDrawer({
     } catch {
       // Ignorar errores de cuota
     }
+    void supabase.auth.updateUser({ data: { lucky_day: updated } });
   }
 
   async function askAssistant(promptText: string) {
@@ -308,40 +357,38 @@ export function AssistantDrawer({
           </div>
 
           <div className="p-4 border-b border-[#E7E5DE] bg-[#FAF9F5] space-y-3">
-            <button
-              type="button"
-              disabled={luckyLoading}
-              onClick={() => void handleLuckyDay()}
-              className="w-full rounded-full bg-[#18181B] text-white hover:bg-[#27272A] disabled:opacity-60 py-2.5 px-4 font-mono text-[11px] font-semibold uppercase tracking-[0.16em] flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>
-                {luckyLoading
-                  ? "GENERANDO LUCKY DAY..."
-                  : "✦ LUCKY DAY · PRUEBA TU SUERTE"}
-              </span>
-            </button>
+            {isTodayClaimed ? (
+              <div className="w-full rounded-full border border-[#FDE68A] bg-[#FEF9C3]/70 text-[#92400E] py-2 px-4 text-xs font-semibold tracking-wide flex items-center justify-center gap-2">
+                <Lock className="h-3.5 w-3.5 shrink-0" />
+                <span>Suerte de hoy reclamada · Vuelve mañana por una nueva</span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={luckyLoading}
+                onClick={() => void handleLuckyDay()}
+                className="w-full rounded-full bg-[#18181B] text-white hover:bg-[#27272A] disabled:opacity-60 py-2.5 px-4 font-mono text-xs font-semibold uppercase tracking-wide flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>
+                  {luckyLoading
+                    ? "GENERANDO LUCKY DAY..."
+                    : "✦ LUCKY DAY · PRUEBA TU SUERTE"}
+                </span>
+              </button>
+            )}
 
             {luckyData && (
               <div className="rounded-2xl border border-[#E7E5DE] bg-white p-4 space-y-3 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="rounded-full bg-[#FEF9C3]/60 text-[#92400E] border border-[#FDE68A] font-mono text-[10px] font-semibold uppercase tracking-widest px-2.5 py-0.5">
+                    <span className="rounded-full bg-[#FEF9C3]/60 text-[#92400E] border border-[#FDE68A] font-mono text-xs font-semibold uppercase tracking-wide px-2.5 py-0.5">
                       {luckyData.power_word}
                     </span>
-                    <span className="font-mono text-[10px] text-[#71717A]">
-                      {currentDate}
+                    <span className="font-mono text-xs text-[#71717A]">
+                      {luckyData.date}
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    disabled={luckyLoading}
-                    onClick={() => void handleLuckyDay()}
-                    className="text-[#71717A] hover:text-[#18181B] font-mono text-[9px] uppercase flex items-center gap-1 cursor-pointer"
-                  >
-                    <RefreshCw className="h-3 w-3" />
-                    <span>Otro</span>
-                  </button>
                 </div>
 
                 <div className="flex items-center gap-3.5 border-y border-[#E7E5DE] py-2.5">
