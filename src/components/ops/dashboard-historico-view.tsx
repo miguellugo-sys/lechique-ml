@@ -89,8 +89,10 @@ export function DashboardHistoricoView({
   const [fromDate, setFromDate] = useState(() => shiftISODate(anchorToday, -6));
   const [toDate, setToDate] = useState(anchorToday);
   const [tab, setTab] = useState<HistoryTab>("cierre");
-  const [closures, setClosures] = useState<ClosureRecord[]>([]);
-  const [cashReports, setCashReports] = useState<DailyCashReport[]>([]);
+  const [allClosures, setAllClosures] = useState<ClosureRecord[]>([]);
+  const [allCashReports, setAllCashReports] = useState<DailyCashReport[]>([]);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [showAllDates, setShowAllDates] = useState(false);
   const [loading, setLoading] = useState(false);
   const [mutatingRowKey, setMutatingRowKey] = useState<string | null>(null);
   const [editingClosure, setEditingClosure] = useState<ClosureEditForm | null>(null);
@@ -101,6 +103,7 @@ export function DashboardHistoricoView({
 
   function applyPreset(next: PeriodPreset) {
     setPreset(next);
+    setShowAllDates(false);
     const todayTz = getTodayInTimeZone() || initialDate;
     if (next === "hoy") {
       setFromDate(todayTz);
@@ -120,56 +123,85 @@ export function DashboardHistoricoView({
 
   const fetchHistory = useCallback(async () => {
     setLoading(true);
+    setFetchError(null);
     try {
       const [cRes, rRes] = await Promise.all([
-        supabase
-          .from("daily_closures")
-          .select("*")
-          .gte("fecha", fromDate)
-          .lte("fecha", toDate)
-          .order("fecha", { ascending: true }),
-        supabase
-          .from("daily_cash_reports")
-          .select("*")
-          .gte("fecha", fromDate)
-          .lte("fecha", toDate)
-          .order("fecha", { ascending: true }),
+        supabase.from("daily_closures").select("*").limit(500),
+        supabase.from("daily_cash_reports").select("*").limit(500),
       ]);
 
-      setClosures((cRes.data as ClosureRecord[]) ?? []);
-      setCashReports((rRes.data as DailyCashReport[]) ?? []);
+      const errs: string[] = [];
+      if (cRes.error) errs.push(`daily_closures: ${cRes.error.message}`);
+      if (rRes.error) errs.push(`daily_cash_reports: ${rRes.error.message}`);
+      setFetchError(errs.length > 0 ? errs.join(" | ") : null);
+
+      setAllClosures((cRes.data as ClosureRecord[]) ?? []);
+      setAllCashReports((rRes.data as DailyCashReport[]) ?? []);
     } finally {
       setLoading(false);
     }
-  }, [fromDate, supabase, toDate]);
+  }, [supabase]);
 
   useEffect(() => {
     let active = true;
     async function run() {
       const [cRes, rRes] = await Promise.all([
-        supabase
-          .from("daily_closures")
-          .select("*")
-          .gte("fecha", fromDate)
-          .lte("fecha", toDate)
-          .order("fecha", { ascending: true }),
-        supabase
-          .from("daily_cash_reports")
-          .select("*")
-          .gte("fecha", fromDate)
-          .lte("fecha", toDate)
-          .order("fecha", { ascending: true }),
+        supabase.from("daily_closures").select("*").limit(500),
+        supabase.from("daily_cash_reports").select("*").limit(500),
       ]);
 
       if (!active) return;
-      setClosures((cRes.data as ClosureRecord[]) ?? []);
-      setCashReports((rRes.data as DailyCashReport[]) ?? []);
+      const errs: string[] = [];
+      if (cRes.error) errs.push(`daily_closures: ${cRes.error.message}`);
+      if (rRes.error) errs.push(`daily_cash_reports: ${rRes.error.message}`);
+      setFetchError(errs.length > 0 ? errs.join(" | ") : null);
+
+      setAllClosures((cRes.data as ClosureRecord[]) ?? []);
+      setAllCashReports((rRes.data as DailyCashReport[]) ?? []);
     }
     void run();
     return () => {
       active = false;
     };
-  }, [fromDate, supabase, toDate]);
+  }, [supabase]);
+
+  const closures = useMemo(() => {
+    const withNorm = allClosures.map((c) => ({
+      raw: c,
+      norm: normalizeClosureRow(c as unknown as Record<string, unknown>),
+    }));
+    const filtered = showAllDates
+      ? withNorm
+      : withNorm.filter(
+          ({ norm }) =>
+            norm.date.length === 10 &&
+            norm.date >= fromDate &&
+            norm.date <= toDate
+        );
+    filtered.sort((a, b) => a.norm.date.localeCompare(b.norm.date));
+    return filtered.map((f) => f.raw);
+  }, [allClosures, fromDate, showAllDates, toDate]);
+
+  const cashReports = useMemo(() => {
+    const getCashDate = (r: DailyCashReport) => {
+      const extra = r as unknown as Record<string, unknown>;
+      const raw =
+        r.fecha ??
+        extra.service_date ??
+        extra.shift_date ??
+        extra.fecha_cierre ??
+        "";
+      return typeof raw === "string" ? raw.trim().slice(0, 10) : "";
+    };
+    const filtered = showAllDates
+      ? [...allCashReports]
+      : allCashReports.filter((r) => {
+          const d = getCashDate(r);
+          return d.length === 10 && d >= fromDate && d <= toDate;
+        });
+    filtered.sort((a, b) => getCashDate(a).localeCompare(getCashDate(b)));
+    return filtered;
+  }, [allCashReports, fromDate, showAllDates, toDate]);
 
   const normalizedClosures = useMemo(
     () =>
@@ -552,6 +584,28 @@ export function DashboardHistoricoView({
         )}
       </div>
 
+      {/* Error de Supabase visible si falla SELECT */}
+      {fetchError && (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-900 print:hidden">
+          Error al consultar historial en Supabase: {fetchError}
+        </div>
+      )}
+
+      {showAllDates && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900 flex items-center justify-between gap-2 print:hidden">
+          <span>
+            Mostrando todos los registros guardados ({tab === "cierre" ? allClosures.length : allCashReports.length} en total).
+          </span>
+          <button
+            type="button"
+            onClick={() => setShowAllDates(false)}
+            className="font-mono text-[10px] uppercase underline cursor-pointer"
+          >
+            Volver al filtro de fechas
+          </button>
+        </div>
+      )}
+
       {/* KPIs globales */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div className="rounded-2xl border border-[#E7E5DE] bg-white p-4 shadow-[0_2px_12px_rgba(20,20,20,0.04)] print:border-neutral-300 print:bg-white print:shadow-none">
@@ -596,9 +650,21 @@ export function DashboardHistoricoView({
         </div>
 
         {summary.bars.length === 0 ? (
-          <p className="text-xs text-[#71717A] py-6 text-center print:text-neutral-500">
-            Sin datos en el periodo {fromDate} a {toDate}.
-          </p>
+          <div className="py-6 text-center space-y-2.5">
+            <p className="text-xs text-[#71717A] print:text-neutral-500">
+              Sin datos en el periodo {fromDate} a {toDate}.
+            </p>
+            {(tab === "cierre" ? allClosures.length : allCashReports.length) > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowAllDates(true)}
+                className="rounded-full border border-[#18181B] bg-[#FAF9F5] px-4 py-1.5 font-mono text-[11px] font-semibold text-[#18181B] hover:bg-[#18181B] hover:text-white transition-colors cursor-pointer print:hidden"
+              >
+                Ver todos los cierres guardados (
+                {tab === "cierre" ? allClosures.length : allCashReports.length})
+              </button>
+            )}
+          </div>
         ) : (
           <div className="h-44 flex items-end gap-2 pt-4 border-b border-[#E7E5DE] pb-2 overflow-x-auto print:border-black">
             {summary.bars.map((bar, idx) => {
