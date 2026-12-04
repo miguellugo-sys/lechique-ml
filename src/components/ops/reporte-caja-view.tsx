@@ -146,6 +146,9 @@ export function ReporteCajaView({
   );
   const [uploadingPdf, setUploadingPdf] = useState(false);
   const [showRatesBar, setShowRatesBar] = useState(false);
+  const [loadedReportId, setLoadedReportId] = useState<string | null>(null);
+  const [deletingReport, setDeletingReport] = useState(false);
+  const isAdmin = profile.role === "admin";
   const [categoryRates, setCategoryRates] = useState<
     Record<CashCategoria, number>
   >(() => {
@@ -263,8 +266,10 @@ export function ReporteCajaView({
       if (!active) return;
       if (error || !data) {
         setReport(emptyReport(fecha, turno));
+        setLoadedReportId(null);
       } else {
         const loaded = data as DailyCashReport;
+        setLoadedReportId(loaded.id ?? null);
         setReport({
           ...emptyReport(fecha, turno),
           ...loaded,
@@ -289,6 +294,10 @@ export function ReporteCajaView({
       setSaveState("saving");
       const payload = {
         fecha: nextReport.fecha,
+        service_date: nextReport.fecha,
+        shift_date: nextReport.fecha,
+        fecha_cierre: nextReport.fecha,
+        fecha_servicio: nextReport.fecha,
         turno: nextReport.turno,
         mesas_data: nextReport.mesas_data,
         maridajes: nextReport.maridajes,
@@ -304,37 +313,50 @@ export function ReporteCajaView({
         updated_at: new Date().toISOString(),
       };
 
-      const { data: existing, error: findError } = await supabase
-        .from("daily_cash_reports")
-        .select("id")
-        .eq("fecha", nextReport.fecha)
-        .eq("turno", nextReport.turno)
-        .maybeSingle();
+      let targetId = isAdmin && loadedReportId ? loadedReportId : null;
+      if (!targetId) {
+        const { data: existing, error: findError } = await supabase
+          .from("daily_cash_reports")
+          .select("id")
+          .eq("fecha", nextReport.fecha)
+          .eq("turno", nextReport.turno)
+          .maybeSingle();
 
-      if (findError) {
-        setSaveState("idle");
-        if (manualSave) onNotify("error", findError.message);
-        return;
+        if (findError) {
+          setSaveState("idle");
+          if (manualSave) onNotify("error", findError.message);
+          return;
+        }
+        targetId = existing?.id ?? null;
       }
 
-      const { error } = existing?.id
+      const writeRes = targetId
         ? await safeSupabaseWrite(supabase, {
             table: "daily_cash_reports",
             operation: "update",
             payload,
             matchColumn: "id",
-            matchValue: existing.id,
+            matchValue: targetId,
+            select: "id",
           })
         : await safeSupabaseWrite(supabase, {
             table: "daily_cash_reports",
             operation: "insert",
             payload,
+            select: "id",
           });
 
-      if (error) {
+      if (writeRes.error) {
         setSaveState("idle");
-        if (manualSave) onNotify("error", error);
+        if (manualSave) onNotify("error", writeRes.error);
         return;
+      }
+
+      const savedRows = Array.isArray(writeRes.data)
+        ? (writeRes.data as Array<{ id?: string }>)
+        : [];
+      if (!targetId && savedRows[0]?.id) {
+        setLoadedReportId(savedRows[0].id);
       }
 
       setSaveState("saved");
@@ -353,6 +375,8 @@ export function ReporteCajaView({
       }
     },
     [
+      isAdmin,
+      loadedReportId,
       onAudit,
       onNotify,
       profile.id,
@@ -365,6 +389,61 @@ export function ReporteCajaView({
       totals.totalGeneral,
     ]
   );
+
+  async function handleAdminMoveReportDate(nextDate: string) {
+    if (!isAdmin || !/^\d{4}-\d{2}-\d{2}$/.test(nextDate)) return;
+    if (loadedReportId) {
+      const { error } = await safeSupabaseWrite(supabase, {
+        table: "daily_cash_reports",
+        operation: "update",
+        payload: {
+          fecha: nextDate,
+          service_date: nextDate,
+          shift_date: nextDate,
+          fecha_cierre: nextDate,
+          fecha_servicio: nextDate,
+          updated_at: new Date().toISOString(),
+        },
+        matchColumn: "id",
+        matchValue: loadedReportId,
+      });
+      if (error) {
+        onNotify("error", error);
+        return;
+      }
+      onNotify("info", `Reporte de caja movido a ${nextDate}.`);
+    }
+    skipNextLoadForDateRef.current = nextDate;
+    setReport((prev) => ({ ...prev, fecha: nextDate }));
+    onFechaChange?.(nextDate);
+  }
+
+  async function handleAdminDeleteReport() {
+    if (!isAdmin || !loadedReportId) return;
+    if (
+      !window.confirm(
+        `¿Eliminar el reporte de caja del ${report.fecha} (${TURNO_LABELS[report.turno]})?`
+      )
+    ) {
+      return;
+    }
+    setDeletingReport(true);
+    try {
+      const { error } = await supabase
+        .from("daily_cash_reports")
+        .delete()
+        .eq("id", loadedReportId);
+      if (error) {
+        onNotify("error", error.message);
+        return;
+      }
+      setLoadedReportId(null);
+      setReport(emptyReport(fecha, turno));
+      onNotify("info", `Reporte de caja del ${report.fecha} eliminado.`);
+    } finally {
+      setDeletingReport(false);
+    }
+  }
 
   // Auto-guardado en vivo
   useEffect(() => {
@@ -956,6 +1035,29 @@ export function ReporteCajaView({
             <Radio className="h-3.5 w-3.5 text-emerald-600 animate-pulse" />
             <span>LE CHIQUE · {report.fecha || fecha}</span>
           </div>
+
+          {isAdmin && (
+            <input
+              type="date"
+              value={report.fecha || fecha}
+              onChange={(e) => void handleAdminMoveReportDate(e.target.value)}
+              title="Cambiar / mover fecha del reporte (Admin)"
+              className="rounded-xl border border-[#D4AF37] bg-[#FAF9F5] text-[#18181B] px-2.5 py-1 font-mono text-xs"
+            />
+          )}
+
+          {isAdmin && loadedReportId && (
+            <button
+              type="button"
+              disabled={deletingReport}
+              onClick={() => void handleAdminDeleteReport()}
+              className="rounded-xl border border-red-200 bg-red-50 text-red-700 px-2.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider hover:bg-red-100 disabled:opacity-50 inline-flex items-center gap-1 cursor-pointer"
+              title="Eliminar reporte guardado (Admin)"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>{deletingReport ? "Eliminando..." : "Eliminar"}</span>
+            </button>
+          )}
 
           <div className="flex items-center rounded-full bg-[#EFECE4] p-1 border border-[#E7E5DE]">
             {TURNOS.map((t) => (

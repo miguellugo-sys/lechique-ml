@@ -1481,6 +1481,10 @@ export function ComandasWorkspace({
                   initialDate={fecha}
                   isAdmin={profile.role === "admin"}
                   onNotify={notify}
+                  onOpenInModule={(section, targetDate) => {
+                    handleFechaChange(targetDate);
+                    setActiveSection(section);
+                  }}
                 />
               </div>
             )}

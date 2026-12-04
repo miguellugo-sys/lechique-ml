@@ -11,6 +11,7 @@ import {
   Plus,
   Printer,
   Save,
+  Trash2,
   X,
 } from "lucide-react";
 import { sanitizeAllergyList, sanitizeAllergyText } from "@/lib/allergyResolver";
@@ -221,6 +222,10 @@ export function CapturaCierreView({
     emptyClosure(initialDate)
   );
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [loadedClosureId, setLoadedClosureId] = useState<string | null>(null);
+  const [loadedClosureDate, setLoadedClosureDate] = useState<string | null>(null);
+  const isAdmin = profile.role === "admin";
   const [uploadingPdf, setUploadingPdf] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [photoProgress, setPhotoProgress] = useState<{
@@ -327,6 +332,8 @@ export function CapturaCierreView({
           ...loaded,
           evidence_photos: photos,
         });
+        setLoadedClosureId(loaded.id ?? null);
+        setLoadedClosureDate(loaded.fecha ?? targetFecha);
         if (loaded.report_data) {
           setPrivadoExtra(Number(loaded.report_data.privadoExtra ?? 0));
           setTotalGeneralOverride(
@@ -335,6 +342,8 @@ export function CapturaCierreView({
         }
       } else {
         setClosure(emptyClosure(targetFecha));
+        setLoadedClosureId(null);
+        setLoadedClosureDate(null);
       }
       draftHydratedForDateRef.current = targetFecha;
     }
@@ -594,6 +603,10 @@ export function CapturaCierreView({
       );
       const payload = {
         fecha: closure.fecha,
+        service_date: closure.fecha,
+        shift_date: closure.fecha,
+        fecha_cierre: closure.fecha,
+        fecha_servicio: closure.fecha,
         comensales_pax: Math.max(
           0,
           Math.round(Number(closure.comensales_pax) || 0)
@@ -647,45 +660,80 @@ export function CapturaCierreView({
         updated_at: new Date().toISOString(),
       };
 
-      const { data: existing, error: findError } = await supabase
-        .from("daily_closures")
-        .select("id")
-        .eq("fecha", closure.fecha)
-        .maybeSingle();
+      let targetId = isAdmin && loadedClosureId ? loadedClosureId : null;
 
-      if (findError) {
-        setPdfError(findError.message);
-        onNotify("error", findError.message);
-        return;
+      if (targetId && loadedClosureDate && loadedClosureDate !== closure.fecha) {
+        // Si admin movió la fecha del cierre, elimina cualquier borrador vacío en la fecha destino
+        const { data: conflict } = await supabase
+          .from("daily_closures")
+          .select("id")
+          .eq("fecha", closure.fecha)
+          .neq("id", targetId)
+          .maybeSingle();
+        if (conflict?.id) {
+          await supabase.from("daily_closures").delete().eq("id", conflict.id);
+        }
       }
 
-      const { error } = existing?.id
+      if (!targetId) {
+        const { data: existing, error: findError } = await supabase
+          .from("daily_closures")
+          .select("id")
+          .eq("fecha", closure.fecha)
+          .maybeSingle();
+
+        if (findError) {
+          setPdfError(findError.message);
+          onNotify("error", findError.message);
+          return;
+        }
+        targetId = existing?.id ?? null;
+      }
+
+      const writeRes = targetId
         ? await safeSupabaseWrite(supabase, {
             table: "daily_closures",
             operation: "update",
             payload,
             matchColumn: "id",
-            matchValue: existing.id,
+            matchValue: targetId,
+            select: "id",
           })
         : await safeSupabaseWrite(supabase, {
             table: "daily_closures",
             operation: "insert",
             payload,
+            select: "id",
           });
 
-      if (error) {
-        setPdfError(error);
-        onNotify("error", error);
+      if (writeRes.error) {
+        setPdfError(writeRes.error);
+        onNotify("error", writeRes.error);
         return;
       }
 
+      const savedRows = Array.isArray(writeRes.data)
+        ? (writeRes.data as Array<{ id?: string }>)
+        : [];
+      const savedId = targetId ?? savedRows[0]?.id ?? null;
+      setLoadedClosureId(savedId);
+
       try {
+        if (loadedClosureDate) {
+          localStorage.removeItem(`lechique_closure_draft_${loadedClosureDate}`);
+        }
         localStorage.removeItem(`lechique_closure_draft_${closure.fecha}`);
       } catch {
         // Ignorar errores de localStorage
       }
 
-      await onAudit("daily_closure.saved", null, {
+      if (loadedClosureDate && loadedClosureDate !== closure.fecha) {
+        skipNextLoadForDateRef.current = closure.fecha;
+        onFechaChange?.(closure.fecha);
+      }
+      setLoadedClosureDate(closure.fecha);
+
+      await onAudit("daily_closure.saved", savedId, {
         fecha: closure.fecha,
         comensales_pax: closure.comensales_pax,
         venta_total: kpis.ventaTotal,
@@ -694,6 +742,41 @@ export function CapturaCierreView({
       onNotify("info", `Cierre diario (${closure.fecha}) guardado en nube.`);
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleDeleteCurrentClosure() {
+    if (!isAdmin || !loadedClosureId) return;
+    if (
+      !window.confirm(
+        `¿Eliminar definitivamente el cierre diario del ${closure.fecha}?`
+      )
+    ) {
+      return;
+    }
+    setDeleting(true);
+    try {
+      const { error } = await supabase
+        .from("daily_closures")
+        .delete()
+        .eq("id", loadedClosureId);
+      if (error) {
+        onNotify("error", error.message);
+        return;
+      }
+      try {
+        localStorage.removeItem(`lechique_closure_draft_${closure.fecha}`);
+      } catch {
+        // Ignorar
+      }
+      setLoadedClosureId(null);
+      setLoadedClosureDate(null);
+      setPrivadoExtra(0);
+      setTotalGeneralOverride(null);
+      setClosure(emptyClosure(closure.fecha));
+      onNotify("info", `Cierre diario (${closure.fecha}) eliminado.`);
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -924,6 +1007,18 @@ export function CapturaCierreView({
             </span>
           </button>
 
+          {isAdmin && loadedClosureId && (
+            <button
+              type="button"
+              disabled={deleting || saving}
+              onClick={() => void handleDeleteCurrentClosure()}
+              className="rounded-full border border-red-200 bg-red-50 text-red-700 font-semibold px-3.5 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-red-100 disabled:opacity-50 transition-all flex items-center gap-1.5 cursor-pointer"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>{deleting ? "Eliminando..." : "Eliminar este cierre"}</span>
+            </button>
+          )}
+
           <button
             type="button"
             disabled={saving}
@@ -1004,11 +1099,21 @@ export function CapturaCierreView({
             value={closure.fecha}
             onChange={(e) => {
               const nextDate = e.target.value;
-              setClosure((prev) => ({ ...prev, fecha: nextDate }));
-              onFechaChange?.(nextDate);
+              if (isAdmin && loadedClosureId) {
+                skipNextLoadForDateRef.current = nextDate;
+                setClosure((prev) => ({ ...prev, fecha: nextDate }));
+              } else {
+                setClosure((prev) => ({ ...prev, fecha: nextDate }));
+                onFechaChange?.(nextDate);
+              }
             }}
             className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-3 py-2 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
           />
+          {isAdmin && loadedClosureId && loadedClosureDate && loadedClosureDate !== closure.fecha && (
+            <p className="text-[10px] font-mono text-amber-700">
+              Al guardar, este cierre y sus fotos se moverán de {loadedClosureDate} a {closure.fecha}.
+            </p>
+          )}
         </div>
 
         {(

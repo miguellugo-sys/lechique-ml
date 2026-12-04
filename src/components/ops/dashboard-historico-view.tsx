@@ -1,15 +1,25 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BarChart3, Calendar, Check, Printer, RefreshCw, Trash2, X } from "lucide-react";
+import {
+  BarChart3,
+  ExternalLink,
+  Pencil,
+  Printer,
+  RefreshCw,
+  Save,
+  Trash2,
+  X,
+} from "lucide-react";
 import { getSupabaseClient } from "@/lib/supabase";
+import { safeSupabaseWrite } from "@/lib/supabaseSafeWrite";
 import { TURNO_LABELS } from "@/lib/roles";
 import {
   formatShortDateEs,
   getTodayInTimeZone,
   shiftISODate,
 } from "@/lib/timezone";
-import type { DailyCashReport, DailyClosure } from "@/types/ops";
+import { TURNOS, type DailyCashReport, type DailyClosure, type Turno } from "@/types/ops";
 
 type PeriodPreset = "hoy" | "ayer" | "7d" | "30d" | "custom";
 type HistoryTab = "cierre" | "caja";
@@ -18,12 +28,57 @@ interface DashboardHistoricoViewProps {
   initialDate: string;
   isAdmin?: boolean;
   onNotify?: (type: "info" | "error", message: string) => void;
+  onOpenInModule?: (section: "cierre" | "caja", targetDate: string) => void;
+}
+
+type ClosureRecord = DailyClosure & {
+  report_data?: {
+    privadoExtra?: number;
+    totalGeneralOverride?: number | null;
+    evidence_photos?: string[];
+    kpis?: Record<string, unknown>;
+    staff?: Record<string, unknown>;
+    bitacora?: string;
+  } | null;
+};
+
+interface ClosureEditForm {
+  id?: string;
+  originalFecha: string;
+  fecha: string;
+  comensales_pax: number;
+  venta_alimentos: number;
+  venta_bebidas: number;
+  privado: number;
+  total_manual: number;
+  no_shows: number;
+  ocupacion_pct: number;
+  cocineros_a: number;
+  cocineros_b: number;
+  cocineros_c: number;
+  chef_turno: string;
+  gerente_turno: string;
+  bitacora: string;
+  report_data?: ClosureRecord["report_data"];
+}
+
+interface CashEditForm {
+  id?: string;
+  originalFecha: string;
+  originalTurno: Turno;
+  fecha: string;
+  turno: Turno;
+  pax_total: number;
+  total_alimentos: number;
+  total_bebidas: number;
+  total_general: number;
 }
 
 export function DashboardHistoricoView({
   initialDate,
   isAdmin = false,
   onNotify,
+  onOpenInModule,
 }: DashboardHistoricoViewProps) {
   const supabase = useMemo(() => getSupabaseClient(), []);
   const anchorToday = useMemo(() => getTodayInTimeZone() || initialDate, [initialDate]);
@@ -31,12 +86,13 @@ export function DashboardHistoricoView({
   const [fromDate, setFromDate] = useState(() => shiftISODate(anchorToday, -6));
   const [toDate, setToDate] = useState(anchorToday);
   const [tab, setTab] = useState<HistoryTab>("cierre");
-  const [closures, setClosures] = useState<DailyClosure[]>([]);
+  const [closures, setClosures] = useState<ClosureRecord[]>([]);
   const [cashReports, setCashReports] = useState<DailyCashReport[]>([]);
   const [loading, setLoading] = useState(false);
-  const [editingRowKey, setEditingRowKey] = useState<string | null>(null);
-  const [editingDateValue, setEditingDateValue] = useState("");
   const [mutatingRowKey, setMutatingRowKey] = useState<string | null>(null);
+  const [editingClosure, setEditingClosure] = useState<ClosureEditForm | null>(null);
+  const [editingCash, setEditingCash] = useState<CashEditForm | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
 
   function applyPreset(next: PeriodPreset) {
     setPreset(next);
@@ -75,7 +131,7 @@ export function DashboardHistoricoView({
           .order("fecha", { ascending: true }),
       ]);
 
-      setClosures((cRes.data as DailyClosure[]) ?? []);
+      setClosures((cRes.data as ClosureRecord[]) ?? []);
       setCashReports((rRes.data as DailyCashReport[]) ?? []);
     } finally {
       setLoading(false);
@@ -101,7 +157,7 @@ export function DashboardHistoricoView({
       ]);
 
       if (!active) return;
-      setClosures((cRes.data as DailyClosure[]) ?? []);
+      setClosures((cRes.data as ClosureRecord[]) ?? []);
       setCashReports((rRes.data as DailyCashReport[]) ?? []);
     }
     void run();
@@ -120,7 +176,8 @@ export function DashboardHistoricoView({
         (sum, c) =>
           sum +
           (Number(c.venta_alimentos) || 0) +
-          (Number(c.venta_bebidas) || 0),
+          (Number(c.venta_bebidas) || 0) +
+          (Number(c.report_data?.privadoExtra) || 0),
         0
       );
       const avgOcc =
@@ -138,7 +195,9 @@ export function DashboardHistoricoView({
         bars: closures.map((c) => ({
           label: formatShortDateEs(c.fecha),
           value:
-            (Number(c.venta_alimentos) || 0) + (Number(c.venta_bebidas) || 0),
+            (Number(c.venta_alimentos) || 0) +
+            (Number(c.venta_bebidas) || 0) +
+            (Number(c.report_data?.privadoExtra) || 0),
         })),
       };
     }
@@ -163,32 +222,110 @@ export function DashboardHistoricoView({
     };
   }, [cashReports, closures, tab]);
 
-  async function handleSaveClosureDate(c: DailyClosure, rowKey: string) {
-    const nextDate = editingDateValue.trim();
+  const maxBar = useMemo(
+    () => Math.max(1, ...summary.bars.map((b) => b.value)),
+    [summary.bars]
+  );
+
+  function openClosureModal(c: ClosureRecord) {
+    const privado = Number(c.report_data?.privadoExtra ?? 0);
+    const alimentos = Number(c.venta_alimentos) || 0;
+    const bebidas = Number(c.venta_bebidas) || 0;
+    const totalManual =
+      c.report_data?.totalGeneralOverride != null
+        ? Number(c.report_data.totalGeneralOverride)
+        : alimentos + bebidas + privado;
+
+    setEditingClosure({
+      id: c.id,
+      originalFecha: c.fecha,
+      fecha: c.fecha,
+      comensales_pax: Number(c.comensales_pax) || 0,
+      venta_alimentos: alimentos,
+      venta_bebidas: bebidas,
+      privado,
+      total_manual: totalManual,
+      no_shows: Number(c.no_shows) || 0,
+      ocupacion_pct: Number(c.ocupacion_pct) || 0,
+      cocineros_a: Number(c.cocineros_a) || 0,
+      cocineros_b: Number(c.cocineros_b) || 0,
+      cocineros_c: Number(c.cocineros_c) || 0,
+      chef_turno: c.chef_turno ?? "",
+      gerente_turno: c.gerente_turno ?? "",
+      bitacora: c.bitacora ?? "",
+      report_data: c.report_data ?? null,
+    });
+  }
+
+  async function handleSaveClosureEdit() {
+    if (!editingClosure || !isAdmin) return;
+    const nextDate = editingClosure.fecha.trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(nextDate)) {
       onNotify?.("error", "Ingresa una fecha válida (YYYY-MM-DD).");
       return;
     }
-    setMutatingRowKey(rowKey);
+
+    setSavingEdit(true);
     try {
-      const query = c.id
-        ? supabase.from("daily_closures").update({ fecha: nextDate }).eq("id", c.id)
-        : supabase.from("daily_closures").update({ fecha: nextDate }).eq("fecha", c.fecha);
-      const { error } = await query;
+      const existingReportData = editingClosure.report_data ?? {};
+      const payload: Record<string, unknown> = {
+        fecha: nextDate,
+        service_date: nextDate,
+        shift_date: nextDate,
+        fecha_cierre: nextDate,
+        fecha_servicio: nextDate,
+        comensales_pax: Math.max(0, Math.round(Number(editingClosure.comensales_pax) || 0)),
+        venta_alimentos: Math.max(0, Number(editingClosure.venta_alimentos) || 0),
+        venta_bebidas: Math.max(0, Number(editingClosure.venta_bebidas) || 0),
+        no_shows: Math.max(0, Math.round(Number(editingClosure.no_shows) || 0)),
+        ocupacion_pct: Math.max(0, Number(editingClosure.ocupacion_pct) || 0),
+        cocineros_a: Math.max(0, Math.round(Number(editingClosure.cocineros_a) || 0)),
+        cocineros_b: Math.max(0, Math.round(Number(editingClosure.cocineros_b) || 0)),
+        cocineros_c: Math.max(0, Math.round(Number(editingClosure.cocineros_c) || 0)),
+        chef_turno: editingClosure.chef_turno,
+        gerente_turno: editingClosure.gerente_turno,
+        bitacora: editingClosure.bitacora,
+        report_data: {
+          ...existingReportData,
+          privadoExtra: Math.max(0, Number(editingClosure.privado) || 0),
+          totalGeneralOverride: Math.max(0, Number(editingClosure.total_manual) || 0),
+          bitacora: editingClosure.bitacora,
+          staff: {
+            ...(existingReportData.staff ?? {}),
+            chef_turno: editingClosure.chef_turno,
+            gerente_turno: editingClosure.gerente_turno,
+            cocineros_a: Math.max(0, Math.round(Number(editingClosure.cocineros_a) || 0)),
+            cocineros_b: Math.max(0, Math.round(Number(editingClosure.cocineros_b) || 0)),
+            cocineros_c: Math.max(0, Math.round(Number(editingClosure.cocineros_c) || 0)),
+          },
+        },
+        updated_at: new Date().toISOString(),
+      };
+
+      const { error } = await safeSupabaseWrite(supabase, {
+        table: "daily_closures",
+        operation: "update",
+        payload,
+        matchColumn: editingClosure.id ? "id" : "fecha",
+        matchValue: editingClosure.id ?? editingClosure.originalFecha,
+      });
+
       if (error) {
-        onNotify?.("error", error.message);
+        onNotify?.("error", error);
         return;
       }
-      setEditingRowKey(null);
-      onNotify?.("info", `Fecha actualizada a ${nextDate}.`);
+
+      setEditingClosure(null);
+      onNotify?.("info", `Cierre actualizado (${nextDate}).`);
       await fetchHistory();
     } finally {
-      setMutatingRowKey(null);
+      setSavingEdit(false);
     }
   }
 
-  async function handleDeleteClosure(c: DailyClosure, rowKey: string) {
-    if (!window.confirm(`¿Eliminar el cierre del ${c.fecha}?`)) return;
+  async function handleDeleteClosure(c: ClosureRecord, rowKey: string) {
+    if (!isAdmin) return;
+    if (!window.confirm(`¿Eliminar definitivamente el cierre del ${c.fecha}?`)) return;
     setMutatingRowKey(rowKey);
     try {
       const query = c.id
@@ -206,35 +343,85 @@ export function DashboardHistoricoView({
     }
   }
 
-  async function handleSaveCashDate(r: DailyCashReport, rowKey: string) {
-    const nextDate = editingDateValue.trim();
+  function openCashModal(r: DailyCashReport) {
+    setEditingCash({
+      id: r.id,
+      originalFecha: r.fecha,
+      originalTurno: r.turno,
+      fecha: r.fecha,
+      turno: r.turno,
+      pax_total: Number(r.pax_total) || 0,
+      total_alimentos: Number(r.total_alimentos) || 0,
+      total_bebidas: Number(r.total_bebidas) || 0,
+      total_general: Number(r.total_general) || 0,
+    });
+  }
+
+  async function handleSaveCashEdit() {
+    if (!editingCash || !isAdmin) return;
+    const nextDate = editingCash.fecha.trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(nextDate)) {
       onNotify?.("error", "Ingresa una fecha válida (YYYY-MM-DD).");
       return;
     }
-    setMutatingRowKey(rowKey);
+
+    setSavingEdit(true);
     try {
-      const query = r.id
-        ? supabase.from("daily_cash_reports").update({ fecha: nextDate }).eq("id", r.id)
-        : supabase
-            .from("daily_cash_reports")
-            .update({ fecha: nextDate })
-            .eq("fecha", r.fecha)
-            .eq("turno", r.turno);
-      const { error } = await query;
-      if (error) {
-        onNotify?.("error", error.message);
-        return;
+      const payload: Record<string, unknown> = {
+        fecha: nextDate,
+        service_date: nextDate,
+        shift_date: nextDate,
+        fecha_cierre: nextDate,
+        fecha_servicio: nextDate,
+        turno: editingCash.turno,
+        pax_total: Math.max(0, Math.round(Number(editingCash.pax_total) || 0)),
+        total_alimentos: Math.max(0, Number(editingCash.total_alimentos) || 0),
+        total_bebidas: Math.max(0, Number(editingCash.total_bebidas) || 0),
+        total_general: Math.max(0, Number(editingCash.total_general) || 0),
+        updated_at: new Date().toISOString(),
+      };
+
+      if (editingCash.id) {
+        const { error } = await safeSupabaseWrite(supabase, {
+          table: "daily_cash_reports",
+          operation: "update",
+          payload,
+          matchColumn: "id",
+          matchValue: editingCash.id,
+        });
+        if (error) {
+          onNotify?.("error", error);
+          return;
+        }
+      } else {
+        const { error } = await supabase
+          .from("daily_cash_reports")
+          .update({
+            fecha: nextDate,
+            turno: editingCash.turno,
+            pax_total: payload.pax_total,
+            total_alimentos: payload.total_alimentos,
+            total_bebidas: payload.total_bebidas,
+            total_general: payload.total_general,
+          })
+          .eq("fecha", editingCash.originalFecha)
+          .eq("turno", editingCash.originalTurno);
+        if (error) {
+          onNotify?.("error", error.message);
+          return;
+        }
       }
-      setEditingRowKey(null);
-      onNotify?.("info", `Fecha de caja actualizada a ${nextDate}.`);
+
+      setEditingCash(null);
+      onNotify?.("info", `Reporte de caja actualizado (${nextDate}).`);
       await fetchHistory();
     } finally {
-      setMutatingRowKey(null);
+      setSavingEdit(false);
     }
   }
 
   async function handleDeleteCash(r: DailyCashReport, rowKey: string) {
+    if (!isAdmin) return;
     if (!window.confirm(`¿Eliminar el reporte de caja del ${r.fecha} (${r.turno})?`)) return;
     setMutatingRowKey(rowKey);
     try {
@@ -256,11 +443,6 @@ export function DashboardHistoricoView({
       setMutatingRowKey(null);
     }
   }
-
-  const maxBar = useMemo(
-    () => Math.max(1, ...summary.bars.map((b) => b.value)),
-    [summary.bars]
-  );
 
   return (
     <div className="space-y-6 print:bg-white print:text-black">
@@ -448,7 +630,7 @@ export function DashboardHistoricoView({
                 <th className="py-3 px-3.5 text-right">Ocupación</th>
                 <th className="py-3 px-3.5">Chef / Gerente</th>
                 {isAdmin && (
-                  <th className="py-3 px-3.5 text-right print:hidden">Admin</th>
+                  <th className="py-3 px-3.5 text-right print:hidden">Acciones Admin</th>
                 )}
               </tr>
             </thead>
@@ -457,46 +639,18 @@ export function DashboardHistoricoView({
                 const rowKey = c.id ?? `closure-${c.fecha}-${idx}`;
                 const total =
                   (Number(c.venta_alimentos) || 0) +
-                  (Number(c.venta_bebidas) || 0);
-                const isEditing = editingRowKey === rowKey;
+                  (Number(c.venta_bebidas) || 0) +
+                  (Number(c.report_data?.privadoExtra) || 0);
                 const isBusy = mutatingRowKey === rowKey;
                 return (
                   <tr key={rowKey} className="hover:bg-[#FAF9F5] transition-colors">
                     <td className="py-2.5 px-3.5 font-mono">
-                      {isEditing ? (
-                        <div className="flex items-center gap-1">
-                          <input
-                            type="date"
-                            value={editingDateValue}
-                            onChange={(e) => setEditingDateValue(e.target.value)}
-                            className="rounded-lg border border-[#D4AF37] bg-white px-2 py-1 text-xs font-mono"
-                          />
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => void handleSaveClosureDate(c, rowKey)}
-                            className="rounded-md bg-emerald-600 text-white p-1 hover:bg-emerald-700 cursor-pointer"
-                            title="Guardar fecha"
-                          >
-                            <Check className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditingRowKey(null)}
-                            className="rounded-md bg-zinc-200 text-zinc-700 p-1 hover:bg-zinc-300 cursor-pointer"
-                            title="Cancelar"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      ) : (
-                        <span>
-                          {formatShortDateEs(c.fecha)}{" "}
-                          <span className="text-[10px] text-[#71717A]">
-                            ({c.fecha})
-                          </span>
+                      <span>
+                        {formatShortDateEs(c.fecha)}{" "}
+                        <span className="text-[10px] text-[#71717A]">
+                          ({c.fecha})
                         </span>
-                      )}
+                      </span>
                     </td>
                     <td className="py-2.5 px-3.5 text-right font-mono">
                       {c.comensales_pax}
@@ -518,28 +672,38 @@ export function DashboardHistoricoView({
                     </td>
                     {isAdmin && (
                       <td className="py-2.5 px-3.5 text-right print:hidden">
-                        <div className="inline-flex items-center gap-1">
+                        <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
                             disabled={isBusy}
-                            onClick={() => {
-                              setEditingRowKey(rowKey);
-                              setEditingDateValue(c.fecha);
-                            }}
-                            className="rounded-lg border border-[#E7E5DE] bg-white px-2 py-1 text-[10px] font-mono text-[#52525B] hover:text-[#18181B] hover:border-[#18181B] inline-flex items-center gap-1 cursor-pointer"
-                            title="Corregir fecha"
+                            onClick={() => openClosureModal(c)}
+                            className="rounded-lg border border-[#E7E5DE] bg-white px-2.5 py-1 text-[10px] font-mono text-[#18181B] hover:border-[#18181B] inline-flex items-center gap-1 cursor-pointer"
+                            title="Editar cierre completo y fecha"
                           >
-                            <Calendar className="h-3 w-3" />
-                            <span>Fecha</span>
+                            <Pencil className="h-3 w-3" />
+                            <span>Editar</span>
                           </button>
+                          {onOpenInModule && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => onOpenInModule("cierre", c.fecha)}
+                              className="rounded-lg border border-[#E7E5DE] bg-[#FAF9F5] px-2.5 py-1 text-[10px] font-mono text-[#52525B] hover:text-[#18181B] hover:border-[#18181B] inline-flex items-center gap-1 cursor-pointer"
+                              title="Abrir en Cierre Diario"
+                            >
+                              <ExternalLink className="h-3 w-3" />
+                              <span>Abrir</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             disabled={isBusy}
                             onClick={() => void handleDeleteClosure(c, rowKey)}
-                            className="rounded-lg border border-red-200 bg-red-50 p-1.5 text-red-600 hover:bg-red-100 cursor-pointer"
+                            className="rounded-lg border border-red-200 bg-red-50 px-2 py-1 text-[10px] font-mono text-red-600 hover:bg-red-100 inline-flex items-center gap-1 cursor-pointer"
                             title="Eliminar cierre"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <Trash2 className="h-3 w-3" />
+                            <span>Eliminar</span>
                           </button>
                         </div>
                       </td>
@@ -560,52 +724,23 @@ export function DashboardHistoricoView({
                 <th className="py-3 px-3.5 text-right">Bebidas ($)</th>
                 <th className="py-3 px-3.5 text-right">Total General ($)</th>
                 {isAdmin && (
-                  <th className="py-3 px-3.5 text-right print:hidden">Admin</th>
+                  <th className="py-3 px-3.5 text-right print:hidden">Acciones Admin</th>
                 )}
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E7E5DE] text-[#18181B] print:divide-neutral-200 print:text-black">
               {cashReports.map((r, idx) => {
                 const rowKey = r.id ?? `cash-${r.fecha}-${r.turno}-${idx}`;
-                const isEditing = editingRowKey === rowKey;
                 const isBusy = mutatingRowKey === rowKey;
                 return (
                   <tr key={rowKey} className="hover:bg-[#FAF9F5] transition-colors">
                     <td className="py-2.5 px-3.5 font-mono">
-                      {isEditing ? (
-                        <div className="flex items-center gap-1">
-                          <input
-                            type="date"
-                            value={editingDateValue}
-                            onChange={(e) => setEditingDateValue(e.target.value)}
-                            className="rounded-lg border border-[#D4AF37] bg-white px-2 py-1 text-xs font-mono"
-                          />
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => void handleSaveCashDate(r, rowKey)}
-                            className="rounded-md bg-emerald-600 text-white p-1 hover:bg-emerald-700 cursor-pointer"
-                            title="Guardar fecha"
-                          >
-                            <Check className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditingRowKey(null)}
-                            className="rounded-md bg-zinc-200 text-zinc-700 p-1 hover:bg-zinc-300 cursor-pointer"
-                            title="Cancelar"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      ) : (
-                        <span>
-                          {formatShortDateEs(r.fecha)}{" "}
-                          <span className="text-[10px] text-[#71717A]">
-                            ({r.fecha})
-                          </span>
+                      <span>
+                        {formatShortDateEs(r.fecha)}{" "}
+                        <span className="text-[10px] text-[#71717A]">
+                          ({r.fecha})
                         </span>
-                      )}
+                      </span>
                     </td>
                     <td className="py-2.5 px-3.5 font-mono uppercase">
                       {TURNO_LABELS[r.turno]}
@@ -624,28 +759,38 @@ export function DashboardHistoricoView({
                     </td>
                     {isAdmin && (
                       <td className="py-2.5 px-3.5 text-right print:hidden">
-                        <div className="inline-flex items-center gap-1">
+                        <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
                             disabled={isBusy}
-                            onClick={() => {
-                              setEditingRowKey(rowKey);
-                              setEditingDateValue(r.fecha);
-                            }}
-                            className="rounded-lg border border-[#E7E5DE] bg-white px-2 py-1 text-[10px] font-mono text-[#52525B] hover:text-[#18181B] hover:border-[#18181B] inline-flex items-center gap-1 cursor-pointer"
-                            title="Corregir fecha"
+                            onClick={() => openCashModal(r)}
+                            className="rounded-lg border border-[#E7E5DE] bg-white px-2.5 py-1 text-[10px] font-mono text-[#18181B] hover:border-[#18181B] inline-flex items-center gap-1 cursor-pointer"
+                            title="Editar caja y fecha"
                           >
-                            <Calendar className="h-3 w-3" />
-                            <span>Fecha</span>
+                            <Pencil className="h-3 w-3" />
+                            <span>Editar</span>
                           </button>
+                          {onOpenInModule && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => onOpenInModule("caja", r.fecha)}
+                              className="rounded-lg border border-[#E7E5DE] bg-[#FAF9F5] px-2.5 py-1 text-[10px] font-mono text-[#52525B] hover:text-[#18181B] hover:border-[#18181B] inline-flex items-center gap-1 cursor-pointer"
+                              title="Abrir en Caja del Turno"
+                            >
+                              <ExternalLink className="h-3 w-3" />
+                              <span>Abrir</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             disabled={isBusy}
                             onClick={() => void handleDeleteCash(r, rowKey)}
-                            className="rounded-lg border border-red-200 bg-red-50 p-1.5 text-red-600 hover:bg-red-100 cursor-pointer"
+                            className="rounded-lg border border-red-200 bg-red-50 px-2 py-1 text-[10px] font-mono text-red-600 hover:bg-red-100 inline-flex items-center gap-1 cursor-pointer"
                             title="Eliminar reporte"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <Trash2 className="h-3 w-3" />
+                            <span>Eliminar</span>
                           </button>
                         </div>
                       </td>
@@ -657,6 +802,439 @@ export function DashboardHistoricoView({
           </table>
         )}
       </div>
+
+      {/* Modal Admin: Editar Cierre Diario Completo */}
+      {isAdmin && editingClosure && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 print:hidden">
+          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl border border-[#E7E5DE] bg-white p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-[#E7E5DE] pb-3">
+              <div>
+                <h3 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold text-[#18181B]">
+                  Edición Total de Cierre Diario (Admin)
+                </h3>
+                <p className="text-[11px] text-[#71717A] mt-0.5">
+                  Modifica cualquier campo o mueve el registro completo a otra fecha.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingClosure(null)}
+                className="rounded-full p-1.5 text-[#71717A] hover:text-[#18181B] hover:bg-[#FAF9F5] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div className="space-y-1">
+                <label className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                  Fecha (YYYY-MM-DD)
+                </label>
+                <input
+                  type="date"
+                  value={editingClosure.fecha}
+                  onChange={(e) =>
+                    setEditingClosure((prev) =>
+                      prev ? { ...prev, fecha: e.target.value } : prev
+                    )
+                  }
+                  className="w-full rounded-xl border border-[#D4AF37] bg-[#FAF9F5] px-3 py-2 font-mono text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                  PAX Totales
+                </label>
+                <input
+                  type="number"
+                  value={editingClosure.comensales_pax}
+                  onChange={(e) =>
+                    setEditingClosure((prev) =>
+                      prev ? { ...prev, comensales_pax: Number(e.target.value) } : prev
+                    )
+                  }
+                  className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-2 font-mono text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                  Cancelaciones / No Shows
+                </label>
+                <input
+                  type="number"
+                  value={editingClosure.no_shows}
+                  onChange={(e) =>
+                    setEditingClosure((prev) =>
+                      prev ? { ...prev, no_shows: Number(e.target.value) } : prev
+                    )
+                  }
+                  className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-2 font-mono text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                  Alimentos ($)
+                </label>
+                <input
+                  type="number"
+                  value={editingClosure.venta_alimentos}
+                  onChange={(e) => {
+                    const val = Number(e.target.value) || 0;
+                    setEditingClosure((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            venta_alimentos: val,
+                            total_manual: val + prev.venta_bebidas + prev.privado,
+                          }
+                        : prev
+                    );
+                  }}
+                  className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-2 font-mono text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                  Bebidas ($)
+                </label>
+                <input
+                  type="number"
+                  value={editingClosure.venta_bebidas}
+                  onChange={(e) => {
+                    const val = Number(e.target.value) || 0;
+                    setEditingClosure((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            venta_bebidas: val,
+                            total_manual: prev.venta_alimentos + val + prev.privado,
+                          }
+                        : prev
+                    );
+                  }}
+                  className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-2 font-mono text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                  Privado ($)
+                </label>
+                <input
+                  type="number"
+                  value={editingClosure.privado}
+                  onChange={(e) => {
+                    const val = Number(e.target.value) || 0;
+                    setEditingClosure((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            privado: val,
+                            total_manual:
+                              prev.venta_alimentos + prev.venta_bebidas + val,
+                          }
+                        : prev
+                    );
+                  }}
+                  className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-2 font-mono text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                  Total ($)
+                </label>
+                <input
+                  type="number"
+                  value={editingClosure.total_manual}
+                  onChange={(e) =>
+                    setEditingClosure((prev) =>
+                      prev ? { ...prev, total_manual: Number(e.target.value) } : prev
+                    )
+                  }
+                  className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-2 font-mono text-xs font-semibold"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                  Ocupación (%)
+                </label>
+                <input
+                  type="number"
+                  value={editingClosure.ocupacion_pct}
+                  onChange={(e) =>
+                    setEditingClosure((prev) =>
+                      prev ? { ...prev, ocupacion_pct: Number(e.target.value) } : prev
+                    )
+                  }
+                  className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-2 font-mono text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                  Chef en Turno
+                </label>
+                <input
+                  type="text"
+                  value={editingClosure.chef_turno}
+                  onChange={(e) =>
+                    setEditingClosure((prev) =>
+                      prev ? { ...prev, chef_turno: e.target.value } : prev
+                    )
+                  }
+                  className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-2 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                  Gerente en Turno
+                </label>
+                <input
+                  type="text"
+                  value={editingClosure.gerente_turno}
+                  onChange={(e) =>
+                    setEditingClosure((prev) =>
+                      prev ? { ...prev, gerente_turno: e.target.value } : prev
+                    )
+                  }
+                  className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-2 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                  Cocineros A / B / C
+                </label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <input
+                    type="number"
+                    value={editingClosure.cocineros_a}
+                    onChange={(e) =>
+                      setEditingClosure((prev) =>
+                        prev ? { ...prev, cocineros_a: Number(e.target.value) } : prev
+                      )
+                    }
+                    className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-2 py-2 font-mono text-xs text-center"
+                    title="Cocineros A"
+                  />
+                  <input
+                    type="number"
+                    value={editingClosure.cocineros_b}
+                    onChange={(e) =>
+                      setEditingClosure((prev) =>
+                        prev ? { ...prev, cocineros_b: Number(e.target.value) } : prev
+                      )
+                    }
+                    className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-2 py-2 font-mono text-xs text-center"
+                    title="Cocineros B"
+                  />
+                  <input
+                    type="number"
+                    value={editingClosure.cocineros_c}
+                    onChange={(e) =>
+                      setEditingClosure((prev) =>
+                        prev ? { ...prev, cocineros_c: Number(e.target.value) } : prev
+                      )
+                    }
+                    className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-2 py-2 font-mono text-xs text-center"
+                    title="Cocineros C"
+                  />
+                </div>
+              </div>
+              <div className="sm:col-span-3 space-y-1">
+                <label className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                  Bitácora
+                </label>
+                <textarea
+                  rows={3}
+                  value={editingClosure.bitacora}
+                  onChange={(e) =>
+                    setEditingClosure((prev) =>
+                      prev ? { ...prev, bitacora: e.target.value } : prev
+                    )
+                  }
+                  className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-2 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 border-t border-[#E7E5DE] pt-3">
+              <button
+                type="button"
+                onClick={() => setEditingClosure(null)}
+                className="rounded-full border border-[#E7E5DE] px-4 py-2 font-mono text-[11px] uppercase tracking-wider text-[#71717A] hover:text-[#18181B] cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={savingEdit}
+                onClick={() => void handleSaveClosureEdit()}
+                className="rounded-full bg-[#18181B] text-white px-5 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider hover:bg-[#27272A] disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>{savingEdit ? "Guardando..." : "Guardar Cambios"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Admin: Editar Caja del Turno */}
+      {isAdmin && editingCash && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 print:hidden">
+          <div className="w-full max-w-lg rounded-3xl border border-[#E7E5DE] bg-white p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-[#E7E5DE] pb-3">
+              <div>
+                <h3 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold text-[#18181B]">
+                  Edición de Caja del Turno (Admin)
+                </h3>
+                <p className="text-[11px] text-[#71717A] mt-0.5">
+                  Corrige la fecha, turno o totales del reporte guardado.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingCash(null)}
+                className="rounded-full p-1.5 text-[#71717A] hover:text-[#18181B] hover:bg-[#FAF9F5] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="space-y-1">
+                <label className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                  Fecha (YYYY-MM-DD)
+                </label>
+                <input
+                  type="date"
+                  value={editingCash.fecha}
+                  onChange={(e) =>
+                    setEditingCash((prev) =>
+                      prev ? { ...prev, fecha: e.target.value } : prev
+                    )
+                  }
+                  className="w-full rounded-xl border border-[#D4AF37] bg-[#FAF9F5] px-3 py-2 font-mono text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                  Turno
+                </label>
+                <select
+                  value={editingCash.turno}
+                  onChange={(e) =>
+                    setEditingCash((prev) =>
+                      prev ? { ...prev, turno: e.target.value as Turno } : prev
+                    )
+                  }
+                  className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-2 font-mono text-xs"
+                >
+                  {TURNOS.map((t) => (
+                    <option key={t} value={t}>
+                      {TURNO_LABELS[t]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                  PAX Total
+                </label>
+                <input
+                  type="number"
+                  value={editingCash.pax_total}
+                  onChange={(e) =>
+                    setEditingCash((prev) =>
+                      prev ? { ...prev, pax_total: Number(e.target.value) } : prev
+                    )
+                  }
+                  className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-2 font-mono text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                  Alimentos ($)
+                </label>
+                <input
+                  type="number"
+                  value={editingCash.total_alimentos}
+                  onChange={(e) => {
+                    const val = Number(e.target.value) || 0;
+                    setEditingCash((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            total_alimentos: val,
+                            total_general: val + prev.total_bebidas,
+                          }
+                        : prev
+                    );
+                  }}
+                  className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-2 font-mono text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                  Bebidas ($)
+                </label>
+                <input
+                  type="number"
+                  value={editingCash.total_bebidas}
+                  onChange={(e) => {
+                    const val = Number(e.target.value) || 0;
+                    setEditingCash((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            total_bebidas: val,
+                            total_general: prev.total_alimentos + val,
+                          }
+                        : prev
+                    );
+                  }}
+                  className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-2 font-mono text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                  Total General ($)
+                </label>
+                <input
+                  type="number"
+                  value={editingCash.total_general}
+                  onChange={(e) =>
+                    setEditingCash((prev) =>
+                      prev ? { ...prev, total_general: Number(e.target.value) } : prev
+                    )
+                  }
+                  className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-2 font-mono text-xs font-semibold"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 border-t border-[#E7E5DE] pt-3">
+              <button
+                type="button"
+                onClick={() => setEditingCash(null)}
+                className="rounded-full border border-[#E7E5DE] px-4 py-2 font-mono text-[11px] uppercase tracking-wider text-[#71717A] hover:text-[#18181B] cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={savingEdit}
+                onClick={() => void handleSaveCashEdit()}
+                className="rounded-full bg-[#18181B] text-white px-5 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider hover:bg-[#27272A] disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>{savingEdit ? "Guardando..." : "Guardar Cambios"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
