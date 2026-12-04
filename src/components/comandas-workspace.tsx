@@ -1594,6 +1594,7 @@ export function ComandasWorkspace({
                   profile={profile}
                   fecha={fecha}
                   comandas={comandas}
+                  onFechaChange={handleFechaChange}
                   onNotify={notify}
                   onAudit={recordAudit}
                 />

@@ -89,11 +89,13 @@ export async function POST(req: NextRequest) {
             .join("\n")}`
         : "";
 
+    const currentYear = new Date().getFullYear();
     const prompt = `
 Eres el sistema de auditoría y cierre de caja de Le Chique (Guía Michelin, Riviera Maya).
-Analiza este reporte PDF de cierre de OpenTable al final del servicio y extrae TODAS las reservaciones con FIDELIDAD PUNTUAL AL PDF (CERO DATOS INVENTADOS).
+Analiza este reporte PDF de cierre de OpenTable al final del servicio y extrae la fecha exacta del servicio y TODAS las reservaciones con FIDELIDAD PUNTUAL AL PDF (CERO DATOS INVENTADOS).
 
 REGLAS ESTRICTAS:
+0. "service_date": OBLIGATORIO en formato ISO "YYYY-MM-DD" (ej. "2026-12-04"). Lee la fecha exacta del encabezado o portada del reporte de OpenTable. Si el PDF no especifica el año, asume ${currentYear}.
 1. FIDELIDAD ABSOLUTA: Si un monto, mesero, habitación o precio de bebida NO aparece en el PDF, NO lo inventes ni lo estimes. Déjalo en 0 o "" y marca "needs_review": true.
 2. "estado": clasifica cada reservación del reporte como:
    - "SENTADA" (sentada, finalizada, pagada, confirmada o activa en el servicio)
@@ -140,6 +142,7 @@ REGLAS ESTRICTAS:
         responseSchema: {
           type: Type.OBJECT,
           properties: {
+            service_date: { type: Type.STRING },
             cancelaciones_count: { type: Type.INTEGER },
             no_show_count: { type: Type.INTEGER },
             reservations: {
@@ -189,19 +192,30 @@ REGLAS ESTRICTAS:
               },
             },
           },
-          required: ["cancelaciones_count", "no_show_count", "reservations"],
+          required: [
+            "service_date",
+            "cancelaciones_count",
+            "no_show_count",
+            "reservations",
+          ],
         },
       },
     });
 
     const parsed = JSON.parse(
       response.text ||
-        '{"cancelaciones_count":0,"no_show_count":0,"reservations":[]}'
+        '{"service_date":"","cancelaciones_count":0,"no_show_count":0,"reservations":[]}'
     ) as {
+      service_date?: string;
       cancelaciones_count?: number;
       no_show_count?: number;
       reservations?: ParsedCashReservation[];
     };
+
+    const rawServiceDate = (parsed.service_date ?? "").trim();
+    const serviceDate = /^\d{4}-\d{2}-\d{2}$/.test(rawServiceDate)
+      ? rawServiceDate
+      : "";
 
     const reservations: ParsedCashReservation[] = (
       parsed.reservations ?? []
@@ -269,6 +283,7 @@ REGLAS ESTRICTAS:
     );
 
     return NextResponse.json({
+      service_date: serviceDate,
       cancelaciones_count: cancelacionesCount,
       no_show_count: noShowCount,
       reservations,

@@ -40,12 +40,25 @@ interface ReporteCajaViewProps {
   profile: UserProfile;
   fecha: string;
   comandas: ShiftComanda[];
+  onFechaChange?: (nextFecha: string) => void;
   onNotify: (type: "info" | "error", message: string) => void;
   onAudit: (
     action: string,
     entityId: string | null,
     details: Record<string, unknown>
   ) => Promise<void>;
+}
+
+function formatFechaEs(isoDate: string): string {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  if (!y || !m || !d) return isoDate;
+  const dateObj = new Date(y, m - 1, d);
+  const formatted = new Intl.DateTimeFormat("es-MX", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  }).format(dateObj);
+  return formatted.charAt(0).toUpperCase() + formatted.slice(1);
 }
 
 const CASH_CATEGORIAS: Array<{ value: CashCategoria; label: string }> = [
@@ -108,6 +121,7 @@ export function ReporteCajaView({
   profile,
   fecha,
   comandas,
+  onFechaChange,
   onNotify,
   onAudit,
 }: ReporteCajaViewProps) {
@@ -121,8 +135,18 @@ export function ReporteCajaView({
     "idle"
   );
   const [uploadingPdf, setUploadingPdf] = useState(false);
+  const [pdfBanner, setPdfBanner] = useState<string | null>(null);
+  const [pendingPdfLoad, setPendingPdfLoad] = useState<{
+    targetDate: string;
+    fileName: string;
+    nextReport: DailyCashReport;
+    reviewCount: number;
+    cancelaciones: number;
+    noShows: number;
+  } | null>(null);
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
   const loadedRef = useRef(false);
+  const skipNextLoadForDateRef = useRef<string | null>(null);
 
   const totals = useMemo(() => {
     const paxTotal = report.mesas_data.reduce(
@@ -172,8 +196,14 @@ export function ReporteCajaView({
   }, [report]);
 
   useEffect(() => {
+    if (skipNextLoadForDateRef.current === fecha) {
+      skipNextLoadForDateRef.current = null;
+      loadedRef.current = true;
+      return;
+    }
     let active = true;
     loadedRef.current = false;
+    setPdfBanner(null);
     async function run() {
       const { data, error } = await supabase
         .from("daily_cash_reports")
@@ -274,6 +304,53 @@ export function ReporteCajaView({
     return () => clearTimeout(timer);
   }, [report, persistReport]);
 
+  async function applyParsedReport(payload: {
+    targetDate: string;
+    fileName: string;
+    nextReport: DailyCashReport;
+    reviewCount: number;
+    cancelaciones: number;
+    noShows: number;
+  }) {
+    const {
+      targetDate,
+      fileName,
+      nextReport,
+      reviewCount,
+      cancelaciones,
+      noShows,
+    } = payload;
+
+    if (targetDate !== fecha) {
+      skipNextLoadForDateRef.current = targetDate;
+      onFechaChange?.(targetDate);
+    }
+
+    setReport(nextReport);
+    setPendingPdfLoad(null);
+
+    const bannerText = `Cierre pre-llenado para ${formatFechaEs(
+      targetDate
+    )} desde ${fileName}. Revisa celdas en ámbar y guarda en la nube.`;
+    setPdfBanner(bannerText);
+
+    await onAudit("daily_cash_report.pdf_loaded", null, {
+      fecha: targetDate,
+      turno,
+      file_name: fileName,
+      mesas_sentadas: nextReport.mesas_data.length,
+      cancelaciones,
+      no_show: noShows,
+    });
+
+    onNotify(
+      "info",
+      `${bannerText}${
+        reviewCount > 0 ? ` (${reviewCount} fila(s) en ámbar)` : ""
+      }`
+    );
+  }
+
   async function handleClosingPdfUpload(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = "";
@@ -290,6 +367,7 @@ export function ReporteCajaView({
 
       const json = (await res.json()) as {
         error?: string;
+        service_date?: string;
         cancelaciones_count?: number;
         no_show_count?: number;
         reservations?: Array<{
@@ -382,9 +460,14 @@ export function ReporteCajaView({
 
       const cancelaciones = Number(json.cancelaciones_count ?? 0);
       const noShows = Number(json.no_show_count ?? 0);
+      const targetDate =
+        json.service_date && /^\d{4}-\d{2}-\d{2}$/.test(json.service_date.trim())
+          ? json.service_date.trim()
+          : fecha;
 
-      setReport((prev) => ({
-        ...prev,
+      const nextReport: DailyCashReport = {
+        fecha: targetDate,
+        turno,
         mesas_data: nextMesas,
         maridajes: nextMaridajes,
         botellas: nextBotellas,
@@ -396,26 +479,34 @@ export function ReporteCajaView({
           no_show: noShows,
           cancelaciones,
         },
-      }));
-
-      await onAudit("daily_cash_report.pdf_loaded", null, {
-        fecha,
-        turno,
-        file_name: file.name,
-        mesas_sentadas: nextMesas.length,
-        cancelaciones,
-        no_show: noShows,
-      });
-
+        pax_total: nextMesas.reduce((s, r) => s + (Number(r.pax) || 0), 0),
+        total_alimentos: 0,
+        total_bebidas: 0,
+        total_general: 0,
+      };
       const reviewCount = nextMesas.filter((m) => m.needs_review).length;
-      onNotify(
-        "info",
-        `Cierre cargado: ${nextMesas.length} mesas sentadas, ${cancelaciones} cancelaciones, ${noShows} no-show.${
-          reviewCount > 0
-            ? ` ${reviewCount} fila(s) marcadas en ámbar para completar monto.`
-            : ""
-        }`
-      );
+
+      const { data: existingSaved } = await supabase
+        .from("daily_cash_reports")
+        .select("id")
+        .eq("fecha", targetDate)
+        .eq("turno", turno)
+        .maybeSingle();
+
+      const payload = {
+        targetDate,
+        fileName: file.name,
+        nextReport,
+        reviewCount,
+        cancelaciones,
+        noShows,
+      };
+
+      if (existingSaved?.id) {
+        setPendingPdfLoad(payload);
+      } else {
+        await applyParsedReport(payload);
+      }
     } catch (err) {
       onNotify(
         "error",
@@ -660,6 +751,61 @@ export function ReporteCajaView({
         onChange={handleClosingPdfUpload}
         className="hidden"
       />
+
+      {pendingPdfLoad && (
+        <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4 print:hidden">
+          <div className="w-full max-w-md rounded-2xl border border-[#E7E5DE] bg-white p-5 shadow-2xl space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="h-9 w-9 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-sm font-bold text-[#18181B]">
+                  Cierre existente detectado
+                </h3>
+                <p className="text-sm text-[#52525B] leading-relaxed">
+                  El PDF corresponde al{" "}
+                  <strong className="text-[#18181B]">
+                    {formatFechaEs(pendingPdfLoad.targetDate)}
+                  </strong>{" "}
+                  ({pendingPdfLoad.targetDate}) y ya existe un cierre guardado
+                  para ese día. ¿Deseas cargar los datos del PDF para
+                  actualizarlo?
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPendingPdfLoad(null)}
+                className="rounded-xl border border-[#E7E5DE] bg-white px-4 py-2 text-xs font-semibold text-[#52525B] hover:bg-[#F6F5F0] cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => void applyParsedReport(pendingPdfLoad)}
+                className="rounded-xl bg-[#18181B] text-white px-4 py-2 text-xs font-semibold hover:bg-[#27272A] cursor-pointer"
+              >
+                Cargar y actualizar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {pdfBanner && (
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-900 flex items-center justify-between gap-2 print:hidden">
+          <span>{pdfBanner}</span>
+          <button
+            type="button"
+            onClick={() => setPdfBanner(null)}
+            className="text-emerald-700 hover:text-emerald-950 font-semibold cursor-pointer"
+          >
+            Ocultar
+          </button>
+        </div>
+      )}
 
       {/* Cabecera compacta (pantalla) */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E7E5DE] bg-white p-3.5 shadow-xs print:hidden">
@@ -1231,7 +1377,7 @@ export function ReporteCajaView({
           >
             <Cloud className="h-4 w-4" />
             <Save className="h-3.5 w-3.5" />
-            <span>GUARDAR EN NUBE</span>
+            <span>GUARDAR EN NUBE · {report.fecha}</span>
           </button>
 
           <button
