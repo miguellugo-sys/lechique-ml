@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ComandasWorkspace } from "@/components/comandas-workspace";
 import { isActiveRole, isRestrictedPaxRole } from "@/lib/roles";
+import { recordLoginEvent } from "@/lib/loginLogs";
 import { getOperationalDateInTimeZone } from "@/lib/timezone";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
 import type {
@@ -81,6 +82,15 @@ export default function ComandasPage() {
               : null,
         role: profileRow.role,
       };
+
+      void recordLoginEvent(supabase, {
+        userId: user.id,
+        email: verifiedProfile.email,
+        fullName: verifiedProfile.nombre,
+        role: verifiedProfile.role,
+        eventType: "login",
+        deduplicateSession: true,
+      });
 
       const today = getOperationalDateInTimeZone();
       const restricted = isRestrictedPaxRole(verifiedProfile.role);

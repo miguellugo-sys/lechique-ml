@@ -40,6 +40,7 @@ import {
   getTodayInTimeZone,
   shiftISODate,
 } from "@/lib/timezone";
+import { recordLoginEvent } from "@/lib/loginLogs";
 import {
   resolveDishChangesForReservation,
   sanitizeAllergyList,
@@ -432,6 +433,13 @@ export function ComandasWorkspace({
   }
 
   async function handleSignOut() {
+    await recordLoginEvent(supabase, {
+      userId: profile.id,
+      email: profile.email,
+      fullName: profile.nombre,
+      role: profile.role,
+      eventType: "logout",
+    });
     await supabase.auth.signOut();
     router.replace("/login");
     router.refresh();

@@ -10,6 +10,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import { BrandLogos, MlMonogramLogo } from "@/components/brand-logos";
+import { recordLoginEvent } from "@/lib/loginLogs";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
   DEFAULT_ROLE_QUOTAS,
@@ -150,6 +151,18 @@ export function LoginForm({
         return;
       }
 
+      void recordLoginEvent(supabase, {
+        userId: authData.user.id,
+        email: authData.user.email ?? email.trim(),
+        fullName:
+          typeof profileData.nombre === "string" && profileData.nombre.trim()
+            ? profileData.nombre
+            : null,
+        role: profileData.role,
+        eventType: "login",
+        deduplicateSession: false,
+      });
+
       setLoginSuccessTransition(true);
     } catch (err) {
       setError(
@@ -232,6 +245,19 @@ export function LoginForm({
           profileData.role !== "pendiente" &&
           isActiveRole(profileData.role)
         ) {
+          void recordLoginEvent(supabase, {
+            userId: activeUser.id,
+            email: activeUser.email ?? regEmail.trim(),
+            fullName:
+              typeof profileData.nombre === "string" &&
+              profileData.nombre.trim()
+                ? profileData.nombre
+                : null,
+            role: profileData.role,
+            eventType: "login",
+            deduplicateSession: false,
+          });
+
           setLoginSuccessTransition(true);
           return;
         }

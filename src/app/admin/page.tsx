@@ -12,12 +12,20 @@ import {
   Plus,
   RefreshCw,
   Save,
+  Search,
   Shield,
+  UserCheck,
   Users,
   X,
 } from "lucide-react";
 import { BrandLogos } from "@/components/brand-logos";
 import { EditorialFooter } from "@/components/editorial-footer";
+import {
+  formatCancunDateTime,
+  isTodayInCancun,
+  recordLoginEvent,
+  type LoginLogRow,
+} from "@/lib/loginLogs";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
 import { safeSupabaseWrite } from "@/lib/supabaseSafeWrite";
 import {
@@ -59,6 +67,12 @@ export default function AdminPage() {
   const [savingId, setSavingId] = useState<string | null>(null);
   const [filter, setFilter] = useState<AdminFilter>("todos");
   const [refreshing, setRefreshing] = useState(false);
+  const [loginLogs, setLoginLogs] = useState<LoginLogRow[]>([]);
+  const [loginLogsError, setLoginLogsError] = useState<string | null>(null);
+  const [activityTab, setActivityTab] = useState<"general" | "usuario">("general");
+  const [activitySearch, setActivitySearch] = useState("");
+  const [activityRoleFilter, setActivityRoleFilter] = useState<string>("todos");
+  const [selectedUserKey, setSelectedUserKey] = useState<string>("");
   const [feedback, setFeedback] = useState<{
     type: "error" | "info";
     message: string;
@@ -88,6 +102,22 @@ export default function AdminPage() {
     } finally {
       setRefreshing(false);
     }
+  }, [supabase]);
+
+  const fetchLoginLogs = useCallback(async () => {
+    if (!supabase) return;
+    const { data, error } = await supabase
+      .from("login_logs")
+      .select("*")
+      .order("logged_at", { ascending: false })
+      .limit(300);
+
+    if (error) {
+      setLoginLogsError(error.message);
+      return;
+    }
+    setLoginLogsError(null);
+    setLoginLogs((data as LoginLogRow[]) ?? []);
   }, [supabase]);
 
   const fetchQuotas = useCallback(async () => {
@@ -159,7 +189,7 @@ export default function AdminPage() {
         role: "admin",
       });
 
-      await Promise.all([fetchProfiles(), fetchQuotas()]);
+      await Promise.all([fetchProfiles(), fetchQuotas(), fetchLoginLogs()]);
       if (active) {
         setLoading(false);
       }
@@ -195,6 +225,76 @@ export default function AdminPage() {
     if (filter === "todos") return profiles;
     return profiles.filter((p) => p.role === filter);
   }, [filter, profiles]);
+
+  const filteredLoginLogs = useMemo(() => {
+    const q = activitySearch.trim().toLowerCase();
+    return loginLogs.filter((log) => {
+      if (activityRoleFilter !== "todos" && log.role !== activityRoleFilter) {
+        return false;
+      }
+      if (!q) return true;
+      const name = (log.full_name ?? "").toLowerCase();
+      const mail = (log.email ?? "").toLowerCase();
+      return name.includes(q) || mail.includes(q);
+    });
+  }, [activityRoleFilter, activitySearch, loginLogs]);
+
+  const uniqueLogUsers = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        key: string;
+        name: string;
+        email: string;
+        loginCount: number;
+        firstAccess: string;
+        lastAccess: string;
+      }
+    >();
+    for (const log of loginLogs) {
+      const key = (log.email || "").toLowerCase();
+      if (!key) continue;
+      const existing = map.get(key);
+      const isLogin = log.event_type !== "logout";
+      if (!existing) {
+        map.set(key, {
+          key,
+          name: log.full_name?.trim() || log.email,
+          email: log.email,
+          loginCount: isLogin ? 1 : 0,
+          firstAccess: log.logged_at,
+          lastAccess: log.logged_at,
+        });
+      } else {
+        if (isLogin) existing.loginCount += 1;
+        if (log.logged_at < existing.firstAccess) existing.firstAccess = log.logged_at;
+        if (log.logged_at > existing.lastAccess) existing.lastAccess = log.logged_at;
+      }
+    }
+    return Array.from(map.values()).sort((a, b) =>
+      b.lastAccess.localeCompare(a.lastAccess)
+    );
+  }, [loginLogs]);
+
+  const activeUserKey = useMemo(() => {
+    if (selectedUserKey && uniqueLogUsers.some((u) => u.key === selectedUserKey)) {
+      return selectedUserKey;
+    }
+    return uniqueLogUsers[0]?.key ?? "";
+  }, [selectedUserKey, uniqueLogUsers]);
+
+  const selectedUserSummary = useMemo(
+    () => uniqueLogUsers.find((u) => u.key === activeUserKey) ?? null,
+    [activeUserKey, uniqueLogUsers]
+  );
+
+  const selectedUserLogs = useMemo(
+    () =>
+      activeUserKey
+        ? loginLogs.filter((l) => (l.email || "").toLowerCase() === activeUserKey)
+        : [],
+    [activeUserKey, loginLogs]
+  );
 
   const pendingCount = useMemo(
     () => profiles.filter((p) => p.role === "pendiente").length,
@@ -332,6 +432,15 @@ export default function AdminPage() {
 
   async function handleSignOut() {
     if (supabase) {
+      if (adminProfile) {
+        await recordLoginEvent(supabase, {
+          userId: adminProfile.id,
+          email: adminProfile.email,
+          fullName: adminProfile.nombre,
+          role: adminProfile.role,
+          eventType: "logout",
+        });
+      }
       await supabase.auth.signOut();
     }
     router.replace("/login");
@@ -740,6 +849,292 @@ export default function AdminPage() {
             </tbody>
           </table>
         </div>
+
+        {/* Registro de Accesos & Actividad (Solo Admin) */}
+        {adminProfile.role === "admin" && (
+          <section className="rounded-3xl border border-[#E7E5DE] bg-white p-5 sm:p-6 shadow-[0_2px_12px_rgba(20,20,20,0.04)] space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E7E5DE] pb-4">
+              <div>
+                <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold text-[#18181B] flex items-center gap-2">
+                  <UserCheck className="h-4 w-4 text-[#D4AF37]" />
+                  <span>Registro de Accesos &amp; Actividad (America/Cancun)</span>
+                </h2>
+                <p className="text-xs text-[#71717A] mt-0.5">
+                  Auditoría de inicios y cierres de sesión por usuario (solo visible para Admin).
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-full bg-[#EFECE4] p-1 border border-[#E7E5DE]">
+                  <button
+                    type="button"
+                    onClick={() => setActivityTab("general")}
+                    className={`rounded-full px-3.5 py-1.5 font-mono text-[10px] uppercase tracking-wider transition-all cursor-pointer ${
+                      activityTab === "general"
+                        ? "bg-[#FAF9F5] text-[#18181B] shadow-sm border border-[#E7E5DE]"
+                        : "text-[#71717A] hover:text-[#18181B]"
+                    }`}
+                  >
+                    Registro General ({loginLogs.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActivityTab("usuario")}
+                    className={`rounded-full px-3.5 py-1.5 font-mono text-[10px] uppercase tracking-wider transition-all cursor-pointer ${
+                      activityTab === "usuario"
+                        ? "bg-[#FAF9F5] text-[#18181B] shadow-sm border border-[#E7E5DE]"
+                        : "text-[#71717A] hover:text-[#18181B]"
+                    }`}
+                  >
+                    Historial por Usuario ({uniqueLogUsers.length})
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void fetchLoginLogs()}
+                  className="rounded-full border border-[#E7E5DE] bg-[#FAF9F5] p-2 text-[#52525B] hover:text-[#18181B] cursor-pointer"
+                  title="Actualizar registro de accesos"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {loginLogsError && (
+              <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+                No se pudo consultar `login_logs`: {loginLogsError}
+              </div>
+            )}
+
+            {activityTab === "general" ? (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="relative flex-1 min-w-[220px]">
+                    <Search className="h-3.5 w-3.5 text-[#71717A] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={activitySearch}
+                      onChange={(e) => setActivitySearch(e.target.value)}
+                      placeholder="Buscar por nombre o correo..."
+                      className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] pl-8 pr-3 py-2 text-xs text-[#18181B] focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
+                    />
+                  </div>
+                  <select
+                    value={activityRoleFilter}
+                    onChange={(e) => setActivityRoleFilter(e.target.value)}
+                    className="rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-2 font-mono text-[11px] uppercase tracking-wider text-[#18181B]"
+                  >
+                    <option value="todos">Todos los roles</option>
+                    {ACTIVE_ROLES.map((r) => (
+                      <option key={r} value={r}>
+                        {ROLE_META[r].label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="overflow-x-auto rounded-2xl border border-[#E7E5DE]">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-[#E7E5DE] bg-[#FAF9F5] font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                        <th className="py-2.5 px-3.5">Nombre</th>
+                        <th className="py-2.5 px-3.5">Correo</th>
+                        <th className="py-2.5 px-3.5">Rol</th>
+                        <th className="py-2.5 px-3.5">Fecha y hora (Cancún)</th>
+                        <th className="py-2.5 px-3.5">Evento</th>
+                        <th className="py-2.5 px-3.5">Estado</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E7E5DE]">
+                      {filteredLoginLogs.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="py-8 text-center text-[#71717A]">
+                            Sin registros de acceso para los filtros actuales.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredLoginLogs.map((log, idx) => {
+                          const userKey = log.email.toLowerCase();
+                          const displayName = log.full_name?.trim() || log.email;
+                          const activeToday = isTodayInCancun(log.logged_at);
+                          return (
+                            <tr
+                              key={log.id ?? `${log.email}-${log.logged_at}-${idx}`}
+                              className="hover:bg-[#FAF9F5] transition-colors"
+                            >
+                              <td className="py-2.5 px-3.5 font-medium">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedUserKey(userKey);
+                                    setActivityTab("usuario");
+                                  }}
+                                  className="text-left text-[#18181B] hover:underline font-semibold cursor-pointer"
+                                  title="Ver historial completo de este usuario"
+                                >
+                                  {displayName}
+                                </button>
+                              </td>
+                              <td className="py-2.5 px-3.5 font-mono text-[11px] text-[#52525B]">
+                                {log.email}
+                              </td>
+                              <td className="py-2.5 px-3.5 font-mono text-[11px] uppercase">
+                                {log.role || "—"}
+                              </td>
+                              <td className="py-2.5 px-3.5 font-mono text-[11px] text-[#18181B]">
+                                {formatCancunDateTime(log.logged_at)}
+                              </td>
+                              <td className="py-2.5 px-3.5">
+                                <span
+                                  className={`inline-flex rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold ${
+                                    log.event_type === "logout"
+                                      ? "bg-zinc-100 text-zinc-700 border border-zinc-200"
+                                      : "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                                  }`}
+                                >
+                                  {log.event_type === "logout"
+                                    ? "Cierre de sesión"
+                                    : "Inicio de sesión"}
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-3.5">
+                                <span
+                                  className={`inline-flex rounded-full px-2.5 py-0.5 font-mono text-[10px] ${
+                                    activeToday
+                                      ? "bg-[#FEF9C3]/80 text-[#92400E] border border-[#FDE68A] font-semibold"
+                                      : "bg-[#F6F5F0] text-[#71717A] border border-[#E7E5DE]"
+                                  }`}
+                                >
+                                  {activeToday ? "Activo hoy" : "Último acceso"}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={activeUserKey}
+                    onChange={(e) => setSelectedUserKey(e.target.value)}
+                    className="rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3.5 py-2 text-xs font-medium text-[#18181B] min-w-[240px]"
+                  >
+                    {uniqueLogUsers.length === 0 ? (
+                      <option value="">Sin usuarios registrados</option>
+                    ) : (
+                      uniqueLogUsers.map((u) => (
+                        <option key={u.key} value={u.key}>
+                          {u.name} ({u.email}) — {u.loginCount} ingreso(s)
+                        </option>
+                      ))
+                    )}
+                  </select>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {uniqueLogUsers.slice(0, 10).map((u) => (
+                      <button
+                        key={u.key}
+                        type="button"
+                        onClick={() => setSelectedUserKey(u.key)}
+                        className={`rounded-full px-3 py-1 font-mono text-[10px] border transition-colors cursor-pointer ${
+                          activeUserKey === u.key
+                            ? "bg-[#18181B] text-white border-[#18181B]"
+                            : "bg-[#FAF9F5] text-[#18181B] border-[#E7E5DE] hover:border-[#18181B]"
+                        }`}
+                      >
+                        {u.name} ({u.loginCount})
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {selectedUserSummary && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="rounded-2xl border border-[#E7E5DE] bg-[#FAF9F5] p-3.5">
+                      <p className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                        Ingresos acumulados
+                      </p>
+                      <p className="font-mono text-xl font-bold text-[#18181B] mt-1">
+                        {selectedUserSummary.loginCount}
+                      </p>
+                    </div>
+                    <div className="rounded-2xl border border-[#E7E5DE] bg-[#FAF9F5] p-3.5">
+                      <p className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                        Último acceso (Cancún)
+                      </p>
+                      <p className="font-mono text-xs font-semibold text-[#18181B] mt-1.5">
+                        {formatCancunDateTime(selectedUserSummary.lastAccess)}
+                      </p>
+                    </div>
+                    <div className="rounded-2xl border border-[#E7E5DE] bg-[#FAF9F5] p-3.5">
+                      <p className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                        Primer acceso (Cancún)
+                      </p>
+                      <p className="font-mono text-xs font-semibold text-[#18181B] mt-1.5">
+                        {formatCancunDateTime(selectedUserSummary.firstAccess)}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                <div className="overflow-x-auto rounded-2xl border border-[#E7E5DE]">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-[#E7E5DE] bg-[#FAF9F5] font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                        <th className="py-2.5 px-3.5">Fecha y hora (Cancún)</th>
+                        <th className="py-2.5 px-3.5">Evento</th>
+                        <th className="py-2.5 px-3.5">Rol</th>
+                        <th className="py-2.5 px-3.5">Zona horaria</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E7E5DE]">
+                      {selectedUserLogs.length === 0 ? (
+                        <tr>
+                          <td colSpan={4} className="py-8 text-center text-[#71717A]">
+                            Selecciona un usuario para ver su historial.
+                          </td>
+                        </tr>
+                      ) : (
+                        selectedUserLogs.map((log, idx) => (
+                          <tr key={log.id ?? `${log.logged_at}-${idx}`} className="hover:bg-[#FAF9F5]">
+                            <td className="py-2.5 px-3.5 font-mono text-[#18181B]">
+                              {formatCancunDateTime(log.logged_at)}
+                            </td>
+                            <td className="py-2.5 px-3.5">
+                              <span
+                                className={`inline-flex rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold ${
+                                  log.event_type === "logout"
+                                    ? "bg-zinc-100 text-zinc-700 border border-zinc-200"
+                                    : "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                                }`}
+                              >
+                                {log.event_type === "logout"
+                                  ? "Cierre de sesión"
+                                  : "Inicio de sesión"}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3.5 font-mono text-[11px] uppercase">
+                              {log.role || "—"}
+                            </td>
+                            <td className="py-2.5 px-3.5 font-mono text-[11px] text-[#71717A]">
+                              {log.timezone || "America/Cancun"}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </section>
+        )}
       </main>
       <EditorialFooter />
     </div>
