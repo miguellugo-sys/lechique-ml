@@ -1471,7 +1471,7 @@ export function ComandasWorkspace({
             )}
 
             {fullAccess && activeSection === "cierre" && (
-              <div className="rounded-3xl bg-white border border-[#E7E5DE] p-4 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
+              <div className="rounded-3xl bg-white border border-[#E7E5DE] p-4 shadow-[0_2px_12px_rgba(20,20,20,0.04)] print:border-0 print:p-0 print:shadow-none">
                 <CapturaCierreView
                   profile={profile}
                   initialDate={fecha}

@@ -119,7 +119,7 @@ REGLAS ESTRICTAS DE LECTURA VISUAL:
 5. "pax_totales": entero exacto de PAX TOTALES.
    - REGLA CRÍTICA DE PIE DE PÁGINA: En el reporte de Excel de Le Chique aparecen muy juntas las etiquetas "PAX TOTALES" y "Cancelaciones" (ej. "PAX TOTALES | 25 | Cancelaciones | 2").
    - El número debajo o junto a "PAX TOTALES" (ej. 25) es SIEMPRE "pax_totales", NUNCA "cancelaciones" ni "no_shows".
-6. "cancelaciones": entero exacto que corresponde ÚNICAMENTE a la celda específica de "Cancelaciones" o "No Shows". Si esa celda está vacía o en blanco, devuelve 0.
+6. "cancelaciones": entero exacto que corresponde ÚNICAMENTE a la celda específica de "Cancelaciones" o "No Shows". Si no hay un número explícito escrito junto a "Cancelaciones" / "No Shows", devuelve SIEMPRE 0. NUNCA pongas el valor de PAX TOTALES (ej. 25) en "cancelaciones".
 7. "privado": monto o conteo de PRIVADO ($500 c/u si aplica). Si no aparece, 0.
 8. "notas": cualquier observación, desglose adicional de maridajes/botellas/cortesías o mesero visible en la hoja. Si no hay, "".
 `;
@@ -202,10 +202,14 @@ REGLAS ESTRICTAS DE LECTURA VISUAL:
     const parsedTotal = normalizeMoneyAmount(parsed.total_general);
     const totalGeneral = parsedTotal > 0 ? parsedTotal : alimentos + bebidas;
     const paxTotales = Math.max(0, Math.round(Number(parsed.pax_totales) || 0));
-    const cancelaciones = Math.max(
+    let cancelaciones = Math.max(
       0,
       Math.round(Number(parsed.cancelaciones) || 0)
     );
+    // Protección adicional: si Gemini copió por error PAX TOTALES (ej. 25) en cancelaciones
+    if (paxTotales >= 10 && cancelaciones === paxTotales) {
+      cancelaciones = 0;
+    }
     const privado = normalizeMoneyAmount(parsed.privado);
     const notas = (parsed.notas ?? "").trim();
 

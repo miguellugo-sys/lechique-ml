@@ -9,12 +9,42 @@ import {
   Loader2,
   Minus,
   Plus,
+  Printer,
   Save,
   X,
 } from "lucide-react";
+import { sanitizeAllergyList, sanitizeAllergyText } from "@/lib/allergyResolver";
 import { getSupabaseClient } from "@/lib/supabase";
 import { safeSupabaseWrite } from "@/lib/supabaseSafeWrite";
 import type { DailyClosure, ShiftComanda, UserProfile } from "@/types/ops";
+
+function formatDmy(isoDate: string): string {
+  const [y, m, d] = isoDate.split("-");
+  if (!y || !m || !d) return isoDate;
+  return `${d.padStart(2, "0")}/${m.padStart(2, "0")}/${y}`;
+}
+
+function formatMoney(amount: number): string {
+  return `$${(Number(amount) || 0).toLocaleString("es-MX", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+function parseTimeToMinutes(hora?: string | null): number {
+  if (!hora) return 9999;
+  const norm = hora.toLowerCase().trim();
+  const match = norm.match(/(\d{1,2}):(\d{2})/);
+  if (!match) return 9999;
+  let hh = Number(match[1]);
+  const mm = Number(match[2]);
+  if (norm.includes("p.m") || norm.includes("pm")) {
+    if (hh < 12) hh += 12;
+  } else if (norm.includes("a.m") || norm.includes("am")) {
+    if (hh === 12) hh = 0;
+  }
+  return hh * 60 + mm;
+}
 
 interface CapturaCierreViewProps {
   profile: UserProfile;
@@ -109,6 +139,9 @@ export function CapturaCierreView({
   );
   const [pdfBanner, setPdfBanner] = useState<string | null>(null);
   const [pdfError, setPdfError] = useState<string | null>(null);
+  const [preparingPrint, setPreparingPrint] = useState(false);
+  const [printComandas, setPrintComandas] = useState<ShiftComanda[]>(comandas);
+  const printSectionRef = useRef<HTMLDivElement | null>(null);
   const skipNextLoadForDateRef = useRef<string | null>(null);
   const draftHydratedForDateRef = useRef<string | null>(null);
 
@@ -169,9 +202,14 @@ export function CapturaCierreView({
       if (data) {
         const loaded = data as DailyClosure & {
           fotos_evidencia?: string[] | null;
+          report_data?: {
+            privadoExtra?: number;
+            totalGeneralOverride?: number | null;
+            evidence_photos?: string[];
+          } | null;
         };
         const photos = parseEvidencePhotos(
-          loaded.evidence_photos,
+          loaded.evidence_photos ?? loaded.report_data?.evidence_photos,
           loaded.evidencia_url,
           loaded.fotos_evidencia
         );
@@ -179,6 +217,12 @@ export function CapturaCierreView({
           ...loaded,
           evidence_photos: photos,
         });
+        if (loaded.report_data) {
+          setPrivadoExtra(Number(loaded.report_data.privadoExtra ?? 0));
+          setTotalGeneralOverride(
+            loaded.report_data.totalGeneralOverride ?? null
+          );
+        }
       } else {
         setClosure(emptyClosure(targetFecha));
       }
@@ -450,6 +494,29 @@ export function CapturaCierreView({
         evidence_photos: photos,
         fotos_evidencia: photos,
         evidencia_url: photos.length > 0 ? JSON.stringify(photos) : null,
+        report_data: {
+          kpis,
+          staff: {
+            chef_turno: String(closure.chef_turno ?? ""),
+            gerente_turno: String(closure.gerente_turno ?? ""),
+            cocineros_a: Math.max(
+              0,
+              Math.round(Number(closure.cocineros_a) || 0)
+            ),
+            cocineros_b: Math.max(
+              0,
+              Math.round(Number(closure.cocineros_b) || 0)
+            ),
+            cocineros_c: Math.max(
+              0,
+              Math.round(Number(closure.cocineros_c) || 0)
+            ),
+          },
+          bitacora: String(closure.bitacora ?? ""),
+          privadoExtra,
+          totalGeneralOverride,
+          evidence_photos: photos,
+        },
         created_by: profile.id,
         updated_at: new Date().toISOString(),
       };
@@ -522,10 +589,84 @@ export function CapturaCierreView({
     }));
   }
 
+  async function handlePrintOfficialReport() {
+    setPreparingPrint(true);
+    const prevTitle = document.title;
+    try {
+      const { data: comandasData } = await supabase
+        .from("shift_comandas")
+        .select("*")
+        .eq("fecha", closure.fecha);
+
+      const rows = (
+        comandasData && comandasData.length > 0
+          ? (comandasData as ShiftComanda[])
+          : comandas.filter((c) => c.fecha === closure.fecha)
+      )
+        .slice()
+        .sort(
+          (a, b) => parseTimeToMinutes(a.hora) - parseTimeToMinutes(b.hora)
+        );
+
+      setPrintComandas(rows);
+
+      // Asegurar URLs firmadas para todas las fotos antes de imprimir
+      if (evidenceList.length > 0) {
+        const missing = evidenceList.filter((p) => !signedPhotoUrls[p]);
+        if (missing.length > 0) {
+          const { data: signed } = await supabase.storage
+            .from("comandas-pdfs")
+            .createSignedUrls(missing, 3600);
+          if (signed) {
+            const nextMap: Record<string, string> = {};
+            signed.forEach((entry, idx) => {
+              if (missing[idx] && entry.signedUrl) {
+                nextMap[missing[idx]] = entry.signedUrl;
+              }
+            });
+            setSignedPhotoUrls((prev) => ({ ...prev, ...nextMap }));
+          }
+        }
+      }
+
+      const [y, m, d] = closure.fecha.split("-");
+      if (y && m && d) {
+        document.title = `Cierre_Le_Chique_${d.padStart(2, "0")}_${m.padStart(
+          2,
+          "0"
+        )}_${y}`;
+      }
+
+      // Esperar renderizado de React y decodificación de todas las imágenes
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      const imgs = Array.from(
+        printSectionRef.current?.querySelectorAll("img") ?? []
+      );
+      await Promise.all(
+        imgs.map((img) => {
+          if (img.complete) {
+            return typeof img.decode === "function"
+              ? img.decode().catch(() => undefined)
+              : Promise.resolve();
+          }
+          return new Promise<void>((resolve) => {
+            img.onload = () => resolve();
+            img.onerror = () => resolve();
+          });
+        })
+      );
+
+      window.print();
+    } finally {
+      document.title = prevTitle;
+      setPreparingPrint(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       {/* Banner superior + subida PDF */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E7E5DE] pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E7E5DE] pb-4 print:hidden">
         <div className="flex flex-wrap items-center gap-3">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46] px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-wider">
             <CheckCircle2 className="h-3.5 w-3.5" />
@@ -557,20 +698,40 @@ export function CapturaCierreView({
           </label>
         </div>
 
-        <button
-          type="button"
-          disabled={saving}
-          onClick={() => void handleSaveClosure()}
-          className="rounded-full bg-[#18181B] text-white font-semibold px-5 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-[#27272A] disabled:opacity-50 transition-all shadow-lg shadow-sm flex items-center gap-1.5 cursor-pointer"
-        >
-          <Save className="h-3.5 w-3.5" />
-          <span>{saving ? "Guardando..." : "Guardar Cierre Diario"}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={preparingPrint}
+            onClick={() => void handlePrintOfficialReport()}
+            className="rounded-full border border-[#E7E5DE] bg-white text-[#18181B] font-semibold px-4 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-[#F6F5F0] disabled:opacity-50 transition-all flex items-center gap-1.5 cursor-pointer"
+          >
+            {preparingPrint ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Printer className="h-3.5 w-3.5" />
+            )}
+            <span>
+              {preparingPrint
+                ? "Preparando PDF..."
+                : "DESCARGAR / IMPRIMIR REPORTE PDF"}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => void handleSaveClosure()}
+            className="rounded-full bg-[#18181B] text-white font-semibold px-5 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-[#27272A] disabled:opacity-50 transition-all shadow-lg shadow-sm flex items-center gap-1.5 cursor-pointer"
+          >
+            <Save className="h-3.5 w-3.5" />
+            <span>{saving ? "Guardando..." : "Guardar Cierre Diario"}</span>
+          </button>
+        </div>
       </div>
 
       {/* Banner de confirmación / error del PDF */}
       {pdfBanner && (
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-900 flex items-center justify-between gap-2">
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-900 flex items-center justify-between gap-2 print:hidden">
           <span>{pdfBanner}</span>
           <button
             type="button"
@@ -583,14 +744,14 @@ export function CapturaCierreView({
       )}
 
       {pdfError && (
-        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-900 flex items-center gap-2">
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-900 flex items-center gap-2 print:hidden">
           <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
           <span>{pdfError}</span>
         </div>
       )}
 
       {/* Tarjetas KPI en vivo */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 print:hidden">
         <div className="rounded-2xl border border-[#E7E5DE] bg-white p-4 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
           <p className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
             Alimentos Neto
@@ -626,7 +787,7 @@ export function CapturaCierreView({
       </div>
 
       {/* Campos numéricos con controles - / + */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 rounded-2xl border border-[#E7E5DE] bg-white p-5 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 rounded-2xl border border-[#E7E5DE] bg-white p-5 shadow-[0_2px_12px_rgba(20,20,20,0.04)] print:hidden">
         <div className="space-y-1.5">
           <label className="block font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
             Fecha del Cierre
@@ -752,7 +913,7 @@ export function CapturaCierreView({
       </div>
 
       {/* Bitácora + Evidencia Fotográfica */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 print:hidden">
         <div className="lg:col-span-8 rounded-2xl border border-[#E7E5DE] bg-white p-5 shadow-[0_2px_12px_rgba(20,20,20,0.04)] space-y-2">
           <label className="block font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
             Bitácora de Turno
@@ -852,6 +1013,274 @@ export function CapturaCierreView({
             />
           </label>
         </div>
+      </div>
+
+      {/* Formato oficial imprimible: Cierre_Le_Chique_DD_MM_YYYY.pdf */}
+      <div
+        ref={printSectionRef}
+        className="hidden print:block bg-white text-black text-[11px] leading-tight space-y-3"
+      >
+        {/* 1. Encabezado de 3 bloques */}
+        <div className="grid grid-cols-3 items-center border border-black">
+          <div className="p-2 border-r border-black flex items-center justify-center bg-[#11131A]">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/logos/lechique.png"
+              alt="Le Chique"
+              className="h-9 w-auto object-contain brightness-0 invert"
+            />
+          </div>
+          <div className="p-2 border-r border-black text-center font-bold text-sm tracking-wide uppercase">
+            OPERACIÓN LE CHIQUE
+          </div>
+          <div className="p-2 text-center font-mono text-[10px] font-bold tracking-[0.18em] uppercase">
+            HOTEL XCARET ARTE
+          </div>
+        </div>
+
+        {/* 2. Tabla superior de indicadores del día (4 filas x 4 columnas) */}
+        <table className="w-full border-collapse border border-black text-[10px]">
+          <tbody>
+            <tr>
+              <td className="border border-black bg-neutral-100 font-bold px-2 py-1 w-[18%]">
+                FECHA:
+              </td>
+              <td className="border border-black px-2 py-1 font-mono w-[32%]">
+                {formatDmy(closure.fecha)}
+              </td>
+              <td className="border border-black bg-neutral-100 font-bold px-2 py-1 w-[20%]">
+                VENTA ALIMENTOS:
+              </td>
+              <td className="border border-black px-2 py-1 font-mono text-right w-[30%]">
+                {formatMoney(kpis.alimentosNeto)}
+              </td>
+            </tr>
+            <tr>
+              <td className="border border-black bg-neutral-100 font-bold px-2 py-1">
+                COMENSALES:
+              </td>
+              <td className="border border-black px-2 py-1 font-mono">
+                {closure.comensales_pax}
+              </td>
+              <td className="border border-black bg-neutral-100 font-bold px-2 py-1">
+                VENTA BEBIDAS:
+              </td>
+              <td className="border border-black px-2 py-1 font-mono text-right">
+                {formatMoney(kpis.bebidasNeto)}
+              </td>
+            </tr>
+            <tr>
+              <td className="border border-black bg-neutral-100 font-bold px-2 py-1">
+                NO SHOWS:
+              </td>
+              <td className="border border-black px-2 py-1 font-mono">
+                {closure.no_shows > 0 ? closure.no_shows : ""}
+              </td>
+              <td className="border border-black bg-neutral-100 font-bold px-2 py-1">
+                TOTAL VENTA:
+              </td>
+              <td className="border border-black px-2 py-1 font-mono text-right font-bold text-xs">
+                {formatMoney(kpis.ventaTotal)}
+              </td>
+            </tr>
+            <tr>
+              <td className="border border-black bg-neutral-100 font-bold px-2 py-1">
+                T. PROMEDIO:
+              </td>
+              <td className="border border-black px-2 py-1 font-mono">
+                {formatMoney(kpis.ticketPromedio)}
+              </td>
+              <td className="border border-black bg-neutral-100 font-bold px-2 py-1">
+                OCUPACIÓN:
+              </td>
+              <td className="border border-black px-2 py-1 font-mono text-right">
+                {Number(closure.ocupacion_pct || 0)}%
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+        {/* 3. Tabla de personal en turno */}
+        <table className="w-full border-collapse border border-black text-[10px]">
+          <tbody>
+            <tr>
+              <td className="border border-black bg-neutral-100 font-bold px-2 py-1 w-[18%]">
+                CHEF EN TURNO:
+              </td>
+              <td className="border border-black px-2 py-1 font-semibold uppercase w-[32%]">
+                {closure.chef_turno || "—"}
+              </td>
+              <td className="border border-black bg-neutral-100 font-bold px-2 py-1 w-[20%]">
+                GERENTE:
+              </td>
+              <td className="border border-black px-2 py-1 font-semibold uppercase w-[30%]">
+                {closure.gerente_turno || "—"}
+              </td>
+            </tr>
+            <tr>
+              <td className="border border-black bg-neutral-100 font-bold px-2 py-1">
+                COCINEROS A:
+              </td>
+              <td className="border border-black px-2 py-1 font-mono">
+                {closure.cocineros_a}
+              </td>
+              <td className="border border-black bg-neutral-100 font-bold px-2 py-1">
+                COCINEROS B:
+              </td>
+              <td className="border border-black px-2 py-1 font-mono">
+                {closure.cocineros_b}
+              </td>
+            </tr>
+            <tr>
+              <td className="border border-black bg-neutral-100 font-bold px-2 py-1">
+                COCINEROS C:
+              </td>
+              <td className="border border-black px-2 py-1 font-mono">
+                {closure.cocineros_c}
+              </td>
+              <td className="border border-black bg-neutral-100 font-bold px-2 py-1">
+                PRIVADO / NOTAS:
+              </td>
+              <td className="border border-black px-2 py-1">
+                {[
+                  privadoExtra > 0 ? `Privado ${formatMoney(privadoExtra)}` : "",
+                  closure.bitacora?.trim() || "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || "—"}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+        {/* 4. Tabla completa de operación de mesas del turno */}
+        <table className="w-full border-collapse border border-black text-[9.5px]">
+          <thead className="print:table-header-group">
+            <tr className="bg-neutral-200 font-bold uppercase">
+              <th className="border border-black px-1.5 py-1 text-left w-[12%]">
+                MESA / HORA
+              </th>
+              <th className="border border-black px-1.5 py-1 text-left w-[22%]">
+                HUÉSPED
+              </th>
+              <th className="border border-black px-1.5 py-1 text-center w-[6%]">
+                PAX
+              </th>
+              <th className="border border-black px-1.5 py-1 text-left w-[26%]">
+                OPERACIÓN
+              </th>
+              <th className="border border-black px-1.5 py-1 text-left w-[34%]">
+                CELEBRACIONES Y COMENTARIOS
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {printComandas.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={5}
+                  className="border border-black px-2 py-3 text-center text-neutral-600"
+                >
+                  Sin mesas registradas en shift_comandas para{" "}
+                  {formatDmy(closure.fecha)}.
+                </td>
+              </tr>
+            ) : (
+              printComandas.map((c) => {
+                const rawExtra = c as ShiftComanda & {
+                  allergies?: string | null;
+                  alergias?: string | null;
+                };
+                const gpsAllergies = (c.guest_profiles ?? [])
+                  .map((g) => sanitizeAllergyText(g.allergy))
+                  .filter(Boolean);
+                const directAllergies = sanitizeAllergyText(
+                  rawExtra.allergies || rawExtra.alergias
+                );
+                const listAllergies = sanitizeAllergyList(c.alergias_limpias);
+                const obsText =
+                  gpsAllergies.join(", ") ||
+                  listAllergies.join(", ") ||
+                  directAllergies;
+                const celeb = (c.celebraciones ?? "").trim();
+                const comentarios = [
+                  c.categoria,
+                  c.habitacion ? `Hab ${c.habitacion}` : "",
+                  c.notas || "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ");
+
+                return (
+                  <tr key={c.id} className="break-inside-avoid">
+                    <td className="border border-black px-1.5 py-1 align-top font-mono">
+                      <p className="font-bold">M: {c.mesa}</p>
+                      <p className="text-[8.5px]">{c.hora || "—"}</p>
+                    </td>
+                    <td className="border border-black px-1.5 py-1 align-top font-semibold">
+                      {c.huesped}
+                    </td>
+                    <td className="border border-black px-1.5 py-1 align-top text-center font-mono font-bold">
+                      {c.pax}
+                    </td>
+                    <td className="border border-black px-1.5 py-1 align-top space-y-0.5">
+                      <p>Mesero: {c.mesero || "—"}</p>
+                      {obsText && (
+                        <p className="text-[#9F1239] font-semibold">
+                          Obs: {obsText}
+                        </p>
+                      )}
+                    </td>
+                    <td className="border border-black px-1.5 py-1 align-top space-y-0.5">
+                      {celeb && (
+                        <p className="font-bold">Celeb: {celeb}</p>
+                      )}
+                      <p>Comentarios: {comentarios || "—"}</p>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+
+        {/* 5. Sección en página nueva: Evidencia fotográfica 2x2 */}
+        {evidenceList.length > 0 && (
+          <div className="break-before-page pt-2 space-y-3">
+            <div className="border-b-2 border-black pb-1.5 flex items-center justify-between">
+              <h2 className="font-bold text-xs uppercase tracking-wider">
+                EVIDENCIA FOTOGRÁFICA DE CIERRE
+              </h2>
+              <span className="font-mono text-[10px]">
+                {formatDmy(closure.fecha)} · {evidenceList.length} foto(s)
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-3.5">
+              {evidenceList.map((path, idx) => {
+                const url = signedPhotoUrls[path];
+                if (!url) return null;
+                return (
+                  <div
+                    key={`${path}-${idx}`}
+                    className="break-inside-avoid border border-neutral-300 rounded overflow-hidden bg-neutral-50"
+                  >
+                    <div className="aspect-[4/3] w-full overflow-hidden">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={url}
+                        alt={`Evidencia ${idx + 1}`}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <p className="px-2 py-1 font-mono text-[8.5px] text-neutral-600 border-t border-neutral-200">
+                      Foto {idx + 1} · {formatDmy(closure.fecha)}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       {enlargedPhotoUrl && (

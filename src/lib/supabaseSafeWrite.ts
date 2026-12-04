@@ -62,10 +62,11 @@ export async function safeSupabaseWrite(
   } = options;
 
   let working = clonePayload(payload);
+  let lastErrorMessage = "";
 
-  for (let attempt = 0; attempt < 10; attempt += 1) {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
     let data: unknown = null;
-    let error: { message: string } | null = null;
+    let error: { code?: string; message: string } | null = null;
 
     if (operation === "insert") {
       const query = select
@@ -109,13 +110,20 @@ export async function safeSupabaseWrite(
       return { data, count, error: null };
     }
 
-    const colMatch =
-      error.message.match(/Could not find the '([^']+)' column/i) ||
-      error.message.match(/column "([^"]+)" of relation/i);
+    lastErrorMessage = error.message;
+    const isMissingColError =
+      error.code === "PGRST204" ||
+      /Could not find the '([^']+)' column/i.test(error.message) ||
+      /column "([^"]+)" of relation/i.test(error.message);
 
-    if (colMatch?.[1]) {
-      working = stripColumn(working, colMatch[1]);
-      continue;
+    if (isMissingColError) {
+      const colMatch =
+        error.message.match(/Could not find the '([^']+)' column/i) ||
+        error.message.match(/column "([^"]+)" of relation/i);
+      if (colMatch?.[1]) {
+        working = stripColumn(working, colMatch[1]);
+        continue;
+      }
     }
 
     return { data: null, count: 0, error: error.message };
@@ -124,6 +132,6 @@ export async function safeSupabaseWrite(
   return {
     data: null,
     count: 0,
-    error: `No se pudo guardar en ${table} tras descartar columnas faltantes.`,
+    error: lastErrorMessage || `Error al guardar en ${table}.`,
   };
 }
