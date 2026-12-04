@@ -1,10 +1,33 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
+import { normalizeClosureRow } from "@/lib/closureNormalizer";
 import {
   formatGeminiErrorMessage,
   GeminiClientError,
   generateWithFallback,
 } from "@/lib/geminiClient";
+import { createClient } from "@/lib/supabase/server";
+import {
+  DEFAULT_TIMEZONE,
+  formatSafeDateEs,
+  getTodayInTimeZone,
+  shiftISODate,
+} from "@/lib/timezone";
+
+interface IncomingComanda {
+  fecha?: string;
+  hora?: string | null;
+  huesped?: string;
+  pax?: number;
+  mesa?: string;
+  categoria?: string;
+  alergias_limpias?: string[];
+  celebraciones?: string | null;
+  mesero?: string | null;
+  notas?: string | null;
+  cambios_menu?: unknown;
+  guest_profiles?: unknown;
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -28,12 +51,16 @@ export async function POST(req: NextRequest) {
       question?: string;
       role?: string;
       currentDate?: string;
-      comandasToday?: Array<{ pax?: number }>;
-      futurePax?: unknown[];
+      comandasToday?: IncomingComanda[];
+      futurePax?: IncomingComanda[];
       menuItems?: unknown[];
     };
 
     const isRestrictedRole = role === "cocinero" || role === "mesero";
+    const baseDate =
+      currentDate && /^\d{4}-\d{2}-\d{2}$/.test(currentDate.trim())
+        ? currentDate.trim()
+        : getTodayInTimeZone(DEFAULT_TIMEZONE);
 
     if (mode === "lucky_day") {
       const totalPaxToday = comandasToday.reduce(
@@ -48,7 +75,7 @@ Genera un impulso motivacional único ("Lucky Day") para este integrante del equ
 
 Datos del turno:
 - Puesto del integrante: ${role || "equipo"}
-- Fecha: ${currentDate}
+- Fecha: ${baseDate}
 - Volumen del día: ${totalMesasToday} mesas, ${totalPaxToday} PAX.
 ${
   isRestrictedRole
@@ -100,28 +127,160 @@ Devuelve un JSON con:
       );
     }
 
+    const yesterday = shiftISODate(baseDate, -1);
+    const end14Days = shiftISODate(baseDate, 14);
+
+    let dbComandas: IncomingComanda[] = [];
+    let dbMenuItems: unknown[] = [];
+    let closuresSummary: Array<Record<string, unknown>> = [];
+    let cashSummary: Array<Record<string, unknown>> = [];
+
+    try {
+      const supabase = await createClient();
+      if (supabase) {
+        const comandasPromise = supabase
+          .from("shift_comandas")
+          .select("*")
+          .gte("fecha", yesterday)
+          .lte("fecha", end14Days)
+          .order("fecha", { ascending: true })
+          .order("hora", { ascending: true });
+
+        const menuPromise = supabase
+          .from("menu_items")
+          .select("id, orden, seccion, platillo, activo")
+          .eq("activo", true)
+          .order("orden", { ascending: true });
+
+        const [comRes, menuRes, closuresRes, cashRes] = await Promise.all([
+          comandasPromise,
+          menuPromise,
+          !isRestrictedRole
+            ? supabase
+                .from("daily_closures")
+                .select("*")
+                .order("updated_at", { ascending: false })
+                .limit(15)
+            : Promise.resolve({ data: null }),
+          !isRestrictedRole
+            ? supabase
+                .from("daily_cash_reports")
+                .select("fecha, turno, pax_total, total_alimentos, total_bebidas, total_general")
+                .gte("fecha", yesterday)
+                .lte("fecha", end14Days)
+                .order("fecha", { ascending: true })
+            : Promise.resolve({ data: null }),
+        ]);
+
+        if (Array.isArray(comRes.data) && comRes.data.length > 0) {
+          dbComandas = comRes.data as IncomingComanda[];
+        }
+        if (Array.isArray(menuRes.data) && menuRes.data.length > 0) {
+          dbMenuItems = menuRes.data;
+        }
+        if (!isRestrictedRole && Array.isArray(closuresRes.data)) {
+          closuresSummary = (closuresRes.data as Array<Record<string, unknown>>)
+            .map(normalizeClosureRow)
+            .filter((n) => n.date.length === 10)
+            .map((n) => ({
+              fecha: n.date,
+              pax: n.pax,
+              alimentos: n.alimentos,
+              bebidas: n.bebidas,
+              total: n.total,
+              ocupacion_pct: n.ocupacion,
+              chef: n.chef,
+              gerente: n.gerente,
+              fotos_count: n.photos.length,
+            }));
+        }
+        if (!isRestrictedRole && Array.isArray(cashRes.data)) {
+          cashSummary = cashRes.data as Array<Record<string, unknown>>;
+        }
+      }
+    } catch {
+      // Fallback a los arreglos enviados desde el cliente
+    }
+
+    // Combinar comandas de DB o fallback del cliente
+    const allComandas: IncomingComanda[] =
+      dbComandas.length > 0
+        ? dbComandas
+        : [
+            ...comandasToday.map((c) => ({ ...c, fecha: c.fecha || baseDate })),
+            ...futurePax,
+          ];
+
+    const byDate = new Map<string, IncomingComanda[]>();
+    for (const c of allComandas) {
+      const d = (c.fecha ?? baseDate).slice(0, 10);
+      if (!byDate.has(d)) byDate.set(d, []);
+      byDate.get(d)!.push(c);
+    }
+
+    const horizonDates: string[] = [];
+    if (byDate.has(yesterday)) horizonDates.push(yesterday);
+    for (let offset = 0; offset <= 14; offset += 1) {
+      horizonDates.push(shiftISODate(baseDate, offset));
+    }
+
+    const dayByDaySummary = horizonDates.map((dateStr) => {
+      const rows = byDate.get(dateStr) ?? [];
+      const totalPax = rows.reduce((s, r) => s + (Number(r.pax) || 0), 0);
+      return {
+        fecha: dateStr,
+        dia: formatSafeDateEs(dateStr),
+        es_hoy: dateStr === baseDate,
+        total_pax: totalPax,
+        total_mesas: rows.length,
+        estado_carga:
+          rows.length > 0 ? "CON_RESERVAS" : "SIN_RESERVAS_CARGADAS",
+        reservas: rows.map((r) => ({
+          hora: r.hora ?? "",
+          huesped: r.huesped ?? "",
+          pax: Number(r.pax) || 0,
+          mesa: r.mesa ?? "",
+          categoria: r.categoria ?? "",
+          alergias: r.alergias_limpias ?? [],
+          celebraciones: r.celebraciones ?? "",
+          mesero: r.mesero ?? "",
+          notas: r.notas ?? "",
+          cambios_menu: r.cambios_menu ?? r.guest_profiles ?? [],
+        })),
+      };
+    });
+
+    const effectiveMenu = dbMenuItems.length > 0 ? dbMenuItems : menuItems;
+
     const systemInstruction = `
 Eres el Asistente Operativo IA de Le Chique (Guía Michelin, Riviera Maya).
-Responde en español de forma directa, ejecutiva y precisa, usando viñetas cortas y negritas para números clave.
-Fecha actual de operación: ${currentDate}.
-Rol del usuario que consulta: ${role}.
+Responde en español de forma directa, ejecutiva y precisa, usando viñetas cortas y **negritas** para números clave y fechas.
+Fecha actual de operación: ${baseDate} (${formatSafeDateEs(baseDate)}).
+Rol del usuario que consulta: ${role || "equipo"}.
 ${
   isRestrictedRole
-    ? "REGLA DE SEGURIDAD: Este usuario es cocinero o mesero. Responde ÚNICAMENTE sobre PAX del día, PAX futuros, alergias y tiempos del menú. Nunca menciones precios, ventas, caja ni datos financieros."
-    : "Puedes responder sobre PAX, mesas, horarios, alergias, cambios de menú, celebraciones y métricas operativas del turno."
+    ? "REGLA DE SEGURIDAD: Este usuario es cocinero o mesero. Responde ÚNICAMENTE sobre PAX del día, PAX futuros, alergias, celebraciones, mesas, horarios y tiempos del menú. Nunca menciones precios, ventas, caja ni datos financieros."
+    : "Puedes responder sobre PAX de hoy y próximos 14 días, mesas, horarios, alergias, cambios de menú, celebraciones, cierres diarios, caja y métricas operativas."
 }
-Basa todas tus respuestas exclusivamente en los datos reales proporcionados del sistema. Si un dato no está registrado, indícalo claramente sin inventar.
+Cuando el usuario pregunte por "hoy y próximos días" o por cualquier fecha futura, entrega el desglose real día por día de todo lo que exista en el contexto. Si un día futuro aparece como SIN_RESERVAS_CARGADAS, indícalo con claridad por fecha sin inventar datos.
 `;
 
     const contextPayload = `
-COMANDAS DEL DÍA (${currentDate}):
-${JSON.stringify(comandasToday)}
-
-PROYECCIÓN DE PAX FUTUROS:
-${JSON.stringify(futurePax)}
+RESUMEN POR DÍA (AYER + HOY ${baseDate} + PRÓXIMOS 14 DÍAS HASTA ${end14Days}):
+${JSON.stringify(dayByDaySummary)}
 
 MENÚ DEGUSTACIÓN ACTIVO:
-${JSON.stringify(menuItems)}
+${JSON.stringify(effectiveMenu)}
+${
+  !isRestrictedRole
+    ? `
+ÚLTIMOS CIERRES DIARIOS:
+${JSON.stringify(closuresSummary)}
+
+REPORTES DE CAJA DEL TURNO:
+${JSON.stringify(cashSummary)}`
+    : ""
+}
 
 PREGUNTA DEL EQUIPO:
 ${question}

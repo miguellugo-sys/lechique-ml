@@ -1,8 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Lock, Send, Sparkles, X } from "lucide-react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
+import { ChevronDown, ChevronUp, Lock, Send, Sparkles, X } from "lucide-react";
 import { getSupabaseClient } from "@/lib/supabase";
+import { getTodayInTimeZone } from "@/lib/timezone";
 import type { ActiveRole, MenuItem, ShiftComanda } from "@/types/ops";
 
 interface AssistantDrawerProps {
@@ -33,20 +41,70 @@ interface LuckyDayData {
   completed?: boolean;
 }
 
-function getLocalTodayIso(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
 const QUICK_PROMPTS = [
   "¿Cuántos PAX tenemos hoy y próximos días?",
   "Resumen de alergias y cambios de menú hoy",
   "Mesas con celebraciones o VIP",
   "Desglose de PAX por horario",
 ];
+
+function renderInlineMarkdown(line: string): ReactNode[] {
+  const parts = line.split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return (
+        <strong key={idx} className="font-semibold text-[#18181B]">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return <span key={idx}>{part}</span>;
+  });
+}
+
+function renderAssistantMarkdown(text: string): ReactNode {
+  const lines = text.split(/\r?\n/);
+  const elements: ReactNode[] = [];
+  let listItems: string[] = [];
+
+  const flushList = (keyPrefix: string) => {
+    if (listItems.length === 0) return;
+    elements.push(
+      <ul key={`${keyPrefix}-ul`} className="list-disc pl-4 space-y-1 my-1.5">
+        {listItems.map((item, idx) => (
+          <li key={idx} className="text-sm leading-relaxed text-[#18181B]">
+            {renderInlineMarkdown(item)}
+          </li>
+        ))}
+      </ul>
+    );
+    listItems = [];
+  };
+
+  lines.forEach((rawLine, idx) => {
+    const line = rawLine.trimEnd();
+    const bulletMatch = line.match(/^\s*[-*•]\s+(.+)$/);
+    if (bulletMatch) {
+      listItems.push(bulletMatch[1]);
+      return;
+    }
+
+    flushList(`line-${idx}`);
+    if (!line.trim()) {
+      elements.push(<div key={`sp-${idx}`} className="h-1.5" />);
+      return;
+    }
+
+    elements.push(
+      <p key={`p-${idx}`} className="text-sm leading-relaxed text-[#18181B]">
+        {renderInlineMarkdown(line)}
+      </p>
+    );
+  });
+
+  flushList("end");
+  return <div className="space-y-1">{elements}</div>;
+}
 
 export function AssistantDrawer({
   open,
@@ -66,10 +124,18 @@ export function AssistantDrawer({
   const [luckyData, setLuckyData] = useState<LuckyDayData | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [bubbleDismissed, setBubbleDismissed] = useState(false);
+  const [mobileLuckyExpanded, setMobileLuckyExpanded] = useState(false);
+  const [mobilePromptsExpanded, setMobilePromptsExpanded] = useState(false);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
-  const today = getLocalTodayIso();
+  const today = getTodayInTimeZone();
   const storageKey = `lechique_lucky_day_${userId}`;
   const isTodayClaimed = Boolean(luckyData && luckyData.date === today);
+
+  useEffect(() => {
+    if (!open) return;
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, loading, open]);
 
   useEffect(() => {
     let active = true;
@@ -159,6 +225,7 @@ export function AssistantDrawer({
         completed: false,
       };
       setLuckyData(payload);
+      setMobileLuckyExpanded(true);
       try {
         localStorage.setItem(storageKey, JSON.stringify(payload));
       } catch {
@@ -196,6 +263,8 @@ export function AssistantDrawer({
     };
     setMessages((prev) => [...prev, userMsg]);
     setQuestion("");
+    setMobileLuckyExpanded(false);
+    setMobilePromptsExpanded(false);
     setLoading(true);
 
     try {
@@ -251,7 +320,6 @@ export function AssistantDrawer({
     <>
       {!open && (
         <div className="fixed bottom-20 right-4 md:bottom-6 md:right-6 z-50 flex items-end gap-3 print:hidden">
-          {/* Nube pensante blanca estilo SpoonLab */}
           {!bubbleDismissed && (
             <div className="animate-bubble-float relative flex items-center gap-2">
               <div className="rounded-2xl bg-white border border-[#E7E5DE] px-4 py-2.5 text-sm text-[#18181B] shadow-xl flex items-center gap-2.5">
@@ -275,7 +343,6 @@ export function AssistantDrawer({
                 </button>
               </div>
 
-              {/* 2 circulitos escalonados de pensamiento hacia la cabeza del robot */}
               <div
                 aria-hidden="true"
                 className="flex flex-col items-end gap-1 -mr-1 pb-2"
@@ -286,14 +353,12 @@ export function AssistantDrawer({
             </div>
           )}
 
-          {/* Medallón animado del Robot Chef */}
           <button
             type="button"
             onClick={onOpen}
             className="animate-chef-float relative group cursor-pointer focus:outline-none"
             aria-label="Abrir Asistente IA Le Chique"
           >
-            {/* Halo pulsante rojo Michelin */}
             <span
               aria-hidden="true"
               className="animate-michelin-halo absolute -inset-1.5 rounded-full bg-[#E11D48]/25 blur-md group-hover:bg-[#E11D48]/45 transition-colors pointer-events-none"
@@ -306,14 +371,12 @@ export function AssistantDrawer({
                 alt="Robot Chef Asistente IA Le Chique"
                 className="w-12 h-12 object-contain scale-110 select-none group-hover:rotate-[-6deg] group-hover:scale-110 transition-transform duration-300"
               />
-              {/* Capa de parpadeo sutil alineada al visor de ojos */}
               <span
                 aria-hidden="true"
                 className="animate-chef-blink pointer-events-none absolute top-[43%] left-[31%] right-[31%] h-[3px] rounded-full bg-[#141417]/90"
               />
             </div>
 
-            {/* Punto indicador en línea */}
             <span
               aria-hidden="true"
               className="absolute top-0.5 right-0.5 flex h-3 w-3"
@@ -326,9 +389,10 @@ export function AssistantDrawer({
       )}
 
       {open && (
-        <div className="fixed inset-0 md:inset-y-0 md:left-auto md:right-0 z-50 w-full md:max-w-md bg-white text-[#18181B] md:border-l border-[#E7E5DE] flex flex-col shadow-2xl">
-          <div className="border-b border-[#E7E5DE] px-5 py-4 flex items-center justify-between bg-[#FAF9F5]">
-            <div className="flex items-center gap-3">
+        <div className="fixed inset-0 md:inset-y-0 md:left-auto md:right-0 z-50 w-full md:max-w-md h-[100dvh] bg-white text-[#18181B] md:border-l border-[#E7E5DE] flex flex-col shadow-2xl overflow-hidden">
+          {/* Cabecera fija */}
+          <div className="shrink-0 border-b border-[#E7E5DE] px-4 py-3 flex items-center justify-between bg-[#FAF9F5]">
+            <div className="flex items-center gap-3 min-w-0">
               <div className="w-9 h-9 rounded-full bg-[#141417] border border-[#E11D48]/40 overflow-hidden flex items-center justify-center shrink-0">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
@@ -337,11 +401,11 @@ export function AssistantDrawer({
                   className="w-7 h-7 object-contain scale-110 select-none"
                 />
               </div>
-              <div>
-                <p className="font-mono text-xs uppercase tracking-[0.18em] font-semibold text-[#18181B]">
+              <div className="min-w-0">
+                <p className="font-mono text-xs uppercase tracking-[0.18em] font-semibold text-[#18181B] truncate">
                   Asistente IA · Le Chique
                 </p>
-                <p className="font-mono text-[10px] text-[#71717A] uppercase">
+                <p className="font-mono text-[10px] text-[#71717A] uppercase truncate">
                   {role} · {currentDate}
                 </p>
               </div>
@@ -349,25 +413,43 @@ export function AssistantDrawer({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-full hover:bg-[#EFECE4] text-[#71717A] hover:text-[#18181B] cursor-pointer transition-colors"
+              className="p-1.5 rounded-full hover:bg-[#EFECE4] text-[#71717A] hover:text-[#18181B] cursor-pointer transition-colors shrink-0"
               aria-label="Cerrar asistente"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
 
-          <div className="p-4 border-b border-[#E7E5DE] bg-[#FAF9F5] space-y-3">
+          {/* Bloque superior compacto/colapsable en móvil */}
+          <div className="shrink-0 px-4 py-2.5 border-b border-[#E7E5DE] bg-[#FAF9F5] space-y-2">
             {isTodayClaimed ? (
-              <div className="w-full rounded-full border border-[#FDE68A] bg-[#FEF9C3]/70 text-[#92400E] py-2 px-4 text-xs font-semibold tracking-wide flex items-center justify-center gap-2">
-                <Lock className="h-3.5 w-3.5 shrink-0" />
-                <span>Suerte de hoy reclamada · Vuelve mañana por una nueva</span>
+              <div className="flex items-center justify-between gap-2 rounded-full border border-[#FDE68A] bg-[#FEF9C3]/70 text-[#92400E] py-1.5 px-3 text-[11px] font-semibold">
+                <span className="inline-flex items-center gap-1.5 truncate">
+                  <Lock className="h-3 w-3 shrink-0" />
+                  <span className="truncate">
+                    Lucky #{String(luckyData?.lucky_number ?? "").padStart(2, "0")} ·{" "}
+                    {luckyData?.power_word}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMobileLuckyExpanded((v) => !v)}
+                  className="md:hidden inline-flex items-center gap-1 font-mono text-[10px] uppercase shrink-0 underline cursor-pointer"
+                >
+                  <span>{mobileLuckyExpanded ? "Ocultar" : "Ver Lucky Day"}</span>
+                  {mobileLuckyExpanded ? (
+                    <ChevronUp className="h-3 w-3" />
+                  ) : (
+                    <ChevronDown className="h-3 w-3" />
+                  )}
+                </button>
               </div>
             ) : (
               <button
                 type="button"
                 disabled={luckyLoading}
                 onClick={() => void handleLuckyDay()}
-                className="w-full rounded-full bg-[#18181B] text-white hover:bg-[#27272A] disabled:opacity-60 py-2.5 px-4 font-mono text-xs font-semibold uppercase tracking-wide flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
+                className="w-full rounded-full bg-[#18181B] text-white hover:bg-[#27272A] disabled:opacity-60 py-2 px-4 font-mono text-[11px] font-semibold uppercase tracking-wide flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
               >
                 <Sparkles className="h-3.5 w-3.5" />
                 <span>
@@ -379,20 +461,24 @@ export function AssistantDrawer({
             )}
 
             {luckyData && (
-              <div className="rounded-2xl border border-[#E7E5DE] bg-white p-4 space-y-3 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
+              <div
+                className={`${
+                  mobileLuckyExpanded ? "block" : "hidden md:block"
+                } rounded-2xl border border-[#E7E5DE] bg-white p-3 space-y-2 shadow-[0_2px_12px_rgba(20,20,20,0.04)]`}
+              >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="rounded-full bg-[#FEF9C3]/60 text-[#92400E] border border-[#FDE68A] font-mono text-xs font-semibold uppercase tracking-wide px-2.5 py-0.5">
+                    <span className="rounded-full bg-[#FEF9C3]/60 text-[#92400E] border border-[#FDE68A] font-mono text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5">
                       {luckyData.power_word}
                     </span>
-                    <span className="font-mono text-xs text-[#71717A]">
+                    <span className="font-mono text-[10px] text-[#71717A]">
                       {luckyData.date}
                     </span>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3.5 border-y border-[#E7E5DE] py-2.5">
-                  <div className="rounded-xl bg-[#18181B] text-white font-mono text-3xl font-bold px-3.5 py-1.5 tabular-nums shrink-0">
+                <div className="flex items-center gap-3 border-y border-[#E7E5DE] py-2">
+                  <div className="rounded-xl bg-[#18181B] text-white font-mono text-2xl font-bold px-3 py-1 tabular-nums shrink-0">
                     {String(luckyData.lucky_number).padStart(2, "0")}
                   </div>
                   <p className="text-xs text-[#52525B] leading-snug">
@@ -404,14 +490,14 @@ export function AssistantDrawer({
                   &ldquo;{luckyData.motivational_quote}&rdquo;
                 </p>
 
-                <div className="rounded-xl bg-[#F6F5F0] border border-[#E7E5DE] p-3 space-y-2">
+                <div className="rounded-xl bg-[#F6F5F0] border border-[#E7E5DE] p-2.5 space-y-1.5">
                   <p className="font-mono text-[9px] uppercase tracking-widest text-[#71717A]">
                     Misión del Día
                   </p>
                   <p className="text-xs text-[#18181B] leading-snug">
                     {luckyData.daily_mission}
                   </p>
-                  <label className="inline-flex items-center gap-2 pt-1 font-mono text-[10px] uppercase tracking-wider cursor-pointer select-none">
+                  <label className="inline-flex items-center gap-2 pt-0.5 font-mono text-[10px] uppercase tracking-wider cursor-pointer select-none">
                     <input
                       type="checkbox"
                       checked={Boolean(luckyData.completed)}
@@ -432,14 +518,40 @@ export function AssistantDrawer({
               </div>
             )}
 
-            <div className="flex flex-wrap gap-1.5">
+            {/* Sugerencias rápidas: colapsables en móvil cuando ya hay mensajes */}
+            {messages.length > 0 && (
+              <div className="md:hidden flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setMobilePromptsExpanded((v) => !v)}
+                  className="font-mono text-[10px] uppercase tracking-wider text-[#71717A] hover:text-[#18181B] inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <span>
+                    {mobilePromptsExpanded ? "Ocultar sugerencias" : "Sugerencias"}
+                  </span>
+                  {mobilePromptsExpanded ? (
+                    <ChevronUp className="h-3 w-3" />
+                  ) : (
+                    <ChevronDown className="h-3 w-3" />
+                  )}
+                </button>
+              </div>
+            )}
+
+            <div
+              className={`${
+                messages.length === 0 || mobilePromptsExpanded
+                  ? "flex"
+                  : "hidden md:flex"
+              } flex-wrap gap-1.5`}
+            >
               {QUICK_PROMPTS.map((q) => (
                 <button
                   key={q}
                   type="button"
                   disabled={loading}
                   onClick={() => void askAssistant(q)}
-                  className="rounded-full border border-[#E7E5DE] bg-white px-3 py-1 font-mono text-[10px] text-[#52525B] hover:border-[#18181B] hover:text-[#18181B] transition-all cursor-pointer"
+                  className="rounded-full border border-[#E7E5DE] bg-white px-2.5 py-1 font-mono text-[10px] text-[#52525B] hover:border-[#18181B] hover:text-[#18181B] transition-all cursor-pointer"
                 >
                   {q}
                 </button>
@@ -447,23 +559,25 @@ export function AssistantDrawer({
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#F6F5F0]">
+          {/* Área de conversación que ocupa todo el espacio disponible */}
+          <div className="flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-4 space-y-3 bg-[#F6F5F0]">
             {messages.length === 0 ? (
-              <p className="text-xs text-[#71717A]">
-                Consulta en tiempo real sobre PAX, alergias, mesas, tiempos del
-                menú o prueba tu suerte con Lucky Day.
+              <p className="text-sm text-[#71717A] leading-relaxed">
+                Consulta en tiempo real sobre PAX de hoy y próximos días,
+                alergias, mesas, tiempos del menú o prueba tu suerte con Lucky
+                Day.
               </p>
             ) : (
               messages.map((m) =>
                 m.sender === "user" ? (
                   <div
                     key={m.id}
-                    className="rounded-2xl p-3.5 text-xs whitespace-pre-wrap leading-relaxed bg-[#18181B] text-white ml-8 font-medium shadow-sm"
+                    className="rounded-2xl px-4 py-3 text-sm whitespace-pre-wrap leading-relaxed bg-[#18181B] text-white ml-8 font-medium shadow-sm"
                   >
                     {m.text}
                   </div>
                 ) : (
-                  <div key={m.id} className="flex items-start gap-2.5 mr-4">
+                  <div key={m.id} className="flex items-start gap-2.5 mr-2">
                     <div className="w-8 h-8 rounded-full bg-[#141417] border border-[#E11D48]/35 overflow-hidden flex items-center justify-center shrink-0 mt-0.5">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
@@ -472,8 +586,8 @@ export function AssistantDrawer({
                         className="w-6 h-6 object-contain scale-110 select-none"
                       />
                     </div>
-                    <div className="flex-1 rounded-2xl p-3.5 text-xs whitespace-pre-wrap leading-relaxed bg-white border border-[#E7E5DE] text-[#18181B] shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
-                      {m.text}
+                    <div className="flex-1 min-w-0 rounded-2xl px-4 py-3 bg-white border border-[#E7E5DE] text-[#18181B] shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
+                      {renderAssistantMarkdown(m.text)}
                     </div>
                   </div>
                 )
@@ -481,21 +595,22 @@ export function AssistantDrawer({
             )}
             {loading && (
               <p className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
-                Consultando turno con Gemini...
+                Consultando turno y próximos días con Gemini...
               </p>
             )}
+            <div ref={messagesEndRef} />
           </div>
 
           <form
             onSubmit={handleSubmit}
-            className="border-t border-[#E7E5DE] p-3.5 flex items-center gap-2 bg-white"
+            className="shrink-0 border-t border-[#E7E5DE] p-3 flex items-center gap-2 bg-white"
           >
             <input
               type="text"
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
               placeholder="Pregunta sobre PAX, alergias o menú..."
-              className="flex-1 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3.5 py-2.5 text-xs text-[#18181B] placeholder:text-[#A1A1AA] focus:outline-none focus:ring-2 focus:ring-[#18181B]/15 focus:border-[#18181B]"
+              className="flex-1 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3.5 py-2.5 text-sm text-[#18181B] placeholder:text-[#A1A1AA] focus:outline-none focus:ring-2 focus:ring-[#18181B]/15 focus:border-[#18181B]"
             />
             <button
               type="submit"
@@ -503,7 +618,7 @@ export function AssistantDrawer({
               className="rounded-xl bg-[#18181B] text-white px-3.5 py-2.5 hover:bg-[#27272A] disabled:opacity-40 cursor-pointer transition-all"
               aria-label="Enviar pregunta"
             >
-              <Send className="h-3.5 w-3.5" />
+              <Send className="h-4 w-4" />
             </button>
           </form>
         </div>

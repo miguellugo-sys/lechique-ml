@@ -9,7 +9,7 @@ import {
   Lock,
   UserPlus,
 } from "lucide-react";
-import { BrandLogos } from "@/components/brand-logos";
+import { BrandLogos, MlMonogramLogo } from "@/components/brand-logos";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
   DEFAULT_ROLE_QUOTAS,
@@ -271,12 +271,7 @@ export function LoginForm({
           <div className="relative z-10 flex flex-col items-center text-center gap-6">
             <div className="animate-ml-heartbeat">
               <div className="animate-ml-glow-blink relative flex flex-col items-center justify-center rounded-3xl border border-white/15 bg-white/[0.04] px-10 py-8 shadow-[0_0_50px_rgba(244,241,234,0.12)] backdrop-blur-md">
-                <span className="text-6xl sm:text-7xl font-bold tracking-[0.22em] text-[#F4F1EA] select-none pl-[0.22em]">
-                  ML
-                </span>
-                <span className="mt-1 font-mono text-[10px] uppercase tracking-[0.35em] text-white/60">
-                  by ML
-                </span>
+                <MlMonogramLogo variant="dark" size="lg" showByLabel />
               </div>
             </div>
 
@@ -306,7 +301,7 @@ export function LoginForm({
       )}
 
       {!loginSuccessTransition && (
-        <div className="min-h-screen w-full bg-[#FAF9F5] text-[#18181B] grid grid-cols-1 lg:grid-cols-2">
+        <div className="min-h-screen w-full overflow-x-hidden bg-[#FAF9F5] text-[#18181B] grid grid-cols-1 lg:grid-cols-2">
       {/* Mitad Izquierda Editorial (oculta en móvil, visible en desktop) */}
       <div className="relative hidden lg:flex flex-col justify-between p-10 bg-[#18181B] text-white overflow-hidden">
         {activeBg && (
@@ -348,13 +343,11 @@ export function LoginForm({
 
       {/* Mitad Derecha Formulario Minimalista */}
       <div className="flex flex-col justify-between p-6 sm:p-10 lg:p-14 bg-[#FAF9F5]">
-        <div className="flex items-center justify-between lg:hidden">
-          <div className="bg-[#18181B] rounded-2xl px-3.5 py-2">
+        <div className="flex items-center justify-between gap-2 lg:hidden">
+          <div className="bg-[#18181B] rounded-2xl px-3.5 py-2 min-w-0">
             <BrandLogos variant="dark" />
           </div>
-          <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#71717A]">
-            by ML
-          </span>
+          <MlMonogramLogo variant="light" size="sm" showByLabel />
         </div>
 
         <div className="my-auto mx-auto w-full max-w-md space-y-6 py-8">
@@ -567,9 +560,9 @@ export function LoginForm({
           )}
         </div>
 
-        <div className="border-t border-[#E7E5DE] pt-4 flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.2em] text-[#71717A]">
-          <span>LE CHIQUE // STUDIO CULINARIO</span>
-          <span className="text-[#18181B] font-semibold">by ML</span>
+        <div className="border-t border-[#E7E5DE] pt-4 flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-[#71717A]">
+          <span className="truncate">LE CHIQUE // STUDIO CULINARIO</span>
+          <MlMonogramLogo variant="light" size="sm" showByLabel />
         </div>
       </div>
     </div>
