@@ -19,6 +19,7 @@ import {
 import { BrandLogos } from "@/components/brand-logos";
 import { EditorialFooter } from "@/components/editorial-footer";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
+import { safeSupabaseWrite } from "@/lib/supabaseSafeWrite";
 import {
   canManageQuotas,
   DEFAULT_ROLE_QUOTAS,
@@ -226,18 +227,27 @@ export default function AdminPage() {
     setFeedback(null);
     try {
       const normalized = mergeRoleQuotas(draftQuotas);
-      const { error } = await supabase.from("app_settings").upsert(
-        {
+      const valueWithAudit = {
+        ...normalized,
+        updated_by_id: adminProfile.id,
+        updated_by_email: adminProfile.email,
+        updated_by_name: adminProfile.nombre ?? adminProfile.email,
+      };
+      const { error } = await safeSupabaseWrite(supabase, {
+        table: "app_settings",
+        operation: "upsert",
+        onConflict: "key",
+        payload: {
           key: "role_quotas",
-          value: normalized,
+          value: valueWithAudit,
           updated_by: adminProfile.id,
+          updated_by_name: adminProfile.nombre ?? adminProfile.email,
           updated_at: new Date().toISOString(),
         },
-        { onConflict: "key" }
-      );
+      });
 
       if (error) {
-        setFeedback({ type: "error", message: error.message });
+        setFeedback({ type: "error", message: error });
         return;
       }
 
