@@ -8,7 +8,10 @@ import {
   ArrowLeft,
   CheckCircle2,
   LogOut,
+  Minus,
+  Plus,
   RefreshCw,
+  Save,
   Shield,
   Users,
   X,
@@ -16,7 +19,13 @@ import {
 import { BrandLogos } from "@/components/brand-logos";
 import { EditorialFooter } from "@/components/editorial-footer";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
-import { ROLE_META } from "@/lib/roles";
+import {
+  canManageQuotas,
+  DEFAULT_ROLE_QUOTAS,
+  mergeRoleQuotas,
+  ROLE_META,
+  type RoleQuotas,
+} from "@/lib/roles";
 import {
   ACTIVE_ROLES,
   REQUESTABLE_ROLES,
@@ -43,6 +52,9 @@ export default function AdminPage() {
   const [adminProfile, setAdminProfile] = useState<UserProfile | null>(null);
   const [profiles, setProfiles] = useState<ProfileRow[]>([]);
   const [draftRoles, setDraftRoles] = useState<Record<string, AppRole>>({});
+  const [roleQuotas, setRoleQuotas] = useState<RoleQuotas>(DEFAULT_ROLE_QUOTAS);
+  const [draftQuotas, setDraftQuotas] = useState<RoleQuotas>(DEFAULT_ROLE_QUOTAS);
+  const [savingQuotas, setSavingQuotas] = useState(false);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [filter, setFilter] = useState<AdminFilter>("todos");
   const [refreshing, setRefreshing] = useState(false);
@@ -74,6 +86,26 @@ export default function AdminPage() {
       setDraftRoles(nextDrafts);
     } finally {
       setRefreshing(false);
+    }
+  }, [supabase]);
+
+  const fetchQuotas = useCallback(async () => {
+    if (!supabase) return;
+    const { data, error } = await supabase
+      .from("app_settings")
+      .select("value")
+      .eq("key", "role_quotas")
+      .maybeSingle();
+
+    if (!error && data?.value) {
+      const merged = mergeRoleQuotas(
+        data.value as Partial<Record<string, unknown>>
+      );
+      setRoleQuotas(merged);
+      setDraftQuotas(merged);
+    } else {
+      setRoleQuotas(DEFAULT_ROLE_QUOTAS);
+      setDraftQuotas(DEFAULT_ROLE_QUOTAS);
     }
   }, [supabase]);
 
@@ -126,7 +158,7 @@ export default function AdminPage() {
         role: "admin",
       });
 
-      await fetchProfiles();
+      await Promise.all([fetchProfiles(), fetchQuotas()]);
       if (active) {
         setLoading(false);
       }
@@ -137,7 +169,7 @@ export default function AdminPage() {
     return () => {
       active = false;
     };
-  }, [fetchProfiles, router, supabase]);
+  }, [fetchProfiles, fetchQuotas, router, supabase]);
 
   useEffect(() => {
     if (!supabase || !adminProfile) return;
@@ -188,32 +220,63 @@ export default function AdminPage() {
     return { admin, hostess, gerenteCapitan, sousChef, cocinero, mesero };
   }, [profiles]);
 
+  async function handleSaveQuotas() {
+    if (!supabase || !adminProfile || !canManageQuotas(adminProfile.role)) return;
+    setSavingQuotas(true);
+    setFeedback(null);
+    try {
+      const normalized = mergeRoleQuotas(draftQuotas);
+      const { error } = await supabase.from("app_settings").upsert(
+        {
+          key: "role_quotas",
+          value: normalized,
+          updated_by: adminProfile.id,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "key" }
+      );
+
+      if (error) {
+        setFeedback({ type: "error", message: error.message });
+        return;
+      }
+
+      setRoleQuotas(normalized);
+      setDraftQuotas(normalized);
+      await supabase.from("audit_logs").insert({
+        actor_id: adminProfile.id,
+        actor_email: adminProfile.email,
+        actor_role: "admin",
+        action: "app_settings.role_quotas_updated",
+        entity: "app_settings",
+        entity_id: "role_quotas",
+        details: normalized,
+      });
+      setFeedback({
+        type: "info",
+        message: "Cupos por puesto guardados correctamente en Supabase.",
+      });
+    } finally {
+      setSavingQuotas(false);
+    }
+  }
+
   async function handleSaveRole(target: ProfileRow) {
     if (!supabase || !adminProfile) return;
     if (target.role === "admin") return;
     const nextRole = draftRoles[target.id] ?? target.role;
     if (nextRole === "admin" || nextRole === target.role) return;
 
-    if (nextRole === "hostess" && quotaCounts.hostess >= 2) {
-      setFeedback({
-        type: "error",
-        message: "Cupo máximo alcanzado para Hostess (2/2).",
-      });
-      return;
-    }
-    if (nextRole === "gerente_capitan" && quotaCounts.gerenteCapitan >= 3) {
-      setFeedback({
-        type: "error",
-        message: "Cupo máximo alcanzado para Gerentes / Capitanes (3/3).",
-      });
-      return;
-    }
-    if (nextRole === "sous_chef" && quotaCounts.sousChef >= 2) {
-      setFeedback({
-        type: "error",
-        message: "Cupo máximo alcanzado para Sous Chef (2/2).",
-      });
-      return;
+    if (nextRole !== "pendiente") {
+      const currentCount = profiles.filter((p) => p.role === nextRole).length;
+      const maxQuota = roleQuotas[nextRole];
+      if (currentCount >= maxQuota) {
+        setFeedback({
+          type: "error",
+          message: `Cupo máximo alcanzado para ${ROLE_META[nextRole].label} (${currentCount}/${maxQuota}). Ajusta los cupos arriba si deseas ampliar el límite.`,
+        });
+        return;
+      }
     }
 
     setSavingId(target.id);
@@ -323,7 +386,7 @@ export default function AdminPage() {
               ADMIN
             </span>
             <span className="font-mono text-xl font-semibold tabular-nums">
-              {quotaCounts.admin}/1
+              {quotaCounts.admin}/{roleQuotas.admin}
             </span>
           </div>
           <div className="rounded-2xl border border-[#E7E5DE] bg-white px-4 py-3.5 flex items-baseline justify-between shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
@@ -331,7 +394,7 @@ export default function AdminPage() {
               HOSTESS
             </span>
             <span className="font-mono text-xl font-semibold tabular-nums text-[#18181B]">
-              {quotaCounts.hostess}/2
+              {quotaCounts.hostess}/{roleQuotas.hostess}
             </span>
           </div>
           <div className="rounded-2xl border border-[#E7E5DE] bg-white px-4 py-3.5 flex items-baseline justify-between shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
@@ -339,7 +402,7 @@ export default function AdminPage() {
               GERENTES / CAPITANES
             </span>
             <span className="font-mono text-xl font-semibold tabular-nums text-[#18181B]">
-              {quotaCounts.gerenteCapitan}/3
+              {quotaCounts.gerenteCapitan}/{roleQuotas.gerente_capitan}
             </span>
           </div>
           <div className="rounded-2xl border border-indigo-200 bg-indigo-50/50 px-4 py-3.5 flex items-baseline justify-between shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
@@ -347,7 +410,7 @@ export default function AdminPage() {
               SOUS CHEF
             </span>
             <span className="font-mono text-xl font-semibold tabular-nums text-indigo-900">
-              {quotaCounts.sousChef}/2
+              {quotaCounts.sousChef}/{roleQuotas.sous_chef}
             </span>
           </div>
           <div className="rounded-2xl border border-[#E7E5DE] bg-white px-4 py-3.5 flex items-baseline justify-between shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
@@ -355,7 +418,7 @@ export default function AdminPage() {
               COCINEROS
             </span>
             <span className="font-mono text-xl font-semibold tabular-nums text-[#18181B]">
-              {quotaCounts.cocinero}
+              {quotaCounts.cocinero}/{roleQuotas.cocinero}
             </span>
           </div>
           <div className="rounded-2xl border border-[#E7E5DE] bg-white px-4 py-3.5 flex items-baseline justify-between shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
@@ -363,11 +426,100 @@ export default function AdminPage() {
               MESEROS
             </span>
             <span className="font-mono text-xl font-semibold tabular-nums text-[#18181B]">
-              {quotaCounts.mesero}
+              {quotaCounts.mesero}/{roleQuotas.mesero}
             </span>
           </div>
         </div>
       </section>
+
+      {/* Control de Cupos por Puesto (solo Admin) */}
+      {canManageQuotas(adminProfile.role) && (
+        <section className="px-6 pt-4">
+          <div className="rounded-2xl border border-[#E7E5DE] bg-white p-4 shadow-[0_2px_12px_rgba(20,20,20,0.04)] space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-xs font-semibold uppercase tracking-wide text-[#18181B]">
+                  Control de Cupos por Puesto
+                </h2>
+                <p className="text-xs text-[#71717A]">
+                  Ajusta el límite máximo de usuarios activos por rol en tiempo
+                  real.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={savingQuotas}
+                onClick={() => void handleSaveQuotas()}
+                className="rounded-xl bg-[#18181B] text-white hover:bg-[#27272A] disabled:opacity-50 px-4 py-2 text-xs font-semibold tracking-wide flex items-center gap-1.5 cursor-pointer transition-all"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>{savingQuotas ? "Guardando..." : "GUARDAR CUPOS"}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+              {ACTIVE_ROLES.map((r) => {
+                const currentLimit = draftQuotas[r];
+                const minLimit = r === "admin" ? 1 : 0;
+                return (
+                  <div
+                    key={r}
+                    className="rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] p-2.5 space-y-1.5"
+                  >
+                    <p className="text-xs font-semibold text-[#18181B] truncate">
+                      {ROLE_META[r].label}
+                    </p>
+                    <div className="flex items-center justify-between gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraftQuotas((prev) => ({
+                            ...prev,
+                            [r]: Math.max(minLimit, prev[r] - 1),
+                          }))
+                        }
+                        className="h-7 w-7 rounded-lg border border-[#E7E5DE] bg-white text-[#18181B] hover:bg-[#EFECE4] flex items-center justify-center cursor-pointer"
+                        aria-label={`Reducir cupo de ${ROLE_META[r].label}`}
+                      >
+                        <Minus className="h-3 w-3" />
+                      </button>
+                      <input
+                        type="number"
+                        min={minLimit}
+                        max={99}
+                        value={currentLimit}
+                        onChange={(e) =>
+                          setDraftQuotas((prev) => ({
+                            ...prev,
+                            [r]: Math.max(
+                              minLimit,
+                              Math.min(99, Number(e.target.value) || 0)
+                            ),
+                          }))
+                        }
+                        className="w-12 rounded-lg border border-[#E7E5DE] bg-white py-1 text-center font-mono text-sm font-bold text-[#18181B] tabular-nums focus:outline-none focus:border-[#18181B]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraftQuotas((prev) => ({
+                            ...prev,
+                            [r]: Math.min(99, prev[r] + 1),
+                          }))
+                        }
+                        className="h-7 w-7 rounded-lg border border-[#E7E5DE] bg-white text-[#18181B] hover:bg-[#EFECE4] flex items-center justify-center cursor-pointer"
+                        aria-label={`Aumentar cupo de ${ROLE_META[r].label}`}
+                      >
+                        <Plus className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Filter Bar */}
       <section className="px-6 pt-5 flex flex-wrap items-center justify-between gap-4">

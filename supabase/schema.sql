@@ -383,3 +383,41 @@ create policy "Roles operativos suben PDFs"
         and p.role in ('admin', 'gerente_capitan', 'sous_chef', 'hostess')
     )
   );
+
+-- 9. Configuración dinámica de la app (cupos por rol, etc.)
+create table if not exists public.app_settings (
+  key text primary key,
+  value jsonb not null default '{}'::jsonb,
+  updated_by uuid references auth.users(id),
+  updated_at timestamptz not null default now()
+);
+
+alter table public.app_settings enable row level security;
+
+create policy "Lectura pública de app_settings"
+  on public.app_settings for select
+  to anon, authenticated
+  using (true);
+
+create policy "Admin escribe app_settings"
+  on public.app_settings for all
+  to authenticated
+  using (
+    exists (
+      select 1 from public.profiles p
+      where p.id = auth.uid() and p.role = 'admin'
+    )
+  )
+  with check (
+    exists (
+      select 1 from public.profiles p
+      where p.id = auth.uid() and p.role = 'admin'
+    )
+  );
+
+insert into public.app_settings (key, value)
+values (
+  'role_quotas',
+  '{"admin":1,"sous_chef":1,"gerente_capitan":3,"hostess":2,"cocinero":15,"mesero":15}'::jsonb
+)
+on conflict (key) do nothing;

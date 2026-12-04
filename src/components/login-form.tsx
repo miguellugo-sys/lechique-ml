@@ -11,7 +11,13 @@ import {
 } from "lucide-react";
 import { BrandLogos } from "@/components/brand-logos";
 import { getSupabaseClient } from "@/lib/supabase";
-import { isActiveRole, ROLE_META } from "@/lib/roles";
+import {
+  DEFAULT_ROLE_QUOTAS,
+  isActiveRole,
+  mergeRoleQuotas,
+  ROLE_META,
+  type RoleQuotas,
+} from "@/lib/roles";
 import { REQUESTABLE_ROLES, type RequestableRole } from "@/types/ops";
 
 interface LoginFormProps {
@@ -46,8 +52,35 @@ export function LoginForm({
 
   const [loading, setLoading] = useState(false);
   const [loginSuccessTransition, setLoginSuccessTransition] = useState(false);
+  const [roleQuotas, setRoleQuotas] = useState<RoleQuotas>(DEFAULT_ROLE_QUOTAS);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isConfigured) return;
+    let active = true;
+    async function loadQuotas() {
+      try {
+        const supabase = getSupabaseClient();
+        const { data } = await supabase
+          .from("app_settings")
+          .select("value")
+          .eq("key", "role_quotas")
+          .maybeSingle();
+        if (active && data?.value) {
+          setRoleQuotas(
+            mergeRoleQuotas(data.value as Partial<Record<string, unknown>>)
+          );
+        }
+      } catch {
+        // Respaldo con DEFAULT_ROLE_QUOTAS
+      }
+    }
+    void loadQuotas();
+    return () => {
+      active = false;
+    };
+  }, [isConfigured]);
 
   useEffect(() => {
     if (!loginSuccessTransition) return;
@@ -144,6 +177,23 @@ export function LoginForm({
     setLoading(true);
     try {
       const supabase = getSupabaseClient();
+      const { count: roleCount, error: countError } = await supabase
+        .from("profiles")
+        .select("id", { count: "exact", head: true })
+        .eq("role", requestedRole);
+
+      const maxForRole = roleQuotas[requestedRole];
+      if (
+        !countError &&
+        typeof roleCount === "number" &&
+        roleCount >= maxForRole
+      ) {
+        setError(
+          `El cupo para ${ROLE_META[requestedRole].label} (${roleCount}/${maxForRole}) está completo. Contacta a Administración.`
+        );
+        return;
+      }
+
       const { data, error: signUpError } = await supabase.auth.signUp({
         email: regEmail.trim(),
         password: regPassword,

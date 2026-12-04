@@ -7,6 +7,32 @@ import {
   type Turno,
 } from "@/types/ops";
 
+export type RoleQuotas = Record<ActiveRole, number>;
+
+export const DEFAULT_ROLE_QUOTAS: RoleQuotas = {
+  admin: 1,
+  sous_chef: 1,
+  gerente_capitan: 3,
+  hostess: 2,
+  cocinero: 15,
+  mesero: 15,
+};
+
+export function mergeRoleQuotas(
+  raw?: Partial<Record<string, unknown>> | null
+): RoleQuotas {
+  const next: RoleQuotas = { ...DEFAULT_ROLE_QUOTAS };
+  if (!raw || typeof raw !== "object") return next;
+
+  for (const role of ACTIVE_ROLES) {
+    const val = Number(raw[role]);
+    if (Number.isFinite(val) && val >= 0) {
+      next[role] = role === "admin" ? Math.max(1, Math.round(val)) : Math.round(val);
+    }
+  }
+  return next;
+}
+
 export const ROLE_META: Record<
   AppRole,
   {
@@ -77,20 +103,31 @@ export function isAppRole(value: unknown): value is AppRole {
   );
 }
 
+export function isAdminRole(role: ActiveRole): boolean {
+  return role === "admin";
+}
+
 export function isLeadershipRole(role: ActiveRole): boolean {
-  return (
-    role === "admin" || role === "gerente_capitan" || role === "sous_chef"
-  );
+  if (role === "admin") return true;
+  return role === "gerente_capitan" || role === "sous_chef";
 }
 
 export function isRestrictedPaxRole(role: ActiveRole): boolean {
+  if (role === "admin") return false;
   return role === "cocinero" || role === "mesero";
 }
 
 export function hasFullComandasAccess(role: ActiveRole): boolean {
+  if (role === "admin") return true;
   return isLeadershipRole(role) || role === "hostess";
 }
 
 export function canDeleteComanda(role: ActiveRole): boolean {
+  if (role === "admin") return true;
   return isLeadershipRole(role);
+}
+
+export function canManageQuotas(role: ActiveRole): boolean {
+  if (role === "admin") return true;
+  return false;
 }
