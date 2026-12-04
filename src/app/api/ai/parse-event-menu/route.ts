@@ -93,10 +93,7 @@ ${rawText ? `\nTEXTO DEL MENÚ:\n${rawText}` : ""}
     const status = error instanceof GeminiClientError ? error.status : 500;
     return NextResponse.json(
       {
-        error: formatGeminiErrorMessage(
-          error,
-          "El servicio de IA está saturado temporalmente. Intenta de nuevo en unos segundos."
-        ),
+        error: formatGeminiErrorMessage(error),
       },
       { status }
     );

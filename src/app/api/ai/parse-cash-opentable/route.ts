@@ -296,10 +296,7 @@ REGLAS ESTRICTAS:
     const status = err instanceof GeminiClientError ? err.status : 500;
     return NextResponse.json(
       {
-        error: formatGeminiErrorMessage(
-          err,
-          "El servicio de IA está saturado temporalmente. Intenta de nuevo en unos segundos."
-        ),
+        error: formatGeminiErrorMessage(err),
       },
       { status }
     );

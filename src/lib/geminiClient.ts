@@ -1,14 +1,13 @@
 import { GoogleGenAI } from "@google/genai";
 
 export const GEMINI_FALLBACK_MODELS = [
-  "gemini-3.5-flash-lite",
-  "gemini-2.5-flash",
   "gemini-2.5-flash-lite",
+  "gemini-2.5-flash",
   "gemini-2.0-flash",
 ] as const;
 
 export const FRIENDLY_AI_SATURATED_MESSAGE =
-  "El servicio de IA está saturado temporalmente. Intenta de nuevo en unos segundos.";
+  "Los servidores de IA están saturados en este momento. Intenta de nuevo en unos segundos.";
 
 export class GeminiClientError extends Error {
   status: number;
@@ -24,10 +23,6 @@ type GenerateContentParams = Parameters<GoogleGenAI["models"]["generateContent"]
 export type GenerateFallbackRequest = Omit<GenerateContentParams, "model"> & {
   models?: readonly string[];
 };
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
 
 function extractStatusAndMessage(err: unknown): {
   status?: number;
@@ -94,41 +89,45 @@ export async function generateWithFallback(
 
   const ai = new GoogleGenAI({ apiKey });
   const { models = GEMINI_FALLBACK_MODELS, ...baseRequest } = request;
-  const backoffDelays = [800, 1600];
 
   let lastError: unknown = null;
   let sawTransientError = false;
 
   for (const model of models) {
-    for (let attempt = 0; attempt < backoffDelays.length; attempt += 1) {
-      try {
-        return await ai.models.generateContent({
-          ...baseRequest,
-          model,
-        });
-      } catch (err) {
-        lastError = err;
+    try {
+      return await ai.models.generateContent({
+        ...baseRequest,
+        model,
+      });
+    } catch (err) {
+      lastError = err;
+      const { status, message } = extractStatusAndMessage(err);
 
-        if (isModelUnavailableError(err)) {
-          // Saltar de inmediato al siguiente modelo si el alias no está disponible
-          break;
-        }
-
-        if (isRateOrDemandError(err)) {
-          sawTransientError = true;
-          const waitMs = backoffDelays[attempt] ?? 1600;
-          await sleep(waitMs);
-          continue;
-        }
-
-        // Otros errores transitorios de red o servidor: reintentar o pasar al siguiente modelo
-        const waitMs = backoffDelays[attempt] ?? 800;
-        await sleep(waitMs);
+      if (isRateOrDemandError(err)) {
+        sawTransientError = true;
+        console.warn(
+          `[geminiClient] Modelo ${model} saturado/no disponible (${status ?? "503/429"}): saltando al siguiente modelo.`,
+          message
+        );
+        continue;
       }
+
+      if (isModelUnavailableError(err)) {
+        console.warn(
+          `[geminiClient] Modelo ${model} no encontrado (${status ?? "404"}): saltando al siguiente modelo.`,
+          message
+        );
+        continue;
+      }
+
+      console.warn(
+        `[geminiClient] Error con modelo ${model}: saltando al siguiente modelo.`,
+        message
+      );
     }
   }
 
-  console.error("Todos los modelos Gemini fallaron:", lastError);
+  console.error("[geminiClient] Todos los modelos Gemini fallaron:", lastError);
   throw new GeminiClientError(
     FRIENDLY_AI_SATURATED_MESSAGE,
     sawTransientError ? 503 : 500
