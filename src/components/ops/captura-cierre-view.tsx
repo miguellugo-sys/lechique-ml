@@ -103,22 +103,62 @@ export function CapturaCierreView({
   const [pdfBanner, setPdfBanner] = useState<string | null>(null);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const skipNextLoadForDateRef = useRef<string | null>(null);
+  const draftHydratedForDateRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (skipNextLoadForDateRef.current === closure.fecha) {
       skipNextLoadForDateRef.current = null;
+      draftHydratedForDateRef.current = closure.fecha;
       return;
     }
     let active = true;
-    setTotalGeneralOverride(null);
+    const targetFecha = closure.fecha;
     async function run() {
+      // 1. Revisar si existe un borrador local sin guardar en Supabase
+      try {
+        const rawDraft = localStorage.getItem(
+          `lechique_closure_draft_${targetFecha}`
+        );
+        if (rawDraft) {
+          const parsedDraft = JSON.parse(rawDraft) as {
+            closure?: DailyClosure;
+            privadoExtra?: number;
+            totalGeneralOverride?: number | null;
+          };
+          if (parsedDraft?.closure && parsedDraft.closure.fecha === targetFecha) {
+            if (!active) return;
+            const draftPhotos = parseEvidencePhotos(
+              parsedDraft.closure.evidence_photos,
+              parsedDraft.closure.evidencia_url
+            );
+            setClosure({
+              ...emptyClosure(targetFecha),
+              ...parsedDraft.closure,
+              evidence_photos: draftPhotos,
+              evidencia_url: draftPhotos[0] ?? null,
+            });
+            setPrivadoExtra(Number(parsedDraft.privadoExtra ?? 0));
+            setTotalGeneralOverride(
+              parsedDraft.totalGeneralOverride ?? null
+            );
+            draftHydratedForDateRef.current = targetFecha;
+            return;
+          }
+        }
+      } catch {
+        // Ignorar errores de localStorage
+      }
+
+      // 2. Si no hay borrador local, cargar desde Supabase
       const { data } = await supabase
         .from("daily_closures")
         .select("*")
-        .eq("fecha", closure.fecha)
+        .eq("fecha", targetFecha)
         .maybeSingle();
 
       if (!active) return;
+      setPrivadoExtra(0);
+      setTotalGeneralOverride(null);
       if (data) {
         const loaded = data as DailyClosure;
         const photos = parseEvidencePhotos(
@@ -130,14 +170,32 @@ export function CapturaCierreView({
           evidence_photos: photos,
         });
       } else {
-        setClosure(emptyClosure(closure.fecha));
+        setClosure(emptyClosure(targetFecha));
       }
+      draftHydratedForDateRef.current = targetFecha;
     }
     void run();
     return () => {
       active = false;
     };
   }, [closure.fecha, supabase]);
+
+  // Autoguardado de borrador local en cada cambio del formulario o fotos
+  useEffect(() => {
+    if (draftHydratedForDateRef.current !== closure.fecha) return;
+    try {
+      localStorage.setItem(
+        `lechique_closure_draft_${closure.fecha}`,
+        JSON.stringify({
+          closure,
+          privadoExtra,
+          totalGeneralOverride,
+        })
+      );
+    } catch {
+      // Ignorar errores de cuota
+    }
+  }, [closure, privadoExtra, totalGeneralOverride]);
 
   const evidenceList = useMemo(
     () =>
@@ -383,6 +441,12 @@ export function CapturaCierreView({
       if (error) {
         onNotify("error", error.message);
         return;
+      }
+
+      try {
+        localStorage.removeItem(`lechique_closure_draft_${closure.fecha}`);
+      } catch {
+        // Ignorar errores de localStorage
       }
 
       await onAudit("daily_closure.saved", null, {

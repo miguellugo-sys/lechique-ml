@@ -117,7 +117,9 @@ REGLAS ESTRICTAS DE LECTURA VISUAL:
 4. "total_general": monto numérico de TOTAL GENERAL / TOTAL.
    - ATENCIÓN VISUAL: Si el símbolo "$" está pegado al número en la celda (ej. "$167,985.00"), NO lo confundas con un "8" ni con ningún dígito. "$167,985.00" es 167985.
 5. "pax_totales": entero exacto de PAX TOTALES.
-6. "cancelaciones": entero exacto de Cancelaciones.
+   - REGLA CRÍTICA DE PIE DE PÁGINA: En el reporte de Excel de Le Chique aparecen muy juntas las etiquetas "PAX TOTALES" y "Cancelaciones" (ej. "PAX TOTALES | 25 | Cancelaciones | 2").
+   - El número debajo o junto a "PAX TOTALES" (ej. 25) es SIEMPRE "pax_totales", NUNCA "cancelaciones" ni "no_shows".
+6. "cancelaciones": entero exacto que corresponde ÚNICAMENTE a la celda específica de "Cancelaciones" o "No Shows". Si esa celda está vacía o en blanco, devuelve 0.
 7. "privado": monto o conteo de PRIVADO ($500 c/u si aplica). Si no aparece, 0.
 8. "notas": cualquier observación, desglose adicional de maridajes/botellas/cortesías o mesero visible en la hoja. Si no hay, "".
 `;
