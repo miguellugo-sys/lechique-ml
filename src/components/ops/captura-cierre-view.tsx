@@ -16,7 +16,98 @@ import {
 import { sanitizeAllergyList, sanitizeAllergyText } from "@/lib/allergyResolver";
 import { getSupabaseClient } from "@/lib/supabase";
 import { safeSupabaseWrite } from "@/lib/supabaseSafeWrite";
-import type { DailyClosure, ShiftComanda, UserProfile } from "@/types/ops";
+import {
+  capitalizeWaiterName,
+  normalizeMatchKey,
+  syncWaitersToShiftComandas,
+  type WaiterAssignment,
+} from "@/lib/waiterSync";
+import type {
+  CashMesaRow,
+  DailyClosure,
+  ShiftComanda,
+  UserProfile,
+} from "@/types/ops";
+
+function cleanTableComments(
+  categoria?: string | null,
+  habitacion?: string | null,
+  notas?: string | null
+): string {
+  const parts: string[] = [];
+  const seenNorm = new Set<string>();
+
+  const pushUnique = (raw: string) => {
+    const clean = raw.trim();
+    if (!clean) return;
+    const norm = clean
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[:\s-]+/g, " ")
+      .trim();
+    if (seenNorm.has(norm)) return;
+    seenNorm.add(norm);
+    parts.push(clean);
+  };
+
+  if (categoria?.trim()) pushUnique(categoria);
+  if (habitacion?.trim()) {
+    pushUnique(`Hab ${habitacion.trim()}`);
+  }
+
+  if (notas?.trim()) {
+    const rawParts = notas.split(/[·|\n]+|(?:\s+-\s+)/);
+    for (const seg of rawParts) {
+      const s = seg.trim();
+      if (!s) continue;
+      if (/^(celebraci[oó]n|celeb|alergias?|obs)\s*:/i.test(s)) continue;
+      if (
+        habitacion?.trim() &&
+        new RegExp(`^hab\\.?\\s*:?\\s*${habitacion.trim()}$`, "i").test(s)
+      ) {
+        continue;
+      }
+      pushUnique(s);
+    }
+  }
+
+  return parts.join(" · ");
+}
+
+function chunkPhotosBy4(items: string[]): string[][] {
+  const pages: string[][] = [];
+  for (let i = 0; i < items.length; i += 4) {
+    pages.push(items.slice(i, i + 4));
+  }
+  return pages;
+}
+
+async function renderLogoAsDarkDataUrl(): Promise<string> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = img.naturalWidth || 300;
+        canvas.height = img.naturalHeight || 120;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve("/logos/lechique.png");
+          return;
+        }
+        ctx.filter = "brightness(0)";
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/png"));
+      } catch {
+        resolve("/logos/lechique.png");
+      }
+    };
+    img.onerror = () => resolve("/logos/lechique.png");
+    img.src = "/logos/lechique.png";
+  });
+}
 
 function formatDmy(isoDate: string): string {
   const [y, m, d] = isoDate.split("-");
@@ -50,6 +141,7 @@ interface CapturaCierreViewProps {
   profile: UserProfile;
   initialDate: string;
   comandas: ShiftComanda[];
+  onFechaChange?: (nextFecha: string) => void;
   onNotify: (type: "info" | "error", message: string) => void;
   onAudit: (
     action: string,
@@ -115,6 +207,7 @@ export function CapturaCierreView({
   profile,
   initialDate,
   comandas,
+  onFechaChange,
   onNotify,
   onAudit,
 }: CapturaCierreViewProps) {
@@ -140,10 +233,22 @@ export function CapturaCierreView({
   const [pdfBanner, setPdfBanner] = useState<string | null>(null);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [preparingPrint, setPreparingPrint] = useState(false);
-  const [printComandas, setPrintComandas] = useState<ShiftComanda[]>(comandas);
+  const [logoDataUrl, setLogoDataUrl] = useState<string>("/logos/lechique.png");
+  const [printComandas, setPrintComandas] = useState<
+    Array<ShiftComanda & { resolvedWaiter?: string }>
+  >(comandas);
   const printSectionRef = useRef<HTMLDivElement | null>(null);
   const skipNextLoadForDateRef = useRef<string | null>(null);
   const draftHydratedForDateRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setClosure((prev) =>
+        prev.fecha === initialDate ? prev : { ...prev, fecha: initialDate }
+      );
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [initialDate]);
 
   useEffect(() => {
     if (skipNextLoadForDateRef.current === closure.fecha) {
@@ -318,6 +423,7 @@ export function CapturaCierreView({
         cancelaciones?: number;
         privado?: number;
         notas?: string;
+        waiter_assignments?: WaiterAssignment[];
       };
 
       if (!res.ok) {
@@ -334,6 +440,15 @@ export function CapturaCierreView({
 
       if (targetDate !== closure.fecha) {
         skipNextLoadForDateRef.current = targetDate;
+        onFechaChange?.(targetDate);
+      }
+
+      if (Array.isArray(json.waiter_assignments) && json.waiter_assignments.length > 0) {
+        void syncWaitersToShiftComandas(
+          supabase,
+          targetDate,
+          json.waiter_assignments
+        );
       }
 
       const alimentos = Number(json.alimentos ?? 0);
@@ -593,24 +708,106 @@ export function CapturaCierreView({
     setPreparingPrint(true);
     const prevTitle = document.title;
     try {
-      const { data: comandasData } = await supabase
-        .from("shift_comandas")
-        .select("*")
-        .eq("fecha", closure.fecha);
+      const [comandasRes, cashRes, darkLogo] = await Promise.all([
+        supabase.from("shift_comandas").select("*").eq("fecha", closure.fecha),
+        supabase
+          .from("daily_cash_reports")
+          .select("mesas_data")
+          .eq("fecha", closure.fecha),
+        renderLogoAsDarkDataUrl(),
+      ]);
 
-      const rows = (
-        comandasData && comandasData.length > 0
-          ? (comandasData as ShiftComanda[])
-          : comandas.filter((c) => c.fecha === closure.fecha)
-      )
-        .slice()
-        .sort(
-          (a, b) => parseTimeToMinutes(a.hora) - parseTimeToMinutes(b.hora)
-        );
+      setLogoDataUrl(darkLogo);
 
-      setPrintComandas(rows);
+      const cashRows: CashMesaRow[] = [];
+      for (const reportRow of (cashRes.data ?? []) as Array<{
+        mesas_data?: CashMesaRow[];
+      }>) {
+        if (Array.isArray(reportRow.mesas_data)) {
+          cashRows.push(...reportRow.mesas_data);
+        }
+      }
 
-      // Asegurar URLs firmadas para todas las fotos antes de imprimir
+      const baseComandas: ShiftComanda[] =
+        comandasRes.data && comandasRes.data.length > 0
+          ? (comandasRes.data as ShiftComanda[])
+          : comandas.filter((c) => c.fecha === closure.fecha);
+
+      const findCashMatch = (mesa?: string | null, guest?: string | null) => {
+        const mKey = normalizeMatchKey(mesa);
+        const gKey = normalizeMatchKey(guest);
+        return cashRows.find((cr) => {
+          const crM = normalizeMatchKey(cr.mesa);
+          const crG = normalizeMatchKey(cr.nombre_huesped);
+          return (
+            (mKey && crM && mKey === crM) ||
+            (gKey && crG && (gKey.includes(crG) || crG.includes(gKey)))
+          );
+        });
+      };
+
+      const enriched: Array<ShiftComanda & { resolvedWaiter?: string }> =
+        baseComandas.map((c) => {
+          const extra = c as ShiftComanda & { waiter?: string | null };
+          const cashMatch = findCashMatch(c.mesa, c.huesped) as
+            | (CashMesaRow & { waiter?: string | null })
+            | undefined;
+          const resolvedWaiter = capitalizeWaiterName(
+            c.mesero ||
+              extra.waiter ||
+              cashMatch?.waiter ||
+              cashMatch?.mesero ||
+              ""
+          );
+          return { ...c, resolvedWaiter };
+        });
+
+      for (const cr of cashRows) {
+        const crM = normalizeMatchKey(cr.mesa);
+        const crG = normalizeMatchKey(cr.nombre_huesped);
+        const already = enriched.some((e) => {
+          const eM = normalizeMatchKey(e.mesa);
+          const eG = normalizeMatchKey(e.huesped);
+          return (
+            (crM && eM && crM === eM) ||
+            (crG && eG && (eG.includes(crG) || crG.includes(eG)))
+          );
+        });
+        if (!already && (cr.nombre_huesped || cr.mesa)) {
+          const extraCr = cr as CashMesaRow & { waiter?: string | null };
+          enriched.push({
+            id: cr.id,
+            fecha: closure.fecha,
+            turno: "cena",
+            folio: "",
+            mesa: cr.mesa || "S/M",
+            hora: "",
+            categoria: cr.categoria,
+            habitacion: cr.hab || null,
+            mesero: capitalizeWaiterName(extraCr.waiter || cr.mesero || ""),
+            resolvedWaiter: capitalizeWaiterName(
+              extraCr.waiter || cr.mesero || ""
+            ),
+            huesped: cr.nombre_huesped || "Huésped",
+            pax: Number(cr.pax) || 2,
+            estado: "servida",
+            origen: "pdf_import",
+            pdf_url: null,
+            pdf_nombre: null,
+            notas: cr.concepto_bebida || null,
+            created_by: null,
+            updated_by: null,
+            created_at: "",
+            updated_at: "",
+          });
+        }
+      }
+
+      enriched.sort(
+        (a, b) => parseTimeToMinutes(a.hora) - parseTimeToMinutes(b.hora)
+      );
+      setPrintComandas(enriched);
+
       if (evidenceList.length > 0) {
         const missing = evidenceList.filter((p) => !signedPhotoUrls[p]);
         if (missing.length > 0) {
@@ -637,7 +834,6 @@ export function CapturaCierreView({
         )}_${y}`;
       }
 
-      // Esperar renderizado de React y decodificación de todas las imágenes
       await new Promise((resolve) => setTimeout(resolve, 250));
       const imgs = Array.from(
         printSectionRef.current?.querySelectorAll("img") ?? []
@@ -795,9 +991,11 @@ export function CapturaCierreView({
           <input
             type="date"
             value={closure.fecha}
-            onChange={(e) =>
-              setClosure((prev) => ({ ...prev, fecha: e.target.value }))
-            }
+            onChange={(e) => {
+              const nextDate = e.target.value;
+              setClosure((prev) => ({ ...prev, fecha: nextDate }));
+              onFechaChange?.(nextDate);
+            }}
             className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-3 py-2 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
           />
         </div>
@@ -1018,158 +1216,167 @@ export function CapturaCierreView({
       {/* Formato oficial imprimible: Cierre_Le_Chique_DD_MM_YYYY.pdf */}
       <div
         ref={printSectionRef}
-        className="hidden print:block bg-white text-black text-[11px] leading-tight space-y-3"
+        className="hidden print:block bg-white text-[#18181B] text-[10pt] leading-snug"
       >
-        {/* 1. Encabezado de 3 bloques */}
-        <div className="grid grid-cols-3 items-center border border-black">
-          <div className="p-2 border-r border-black flex items-center justify-center bg-[#11131A]">
+        {/* 1. Cabecera ejecutiva de 3 bloques */}
+        <div className="grid grid-cols-[22%_56%_22%] items-center border-[1.5px] border-[#18181B] mb-[10px]">
+          <div className="p-2 border-r border-[#18181B] flex items-center justify-center bg-white">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src="/logos/lechique.png"
+              src={logoDataUrl}
               alt="Le Chique"
-              className="h-9 w-auto object-contain brightness-0 invert"
+              className={`h-[54px] w-auto object-contain ${
+                logoDataUrl.startsWith("data:") ? "" : "brightness-0"
+              }`}
             />
           </div>
-          <div className="p-2 border-r border-black text-center font-bold text-sm tracking-wide uppercase">
-            OPERACIÓN LE CHIQUE
+          <div className="p-2 border-r border-[#18181B] text-center">
+            <p className="text-[9pt] tracking-[0.22em] text-neutral-600 uppercase font-semibold">
+              OPERACIÓN
+            </p>
+            <p className="text-[18pt] font-bold tracking-wide text-[#18181B] leading-tight">
+              LE CHIQUE
+            </p>
           </div>
-          <div className="p-2 text-center font-mono text-[10px] font-bold tracking-[0.18em] uppercase">
-            HOTEL XCARET ARTE
+          <div className="p-2 text-center font-mono text-[9.5pt] font-bold tracking-[0.18em] leading-tight text-[#18181B] uppercase">
+            <p>HOTEL</p>
+            <p>XCARET</p>
+            <p>ARTE</p>
           </div>
         </div>
 
-        {/* 2. Tabla superior de indicadores del día (4 filas x 4 columnas) */}
-        <table className="w-full border-collapse border border-black text-[10px]">
+        {/* 2. Tabla 1: Indicadores Financieros (4 columnas) */}
+        <table className="w-full border-collapse border border-[#D4D4D8] text-[9.5pt]">
           <tbody>
             <tr>
-              <td className="border border-black bg-neutral-100 font-bold px-2 py-1 w-[18%]">
+              <td className="border border-[#D4D4D8] bg-[#F6F5F0] font-semibold px-2.5 py-1 w-[18%]">
                 FECHA:
               </td>
-              <td className="border border-black px-2 py-1 font-mono w-[32%]">
+              <td className="border border-[#D4D4D8] px-2.5 py-1 font-mono font-bold w-[32%]">
                 {formatDmy(closure.fecha)}
               </td>
-              <td className="border border-black bg-neutral-100 font-bold px-2 py-1 w-[20%]">
+              <td className="border border-[#D4D4D8] bg-[#F6F5F0] font-semibold px-2.5 py-1 w-[22%]">
                 VENTA ALIMENTOS:
               </td>
-              <td className="border border-black px-2 py-1 font-mono text-right w-[30%]">
+              <td className="border border-[#D4D4D8] px-2.5 py-1 font-mono text-right tabular-nums w-[28%]">
                 {formatMoney(kpis.alimentosNeto)}
               </td>
             </tr>
             <tr>
-              <td className="border border-black bg-neutral-100 font-bold px-2 py-1">
+              <td className="border border-[#D4D4D8] bg-[#F6F5F0] font-semibold px-2.5 py-1">
                 COMENSALES:
               </td>
-              <td className="border border-black px-2 py-1 font-mono">
+              <td className="border border-[#D4D4D8] px-2.5 py-1 font-mono font-bold">
                 {closure.comensales_pax}
               </td>
-              <td className="border border-black bg-neutral-100 font-bold px-2 py-1">
+              <td className="border border-[#D4D4D8] bg-[#F6F5F0] font-semibold px-2.5 py-1">
                 VENTA BEBIDAS:
               </td>
-              <td className="border border-black px-2 py-1 font-mono text-right">
+              <td className="border border-[#D4D4D8] px-2.5 py-1 font-mono text-right tabular-nums">
                 {formatMoney(kpis.bebidasNeto)}
               </td>
             </tr>
             <tr>
-              <td className="border border-black bg-neutral-100 font-bold px-2 py-1">
+              <td className="border border-[#D4D4D8] bg-[#F6F5F0] font-semibold px-2.5 py-1">
                 NO SHOWS:
               </td>
-              <td className="border border-black px-2 py-1 font-mono">
+              <td className="border border-[#D4D4D8] px-2.5 py-1 font-mono font-bold">
                 {closure.no_shows > 0 ? closure.no_shows : ""}
               </td>
-              <td className="border border-black bg-neutral-100 font-bold px-2 py-1">
+              <td className="border border-[#D4D4D8] bg-[#F6F5F0] font-semibold px-2.5 py-1">
                 TOTAL VENTA:
               </td>
-              <td className="border border-black px-2 py-1 font-mono text-right font-bold text-xs">
+              <td className="border border-[#D4D4D8] px-2.5 py-1 font-mono text-right tabular-nums font-bold text-[10.5pt]">
                 {formatMoney(kpis.ventaTotal)}
               </td>
             </tr>
             <tr>
-              <td className="border border-black bg-neutral-100 font-bold px-2 py-1">
+              <td className="border border-[#D4D4D8] bg-[#F6F5F0] font-semibold px-2.5 py-1">
                 T. PROMEDIO:
               </td>
-              <td className="border border-black px-2 py-1 font-mono">
+              <td className="border border-[#D4D4D8] px-2.5 py-1 font-mono tabular-nums">
                 {formatMoney(kpis.ticketPromedio)}
               </td>
-              <td className="border border-black bg-neutral-100 font-bold px-2 py-1">
+              <td className="border border-[#D4D4D8] bg-[#F6F5F0] font-semibold px-2.5 py-1">
                 OCUPACIÓN:
               </td>
-              <td className="border border-black px-2 py-1 font-mono text-right">
+              <td className="border border-[#D4D4D8] px-2.5 py-1 font-mono text-right tabular-nums">
                 {Number(closure.ocupacion_pct || 0)}%
               </td>
             </tr>
           </tbody>
         </table>
 
-        {/* 3. Tabla de personal en turno */}
-        <table className="w-full border-collapse border border-black text-[10px]">
+        {/* Tabla 2: Personal de Operación (separada por 8px) */}
+        <table className="w-full border-collapse border border-[#D4D4D8] text-[9.5pt] mt-[8px] mb-[10px]">
           <tbody>
             <tr>
-              <td className="border border-black bg-neutral-100 font-bold px-2 py-1 w-[18%]">
+              <td className="border border-[#D4D4D8] bg-[#F6F5F0] font-semibold px-2.5 py-1 w-[18%]">
                 CHEF EN TURNO:
               </td>
-              <td className="border border-black px-2 py-1 font-semibold uppercase w-[32%]">
-                {closure.chef_turno || "—"}
+              <td className="border border-[#D4D4D8] px-2.5 py-1 font-semibold uppercase w-[32%]">
+                {closure.chef_turno || ""}
               </td>
-              <td className="border border-black bg-neutral-100 font-bold px-2 py-1 w-[20%]">
+              <td className="border border-[#D4D4D8] bg-[#F6F5F0] font-semibold px-2.5 py-1 w-[22%]">
                 GERENTE:
               </td>
-              <td className="border border-black px-2 py-1 font-semibold uppercase w-[30%]">
-                {closure.gerente_turno || "—"}
+              <td className="border border-[#D4D4D8] px-2.5 py-1 font-semibold uppercase w-[28%]">
+                {closure.gerente_turno || ""}
               </td>
             </tr>
             <tr>
-              <td className="border border-black bg-neutral-100 font-bold px-2 py-1">
+              <td className="border border-[#D4D4D8] bg-[#F6F5F0] font-semibold px-2.5 py-1">
                 COCINEROS A:
               </td>
-              <td className="border border-black px-2 py-1 font-mono">
+              <td className="border border-[#D4D4D8] px-2.5 py-1 font-mono">
                 {closure.cocineros_a}
               </td>
-              <td className="border border-black bg-neutral-100 font-bold px-2 py-1">
+              <td className="border border-[#D4D4D8] bg-[#F6F5F0] font-semibold px-2.5 py-1">
                 COCINEROS B:
               </td>
-              <td className="border border-black px-2 py-1 font-mono">
+              <td className="border border-[#D4D4D8] px-2.5 py-1 font-mono">
                 {closure.cocineros_b}
               </td>
             </tr>
             <tr>
-              <td className="border border-black bg-neutral-100 font-bold px-2 py-1">
+              <td className="border border-[#D4D4D8] bg-[#F6F5F0] font-semibold px-2.5 py-1">
                 COCINEROS C:
               </td>
-              <td className="border border-black px-2 py-1 font-mono">
+              <td className="border border-[#D4D4D8] px-2.5 py-1 font-mono">
                 {closure.cocineros_c}
               </td>
-              <td className="border border-black bg-neutral-100 font-bold px-2 py-1">
-                PRIVADO / NOTAS:
+              <td className="border border-[#D4D4D8] bg-[#F6F5F0] font-semibold px-2.5 py-1">
+                OBSERVACIONES:
               </td>
-              <td className="border border-black px-2 py-1">
+              <td className="border border-[#D4D4D8] px-2.5 py-1">
                 {[
                   privadoExtra > 0 ? `Privado ${formatMoney(privadoExtra)}` : "",
                   closure.bitacora?.trim() || "",
                 ]
                   .filter(Boolean)
-                  .join(" · ") || "—"}
+                  .join(" · ")}
               </td>
             </tr>
           </tbody>
         </table>
 
-        {/* 4. Tabla completa de operación de mesas del turno */}
-        <table className="w-full border-collapse border border-black text-[9.5px]">
+        {/* 3. Tabla de mesas del turno */}
+        <table className="w-full border-collapse border border-[#E4E4E7] text-[9pt]">
           <thead className="print:table-header-group">
-            <tr className="bg-neutral-200 font-bold uppercase">
-              <th className="border border-black px-1.5 py-1 text-left w-[12%]">
+            <tr className="bg-[#18181B] text-white font-semibold uppercase text-[8.5pt] tracking-[0.08em]">
+              <th className="border border-[#18181B] px-2 py-1.5 text-left w-[13%]">
                 MESA / HORA
               </th>
-              <th className="border border-black px-1.5 py-1 text-left w-[22%]">
+              <th className="border border-[#18181B] px-2 py-1.5 text-left w-[22%]">
                 HUÉSPED
               </th>
-              <th className="border border-black px-1.5 py-1 text-center w-[6%]">
+              <th className="border border-[#18181B] px-2 py-1.5 text-center w-[7%]">
                 PAX
               </th>
-              <th className="border border-black px-1.5 py-1 text-left w-[26%]">
+              <th className="border border-[#18181B] px-2 py-1.5 text-left w-[22%]">
                 OPERACIÓN
               </th>
-              <th className="border border-black px-1.5 py-1 text-left w-[34%]">
+              <th className="border border-[#18181B] px-2 py-1.5 text-left w-[36%]">
                 CELEBRACIONES Y COMENTARIOS
               </th>
             </tr>
@@ -1179,10 +1386,9 @@ export function CapturaCierreView({
               <tr>
                 <td
                   colSpan={5}
-                  className="border border-black px-2 py-3 text-center text-neutral-600"
+                  className="border border-[#E4E4E7] px-2 py-3 text-center text-neutral-500"
                 >
-                  Sin mesas registradas en shift_comandas para{" "}
-                  {formatDmy(closure.fecha)}.
+                  Sin mesas registradas para {formatDmy(closure.fecha)}.
                 </td>
               </tr>
             ) : (
@@ -1190,6 +1396,7 @@ export function CapturaCierreView({
                 const rawExtra = c as ShiftComanda & {
                   allergies?: string | null;
                   alergias?: string | null;
+                  resolvedWaiter?: string;
                 };
                 const gpsAllergies = (c.guest_profiles ?? [])
                   .map((g) => sanitizeAllergyText(g.allergy))
@@ -1203,39 +1410,47 @@ export function CapturaCierreView({
                   listAllergies.join(", ") ||
                   directAllergies;
                 const celeb = (c.celebraciones ?? "").trim();
-                const comentarios = [
+                const comentarios = cleanTableComments(
                   c.categoria,
-                  c.habitacion ? `Hab ${c.habitacion}` : "",
-                  c.notas || "",
-                ]
-                  .filter(Boolean)
-                  .join(" · ");
+                  c.habitacion,
+                  c.notas
+                );
+                const waiterName = capitalizeWaiterName(
+                  rawExtra.resolvedWaiter || c.mesero || ""
+                );
 
                 return (
-                  <tr key={c.id} className="break-inside-avoid">
-                    <td className="border border-black px-1.5 py-1 align-top font-mono">
-                      <p className="font-bold">M: {c.mesa}</p>
-                      <p className="text-[8.5px]">{c.hora || "—"}</p>
+                  <tr
+                    key={c.id}
+                    className="break-inside-avoid even:bg-[#FAFAFA]"
+                  >
+                    <td className="border border-[#E4E4E7] px-2 py-1.5 align-top font-mono">
+                      <p className="font-bold text-[#18181B]">M: {c.mesa}</p>
+                      <p className="text-[8pt] text-neutral-500">
+                        {c.hora || ""}
+                      </p>
                     </td>
-                    <td className="border border-black px-1.5 py-1 align-top font-semibold">
+                    <td className="border border-[#E4E4E7] px-2 py-1.5 align-top font-bold text-[9.5pt] text-[#18181B]">
                       {c.huesped}
                     </td>
-                    <td className="border border-black px-1.5 py-1 align-top text-center font-mono font-bold">
+                    <td className="border border-[#E4E4E7] px-2 py-1.5 align-top text-center font-mono font-bold text-[#18181B]">
                       {c.pax}
                     </td>
-                    <td className="border border-black px-1.5 py-1 align-top space-y-0.5">
-                      <p>Mesero: {c.mesero || "—"}</p>
+                    <td className="border border-[#E4E4E7] px-2 py-1.5 align-top space-y-0.5">
+                      <p>Mesero: {waiterName}</p>
                       {obsText && (
-                        <p className="text-[#9F1239] font-semibold">
+                        <p className="text-[#B91C1C] font-bold">
                           Obs: {obsText}
                         </p>
                       )}
                     </td>
-                    <td className="border border-black px-1.5 py-1 align-top space-y-0.5">
+                    <td className="border border-[#E4E4E7] px-2 py-1.5 align-top space-y-0.5">
                       {celeb && (
-                        <p className="font-bold">Celeb: {celeb}</p>
+                        <p className="text-[#92400E] font-bold">
+                          Celeb: {celeb}
+                        </p>
                       )}
-                      <p>Comentarios: {comentarios || "—"}</p>
+                      {comentarios && <p>Comentarios: {comentarios}</p>}
                     </td>
                   </tr>
                 );
@@ -1244,43 +1459,41 @@ export function CapturaCierreView({
           </tbody>
         </table>
 
-        {/* 5. Sección en página nueva: Evidencia fotográfica 2x2 */}
-        {evidenceList.length > 0 && (
-          <div className="break-before-page pt-2 space-y-3">
-            <div className="border-b-2 border-black pb-1.5 flex items-center justify-between">
-              <h2 className="font-bold text-xs uppercase tracking-wider">
-                EVIDENCIA FOTOGRÁFICA DE CIERRE
-              </h2>
-              <span className="font-mono text-[10px]">
-                {formatDmy(closure.fecha)} · {evidenceList.length} foto(s)
-              </span>
-            </div>
-            <div className="grid grid-cols-2 gap-3.5">
-              {evidenceList.map((path, idx) => {
-                const url = signedPhotoUrls[path];
-                if (!url) return null;
-                return (
-                  <div
-                    key={`${path}-${idx}`}
-                    className="break-inside-avoid border border-neutral-300 rounded overflow-hidden bg-neutral-50"
-                  >
-                    <div className="aspect-[4/3] w-full overflow-hidden">
+        {/* 4. Evidencia fotográfica en cuadrícula grande 2x2 (4 fotos por página, sin pies de foto) */}
+        {evidenceList.length > 0 &&
+          chunkPhotosBy4(evidenceList).map((pagePhotos, pageIdx) => (
+            <div
+              key={`photo-page-${pageIdx}`}
+              className="break-before-page pt-1 space-y-3"
+            >
+              {pageIdx === 0 && (
+                <div className="border-b border-[#D4D4D8] pb-1.5 text-center">
+                  <h2 className="font-bold text-[12pt] uppercase tracking-[0.14em] text-[#18181B]">
+                    EVIDENCIA FOTOGRÁFICA DE CIERRE
+                  </h2>
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-[14px]">
+                {pagePhotos.map((path, idx) => {
+                  const url = signedPhotoUrls[path];
+                  if (!url) return null;
+                  return (
+                    <div
+                      key={`${path}-${idx}`}
+                      className="break-inside-avoid overflow-hidden rounded-[4px] border border-[#D4D4D8]"
+                    >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={url}
-                        alt={`Evidencia ${idx + 1}`}
-                        className="w-full h-full object-cover"
+                        alt={`Evidencia ${pageIdx * 4 + idx + 1}`}
+                        className="h-[112mm] w-full object-cover"
                       />
                     </div>
-                    <p className="px-2 py-1 font-mono text-[8.5px] text-neutral-600 border-t border-neutral-200">
-                      Foto {idx + 1} · {formatDmy(closure.fecha)}
-                    </p>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
-          </div>
-        )}
+          ))}
       </div>
 
       {enlargedPhotoUrl && (

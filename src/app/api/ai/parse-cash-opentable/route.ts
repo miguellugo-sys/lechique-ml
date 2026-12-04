@@ -5,6 +5,7 @@ import {
   GeminiClientError,
   generateWithFallback,
 } from "@/lib/geminiClient";
+import { parseDateFromFilename } from "@/lib/waiterSync";
 
 export const maxDuration = 60;
 
@@ -78,47 +79,6 @@ function getRateForCategoria(
   return DEFAULT_CATEGORY_RATES[categoria] ?? 3900;
 }
 
-const SPANISH_MONTHS: Record<string, string> = {
-  enero: "01",
-  febrero: "02",
-  marzo: "03",
-  abril: "04",
-  mayo: "05",
-  junio: "06",
-  julio: "07",
-  agosto: "08",
-  septiembre: "09",
-  setiembre: "09",
-  octubre: "10",
-  noviembre: "11",
-  diciembre: "12",
-  ene: "01",
-  abr: "04",
-  ago: "08",
-  dic: "12",
-};
-
-function inferDateFromFileName(fileName: string): string {
-  const norm = fileName
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
-  const isoMatch = norm.match(/(\d{4})-(\d{2})-(\d{2})/);
-  if (isoMatch) return `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
-
-  const currentYear = new Date().getFullYear();
-  const dayMonthMatch = norm.match(
-    /(\d{1,2})\s*[_\-\sde]*([a-z]+)(?:\s*[_\-\sdel]*(\d{4}))?/
-  );
-  if (dayMonthMatch) {
-    const day = dayMonthMatch[1].padStart(2, "0");
-    const month = SPANISH_MONTHS[dayMonthMatch[2]];
-    const year = dayMonthMatch[3] || String(currentYear);
-    if (month) return `${year}-${month}-${day}`;
-  }
-  return "";
-}
-
 function normalizeEstado(raw?: string): "SENTADA" | "CANCELADA" | "NO_SHOW" {
   const v = (raw ?? "").toUpperCase().trim();
   if (v.includes("CANCEL")) return "CANCELADA";
@@ -180,7 +140,7 @@ Eres el sistema de auditoría y cierre de caja de Le Chique (Guía Michelin, Riv
 Analiza este reporte PDF de cierre de OpenTable al final del servicio y extrae la fecha exacta del servicio y TODAS las reservaciones con FIDELIDAD PUNTUAL AL PDF (CERO DATOS INVENTADOS).
 
 REGLAS ESTRICTAS:
-0. "service_date": OBLIGATORIO en formato ISO "YYYY-MM-DD" (ej. "2026-12-04"). Lee la fecha exacta del encabezado o portada del reporte de OpenTable. Si el PDF no especifica el año, asume ${currentYear}.
+0. "service_date": OBLIGATORIO en formato ISO "YYYY-MM-DD" (ej. "2026-12-04"). Lee ÚNICAMENTE la fecha exacta de la celda/encabezado superior FECHA: del reporte e IGNORA fechas dentro de comentarios de huéspedes. Si el PDF no especifica el año, asume ${currentYear}.
 1. FIDELIDAD ABSOLUTA: Si un monto, mesero, habitación o precio de bebida NO aparece en el PDF, NO lo inventes ni lo estimes. Déjalo en 0 o "" y marca "needs_review": true.
 2. "estado": clasifica cada reservación del reporte como:
    - "SENTADA" (sentada, finalizada, pagada, confirmada o activa en el servicio)
@@ -310,27 +270,10 @@ REGLAS ESTRICTAS:
     };
 
     const rawServiceDate = (parsed.service_date ?? "").trim();
-    const fileNameDate = inferDateFromFileName(fileName);
-    let serviceDate = /^\d{4}-\d{2}-\d{2}$/.test(rawServiceDate)
-      ? rawServiceDate
-      : fileNameDate;
-
-    if (fileNameDate) {
-      if (!serviceDate) {
-        serviceDate = fileNameDate;
-      } else if (serviceDate !== fileNameDate) {
-        const [ay, am, ad] = serviceDate.split("-").map(Number);
-        const [by, bm, bd] = fileNameDate.split("-").map(Number);
-        const diffDays = Math.abs(
-          Math.round(
-            (Date.UTC(ay, am - 1, ad) - Date.UTC(by, bm - 1, bd)) / 86400000
-          )
-        );
-        if (diffDays <= 1) {
-          serviceDate = fileNameDate;
-        }
-      }
-    }
+    const fileNameDate = parseDateFromFilename(fileName);
+    const serviceDate =
+      fileNameDate ||
+      (/^\d{4}-\d{2}-\d{2}$/.test(rawServiceDate) ? rawServiceDate : "");
 
     const reservations: ParsedCashReservation[] = (
       parsed.reservations ?? []

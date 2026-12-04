@@ -26,6 +26,7 @@ import {
 import { BrandLogos } from "@/components/brand-logos";
 import { getSupabaseClient } from "@/lib/supabase";
 import { safeSupabaseWrite } from "@/lib/supabaseSafeWrite";
+import { syncWaitersToShiftComandas } from "@/lib/waiterSync";
 import { hasFullComandasAccess, TURNO_LABELS } from "@/lib/roles";
 import {
   TURNOS,
@@ -413,6 +414,16 @@ export function ReporteCajaView({
 
     setReport(nextReport);
     setPendingPdfLoad(null);
+
+    void syncWaitersToShiftComandas(
+      supabase,
+      targetDate,
+      nextReport.mesas_data.map((m) => ({
+        table_number: m.mesa,
+        guest_name: m.nombre_huesped,
+        waiter: m.mesero,
+      }))
+    );
 
     const bannerText = `Cierre pre-llenado para ${formatFechaEs(
       targetDate

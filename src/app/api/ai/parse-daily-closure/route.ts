@@ -5,66 +5,9 @@ import {
   GeminiClientError,
   generateWithFallback,
 } from "@/lib/geminiClient";
+import { parseDateFromFilename } from "@/lib/waiterSync";
 
 export const maxDuration = 60;
-
-const SPANISH_MONTHS: Record<string, string> = {
-  enero: "01",
-  febrero: "02",
-  marzo: "03",
-  abril: "04",
-  mayo: "05",
-  junio: "06",
-  julio: "07",
-  agosto: "08",
-  septiembre: "09",
-  setiembre: "09",
-  octubre: "10",
-  noviembre: "11",
-  diciembre: "12",
-  jan: "01",
-  feb: "02",
-  mar: "03",
-  apr: "04",
-  may: "05",
-  jun: "06",
-  jul: "07",
-  aug: "08",
-  sep: "09",
-  oct: "10",
-  nov: "11",
-  dec: "12",
-  dic: "12",
-  ene: "01",
-  abr: "04",
-  ago: "08",
-};
-
-function inferDateFromFileName(fileName: string): string {
-  const norm = fileName
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
-
-  const isoMatch = norm.match(/(\d{4})-(\d{2})-(\d{2})/);
-  if (isoMatch) return `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
-
-  const currentYear = new Date().getFullYear();
-  const dayMonthMatch = norm.match(
-    /(\d{1,2})\s*[_\-\sde]*([a-z]+)(?:\s*[_\-\sdel]*(\d{4}))?/
-  );
-  if (dayMonthMatch) {
-    const day = dayMonthMatch[1].padStart(2, "0");
-    const monthWord = dayMonthMatch[2];
-    const month = SPANISH_MONTHS[monthWord];
-    const year = dayMonthMatch[3] || String(currentYear);
-    if (month) {
-      return `${year}-${month}-${day}`;
-    }
-  }
-
-  return "";
-}
 
 function normalizeMoneyAmount(raw: unknown): number {
   if (typeof raw === "number" && Number.isFinite(raw)) {
@@ -111,7 +54,7 @@ Eres el sistema de auditoría y cierre de caja de LE CHIQUE (Guía Michelin, Riv
 Analiza VISUALMENTE este PDF (hoja de cierre exportada desde Excel por las hostess, archivo: "${fileName}") y extrae los totales exactos.
 
 REGLAS ESTRICTAS DE LECTURA VISUAL:
-1. "service_date": formato ISO "YYYY-MM-DD". Léela del campo FECHA del documento. Si no aparece el año, asume ${currentYear}. Si no es legible en la hoja, infiérela del nombre del archivo "${fileName}" (ej. "03 DICIEMBRE.pdf" -> "${currentYear}-12-03").
+1. "service_date": formato ISO "YYYY-MM-DD". Lee ÚNICAMENTE la celda superior FECHA: del documento e IGNORA fechas dentro de comentarios de huéspedes. Si no aparece el año, asume ${currentYear}. Si no es legible en la hoja, infiérela del nombre del archivo "${fileName}" (ej. "03 DICIEMBRE.pdf" -> "${currentYear}-12-03").
 2. "alimentos": monto numérico total de ALIMENTO / ALIMENTOS.
 3. "bebidas": monto numérico total de BEBIDAS.
 4. "total_general": monto numérico de TOTAL GENERAL / TOTAL.
@@ -122,6 +65,7 @@ REGLAS ESTRICTAS DE LECTURA VISUAL:
 6. "cancelaciones": entero exacto que corresponde ÚNICAMENTE a la celda específica de "Cancelaciones" o "No Shows". Si no hay un número explícito escrito junto a "Cancelaciones" / "No Shows", devuelve SIEMPRE 0. NUNCA pongas el valor de PAX TOTALES (ej. 25) en "cancelaciones".
 7. "privado": monto o conteo de PRIVADO ($500 c/u si aplica). Si no aparece, 0.
 8. "notas": cualquier observación, desglose adicional de maridajes/botellas/cortesías o mesero visible en la hoja. Si no hay, "".
+9. "waiter_assignments": arreglo opcional con cada mesa del reporte donde aparezca mesero: { table_number, guest_name, waiter }.
 `;
 
     const response = await generateWithFallback({
@@ -147,6 +91,18 @@ REGLAS ESTRICTAS DE LECTURA VISUAL:
             cancelaciones: { type: Type.INTEGER },
             privado: { type: Type.NUMBER },
             notas: { type: Type.STRING },
+            waiter_assignments: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  table_number: { type: Type.STRING },
+                  guest_name: { type: Type.STRING },
+                  waiter: { type: Type.STRING },
+                },
+                required: ["table_number", "guest_name", "waiter"],
+              },
+            },
           },
           required: [
             "service_date",
@@ -171,31 +127,18 @@ REGLAS ESTRICTAS DE LECTURA VISUAL:
       cancelaciones?: unknown;
       privado?: unknown;
       notas?: string;
+      waiter_assignments?: Array<{
+        table_number?: string;
+        guest_name?: string;
+        waiter?: string;
+      }>;
     };
 
     const rawDate = (parsed.service_date ?? "").trim();
-    const fileNameDate = inferDateFromFileName(fileName);
-    let serviceDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
-      ? rawDate
-      : fileNameDate;
-
-    // Si el nombre del archivo trae fecha clara (ej. "03 DICIEMBRE.pdf") y difiere por 1 día o es ambigua, priorizar la del archivo
-    if (fileNameDate) {
-      if (!serviceDate) {
-        serviceDate = fileNameDate;
-      } else if (serviceDate !== fileNameDate) {
-        const [ay, am, ad] = serviceDate.split("-").map(Number);
-        const [by, bm, bd] = fileNameDate.split("-").map(Number);
-        const diffDays = Math.abs(
-          Math.round(
-            (Date.UTC(ay, am - 1, ad) - Date.UTC(by, bm - 1, bd)) / 86400000
-          )
-        );
-        if (diffDays <= 1) {
-          serviceDate = fileNameDate;
-        }
-      }
-    }
+    const fileNameDate = parseDateFromFilename(fileName);
+    // Prioridad absoluta a la fecha explícita en el nombre del archivo (ej. 03 DICIEMBRE.pdf)
+    const serviceDate =
+      fileNameDate || (/^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : "");
 
     const alimentos = normalizeMoneyAmount(parsed.alimentos);
     const bebidas = normalizeMoneyAmount(parsed.bebidas);
@@ -222,6 +165,7 @@ REGLAS ESTRICTAS DE LECTURA VISUAL:
       cancelaciones,
       privado,
       notas,
+      waiter_assignments: parsed.waiter_assignments ?? [],
     });
   } catch (err) {
     console.error("Error en POST /api/ai/parse-daily-closure:", err);

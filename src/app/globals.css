@@ -145,8 +145,15 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 @media print {
+  @page {
+    size: letter;
+    margin: 10mm;
+  }
+
   body {
     background: #ffffff !important;
     color: #000000 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 }
