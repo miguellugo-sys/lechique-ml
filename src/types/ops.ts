@@ -168,6 +168,7 @@ export interface CashMesaRow {
   hab: string;
   mesa: string;
   pax: number;
+  discount_percent?: number;
   precio_manual: number;
   total_vino: number;
   concepto_bebida: string;

@@ -35,11 +35,47 @@ export interface ParsedCashReservation {
   table_number: string;
   pax: number;
   waiter: string;
+  discount_percent: number;
   food_amount: number;
   beverage_items: ParsedCashBeverageItem[];
   beverage_total: number;
   beverage_concept: string;
   needs_review: boolean;
+}
+
+const DEFAULT_CATEGORY_RATES: Record<string, number> = {
+  "HUÉSPED XCARET": 3900,
+  "HUESPED XCARET": 3900,
+  EXTERNO: 3900,
+  PREFERENTE: 3900,
+  EVENTO: 3900,
+  "CORTESÍA": 0,
+  CORTESIA: 0,
+};
+
+function getRateForCategoria(
+  categoria: ParsedCashReservation["categoria"],
+  customRates?: Record<string, number>
+): number {
+  if (categoria === "CORTESÍA") return 0;
+  const norm = categoria
+    .toUpperCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim();
+  if (customRates) {
+    for (const [k, v] of Object.entries(customRates)) {
+      const kNorm = k
+        .toUpperCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .trim();
+      if (kNorm === norm && Number.isFinite(Number(v))) {
+        return Math.max(0, Number(v));
+      }
+    }
+  }
+  return DEFAULT_CATEGORY_RATES[categoria] ?? 3900;
 }
 
 function normalizeEstado(raw?: string): "SENTADA" | "CANCELADA" | "NO_SHOW" {
@@ -112,24 +148,25 @@ REGLAS ESTRICTAS:
    - "HUÉSPED XCARET" (si tiene habitación, PMS o huésped hotel)
    - "PREFERENTE" (MDC / preferente)
    - "EXTERNO" (cliente externo sin hotel ni MDC)
-   - "CORTESÍA" (cortesía / house / VIP sin cargo)
+   - "CORTESÍA" (si el PDF o notas dicen explícitamente "cortesía", "cortesia", "comp", "courtesy", "sin costo", "invitado")
    - "EVENTO" (evento privado / buyout / cena especial)
 4. "guest_name": nombre completo del titular.
 5. "room_number": número de habitación si aparece (ej. "4460"), si no "".
 6. "table_number": número de mesa exacto si aparece (ej. "50", "14"), si no "".
 7. "pax": entero exacto de comensales.
 8. "waiter": nombre del mesero/servidor si aparece en el PDF, si no "".
-9. "food_amount": monto numérico de alimentos SOLO si viene explícito en el PDF (o calculable por tarifa de categoría configurada). Si no aparece, pon 0 y marca "needs_review": true.
-10. "beverage_items": extrae puntualmente del texto o notas de cada mesa cualquier venta o consumo capturado durante el servicio:
+9. "discount_percent": entero de 0 a 100. Si la mesa es CORTESÍA pon 100. Si el PDF/notas indican un descuento (ej. "10%", "15%", "20%", "MDC 25%", "50%", "desc"), extrae el porcentaje entero (ej. 25). Si no hay descuento, pon 0.
+10. "food_amount": monto numérico de alimentos SOLO si viene explícito en el PDF; si no aparece precio explícito (lo normal en OpenTable), pon 0 (el servidor lo calculará automáticamente por PAX y tarifa).
+11. "beverage_items": extrae puntualmente del texto o notas de cada mesa cualquier venta o consumo capturado durante el servicio:
    - category: "MARIDAJE" (ej. Saasil, Maridaje Mexicano, Maridaje Clásico, Sin alcohol), "BOTELLA" (botellas de vino con nombre/precio), "BAR_PREMIUM" (consumo de bar premium / coctelería / destilados), "CORTESIA" (cortesías de bebida/vino), "PRIVADO" (cargo privado), "MESA_CHEF" (Mesa Chef), u "OTRO".
    - description: texto limpio puntual (ej. "Maridaje Saasil", "Vino Tinto X", "Bar Premium").
    - quantity: cantidad entera (default 1).
    - amount: monto total en MXN de ese ítem si aparece en el PDF; si no aparece precio, pon 0.
-11. "beverage_total": suma numérica de los montos de "beverage_items" detectados en esa mesa (0 si ninguno especifica precio).
-12. "beverage_concept": resumen limpio y puntual del consumo de bebida detectado en el PDF (ej. "2x Maridaje Saasil + 1 Botella"), o "" si no hay consumo registrado.
-13. "needs_review": true si falta el monto de alimentos, o si se detectaron conceptos de bebida sin precio, o si falta un dato clave para cierre.
-14. "cancelaciones_count": conteo entero exacto de reservas con estado CANCELADA en el PDF.
-15. "no_show_count": conteo entero exacto de reservas con estado NO_SHOW en el PDF.${ratesText}
+12. "beverage_total": suma numérica de los montos de "beverage_items" detectados en esa mesa (0 si ninguno especifica precio).
+13. "beverage_concept": resumen limpio y puntual del consumo de bebida detectado en el PDF (ej. "2x Maridaje Saasil + 1 Botella"), o "" si no hay consumo registrado.
+14. "needs_review": true ÚNICAMENTE si se detectaron conceptos de bebida sin precio (ej. bebida mencionada con precio 0). NO marques true por falta de precio de alimentos.
+15. "cancelaciones_count": conteo entero exacto de reservas con estado CANCELADA en el PDF.
+16. "no_show_count": conteo entero exacto de reservas con estado NO_SHOW en el PDF.${ratesText}
 `;
 
     const response = await generateWithFallback({
@@ -162,6 +199,7 @@ REGLAS ESTRICTAS:
                   table_number: { type: Type.STRING },
                   pax: { type: Type.INTEGER },
                   waiter: { type: Type.STRING },
+                  discount_percent: { type: Type.INTEGER },
                   food_amount: { type: Type.NUMBER },
                   beverage_total: { type: Type.NUMBER },
                   beverage_concept: { type: Type.STRING },
@@ -188,6 +226,7 @@ REGLAS ESTRICTAS:
                   "table_number",
                   "pax",
                   "waiter",
+                  "discount_percent",
                   "food_amount",
                   "beverage_items",
                   "beverage_total",
@@ -248,9 +287,23 @@ REGLAS ESTRICTAS:
 
       const itemsSum = items.reduce((s, i) => s + i.amount, 0);
       const beverageTotal = Math.max(0, Number(r.beverage_total) || itemsSum);
-      const foodAmount = Math.max(0, Number(r.food_amount) || 0);
+      const paxNum = Math.max(0, Math.round(Number(r.pax) || 0));
+      const discountPercent =
+        categoria === "CORTESÍA"
+          ? 100
+          : Math.max(0, Math.min(100, Math.round(Number(r.discount_percent) || 0)));
+      const explicitFood = Math.max(0, Number(r.food_amount) || 0);
+      const rate = getRateForCategoria(categoria, categoryRates);
+      const foodAmount =
+        categoria === "CORTESÍA"
+          ? 0
+          : explicitFood > 0
+            ? explicitFood
+            : Math.round(paxNum * rate * (1 - discountPercent / 100));
+
       const beverageConcept = (r.beverage_concept ?? "").trim();
-      const hasUnpricedBeverage = items.some((i) => i.amount === 0) ||
+      const hasUnpricedBeverage =
+        items.some((i) => i.amount === 0) ||
         (Boolean(beverageConcept) && beverageTotal === 0);
 
       return {
@@ -259,15 +312,14 @@ REGLAS ESTRICTAS:
         guest_name: (r.guest_name ?? "").trim(),
         room_number: (r.room_number ?? "").trim(),
         table_number: (r.table_number ?? "").trim(),
-        pax: Math.max(0, Math.round(Number(r.pax) || 0)),
+        pax: paxNum,
         waiter: (r.waiter ?? "").trim(),
+        discount_percent: discountPercent,
         food_amount: foodAmount,
         beverage_items: items,
         beverage_total: beverageTotal,
         beverage_concept: beverageConcept,
-        needs_review:
-          Boolean(r.needs_review) ||
-          (estado === "SENTADA" && (foodAmount === 0 || hasUnpricedBeverage)),
+        needs_review: estado === "SENTADA" && hasUnpricedBeverage,
       };
     });
 

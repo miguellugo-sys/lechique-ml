@@ -20,6 +20,7 @@ import {
   Radio,
   RefreshCw,
   Save,
+  SlidersHorizontal,
   Trash2,
 } from "lucide-react";
 import { BrandLogos } from "@/components/brand-logos";
@@ -68,6 +69,28 @@ const CASH_CATEGORIAS: Array<{ value: CashCategoria; label: string }> = [
   { value: "CORTESIA", label: "CORTESÍA" },
   { value: "EVENTO", label: "EVENTO" },
 ];
+
+const CATEGORY_RATES_STORAGE_KEY = "lechique_cash_category_rates";
+
+const DEFAULT_CATEGORY_RATES: Record<CashCategoria, number> = {
+  "HUESPED XCARET": 3900,
+  PREFERENTE: 3900,
+  EXTERNO: 3900,
+  EVENTO: 3900,
+  CORTESIA: 0,
+};
+
+function calculateFoodAmount(
+  pax: number,
+  categoria: CashCategoria,
+  discountPercent: number,
+  rates: Record<CashCategoria, number>
+): number {
+  if (categoria === "CORTESIA") return 0;
+  const rate = Math.max(0, Number(rates[categoria] ?? 3900));
+  const desc = Math.max(0, Math.min(100, Number(discountPercent) || 0));
+  return Math.round(Math.max(0, Number(pax) || 0) * rate * (1 - desc / 100));
+}
 
 function mapApiCategoria(raw: string): CashCategoria {
   const norm = raw
@@ -135,6 +158,28 @@ export function ReporteCajaView({
     "idle"
   );
   const [uploadingPdf, setUploadingPdf] = useState(false);
+  const [showRatesBar, setShowRatesBar] = useState(false);
+  const [categoryRates, setCategoryRates] = useState<
+    Record<CashCategoria, number>
+  >(() => {
+    if (typeof window === "undefined") return DEFAULT_CATEGORY_RATES;
+    try {
+      const raw = localStorage.getItem(CATEGORY_RATES_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<
+          Record<CashCategoria, number>
+        >;
+        return {
+          ...DEFAULT_CATEGORY_RATES,
+          ...parsed,
+          CORTESIA: 0,
+        };
+      }
+    } catch {
+      // Ignorar errores de localStorage
+    }
+    return DEFAULT_CATEGORY_RATES;
+  });
   const [pdfBanner, setPdfBanner] = useState<string | null>(null);
   const [pendingPdfLoad, setPendingPdfLoad] = useState<{
     targetDate: string;
@@ -147,6 +192,19 @@ export function ReporteCajaView({
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
   const loadedRef = useRef(false);
   const skipNextLoadForDateRef = useRef<string | null>(null);
+
+  function handleRateChange(cat: CashCategoria, value: number) {
+    const cleanVal = cat === "CORTESIA" ? 0 : Math.max(0, Number(value) || 0);
+    setCategoryRates((prev) => {
+      const next = { ...prev, [cat]: cleanVal };
+      try {
+        localStorage.setItem(CATEGORY_RATES_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignorar errores de cuota
+      }
+      return next;
+    });
+  }
 
   const totals = useMemo(() => {
     const paxTotal = report.mesas_data.reduce(
@@ -362,7 +420,7 @@ export function ReporteCajaView({
       const res = await fetch("/api/ai/parse-cash-opentable", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pdfBase64 }),
+        body: JSON.stringify({ pdfBase64, categoryRates }),
       });
 
       const json = (await res.json()) as {
@@ -378,6 +436,7 @@ export function ReporteCajaView({
           table_number: string;
           pax: number;
           waiter: string;
+          discount_percent?: number;
           food_amount: number;
           beverage_items: Array<{
             category:
@@ -406,20 +465,43 @@ export function ReporteCajaView({
       const reservations = json.reservations ?? [];
       const seated = reservations.filter((r) => r.estado === "SENTADA");
 
-      const nextMesas: CashMesaRow[] = seated.map((r) => ({
-        id: crypto.randomUUID(),
-        categoria: mapApiCategoria(r.categoria),
-        nombre_huesped: r.guest_name,
-        hab: r.room_number,
-        mesa: r.table_number,
-        pax: Number(r.pax) || 0,
-        precio_manual: Number(r.food_amount) || 0,
-        total_vino: Number(r.beverage_total) || 0,
-        concepto_bebida: r.beverage_concept || "",
-        mesero: r.waiter || "",
-        needs_review: Boolean(r.needs_review),
-        estado: r.estado,
-      }));
+      const nextMesas: CashMesaRow[] = seated.map((r) => {
+        const cat = mapApiCategoria(r.categoria);
+        const paxVal = Number(r.pax) || 0;
+        const discountVal =
+          cat === "CORTESIA"
+            ? 100
+            : Math.max(
+                0,
+                Math.min(100, Math.round(Number(r.discount_percent) || 0))
+              );
+        const apiFood = Number(r.food_amount) || 0;
+        const foodVal =
+          cat === "CORTESIA"
+            ? 0
+            : apiFood > 0
+              ? apiFood
+              : calculateFoodAmount(paxVal, cat, discountVal, categoryRates);
+        const bevTotal = Number(r.beverage_total) || 0;
+        const bevConcept = r.beverage_concept || "";
+        const unpricedBev = Boolean(bevConcept.trim()) && bevTotal === 0;
+
+        return {
+          id: crypto.randomUUID(),
+          categoria: cat,
+          nombre_huesped: r.guest_name,
+          hab: r.room_number,
+          mesa: r.table_number,
+          pax: paxVal,
+          discount_percent: discountVal,
+          precio_manual: foodVal,
+          total_vino: bevTotal,
+          concepto_bebida: bevConcept,
+          mesero: r.waiter || "",
+          needs_review: Boolean(r.needs_review) || unpricedBev,
+          estado: r.estado,
+        };
+      });
 
       const nextMaridajes: CashExtraItem[] = [];
       const nextBotellas: CashExtraItem[] = [];
@@ -526,20 +608,24 @@ export function ReporteCajaView({
       return;
     }
 
-    const mapped: CashMesaRow[] = source.map((c) => ({
-      id: c.id,
-      categoria:
-        c.categoria === "PREFERENTE" ? "PREFERENTE" : "HUESPED XCARET",
-      nombre_huesped: c.huesped,
-      hab: c.habitacion ?? "",
-      mesa: c.mesa,
-      pax: c.pax,
-      precio_manual: 0,
-      total_vino: 0,
-      concepto_bebida: "",
-      mesero: "",
-      needs_review: true,
-    }));
+    const mapped: CashMesaRow[] = source.map((c) => {
+      const cat: CashCategoria =
+        c.categoria === "PREFERENTE" ? "PREFERENTE" : "HUESPED XCARET";
+      return {
+        id: c.id,
+        categoria: cat,
+        nombre_huesped: c.huesped,
+        hab: c.habitacion ?? "",
+        mesa: c.mesa,
+        pax: c.pax,
+        discount_percent: 0,
+        precio_manual: calculateFoodAmount(c.pax, cat, 0, categoryRates),
+        total_vino: 0,
+        concepto_bebida: "",
+        mesero: "",
+        needs_review: false,
+      };
+    });
 
     setReport((prev) => ({ ...prev, mesas_data: mapped }));
     onNotify(
@@ -556,7 +642,8 @@ export function ReporteCajaView({
       hab: "",
       mesa: "",
       pax: 2,
-      precio_manual: 0,
+      discount_percent: 0,
+      precio_manual: calculateFoodAmount(2, "HUESPED XCARET", 0, categoryRates),
       total_vino: 0,
       concepto_bebida: "",
       mesero: "",
@@ -570,17 +657,39 @@ export function ReporteCajaView({
       ...prev,
       mesas_data: prev.mesas_data.map((r) => {
         if (r.id !== id) return r;
-        const next = { ...r, ...patch };
-        if (
-          patch.precio_manual !== undefined ||
-          patch.total_vino !== undefined
-        ) {
-          const missingFood = (Number(next.precio_manual) || 0) === 0;
-          const missingBevPrice =
-            Boolean(next.concepto_bebida?.trim()) &&
-            (Number(next.total_vino) || 0) === 0;
-          next.needs_review = missingFood || missingBevPrice;
+        const next: CashMesaRow = { ...r, ...patch };
+
+        const affectsFood =
+          patch.categoria !== undefined ||
+          patch.pax !== undefined ||
+          patch.discount_percent !== undefined;
+
+        if (affectsFood) {
+          if (next.categoria === "CORTESIA") {
+            next.discount_percent = 100;
+            next.precio_manual = 0;
+          } else {
+            if (
+              r.categoria === "CORTESIA" &&
+              patch.discount_percent === undefined &&
+              (next.discount_percent ?? 0) === 100
+            ) {
+              next.discount_percent = 0;
+            }
+            next.precio_manual = calculateFoodAmount(
+              next.pax,
+              next.categoria,
+              next.discount_percent ?? 0,
+              categoryRates
+            );
+          }
         }
+
+        // Resaltado ámbar reservado únicamente para bebidas con concepto sin precio
+        next.needs_review =
+          Boolean(next.concepto_bebida?.trim()) &&
+          (Number(next.total_vino) || 0) === 0;
+
         return next;
       }),
     }));
@@ -646,6 +755,7 @@ export function ReporteCajaView({
         "HAB",
         "MESA",
         "PAX",
+        "DESC %",
         "ALIMENTOS ($)",
         "BEBIDAS ($)",
         "CONCEPTO BEBIDA",
@@ -663,6 +773,7 @@ export function ReporteCajaView({
           r.hab,
           r.mesa,
           r.pax,
+          r.discount_percent ?? 0,
           r.precio_manual,
           r.total_vino,
           r.concepto_bebida,
@@ -864,6 +975,19 @@ export function ReporteCajaView({
 
           <button
             type="button"
+            onClick={() => setShowRatesBar((prev) => !prev)}
+            className={`rounded-xl border px-3 py-2 text-xs font-semibold tracking-wide flex items-center gap-1.5 cursor-pointer transition-colors ${
+              showRatesBar
+                ? "border-[#18181B] bg-[#18181B] text-white"
+                : "border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] hover:bg-[#EFECE4]"
+            }`}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <span>Tarifas</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handlePreloadFromComandas}
             className="rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] hover:bg-[#EFECE4] px-3 py-2 text-xs font-semibold tracking-wide flex items-center gap-1.5 cursor-pointer"
           >
@@ -881,6 +1005,38 @@ export function ReporteCajaView({
           </button>
         </div>
       </div>
+
+      {/* Barra compacta de tarifas base configurables */}
+      {showRatesBar && (
+        <div className="rounded-2xl border border-[#E7E5DE] bg-[#FAF9F5] p-3.5 flex flex-wrap items-center justify-between gap-3 print:hidden">
+          <div className="text-xs font-semibold text-[#18181B]">
+            Tarifas base por PAX (MXN):
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            {CASH_CATEGORIAS.map((cat) => (
+              <label
+                key={cat.value}
+                className="flex items-center gap-1.5 rounded-xl border border-[#E7E5DE] bg-white px-2.5 py-1.5 text-xs"
+              >
+                <span className="font-semibold text-[#52525B]">
+                  {cat.label}:
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  step={50}
+                  disabled={cat.value === "CORTESIA"}
+                  value={categoryRates[cat.value]}
+                  onChange={(e) =>
+                    handleRateChange(cat.value, Number(e.target.value) || 0)
+                  }
+                  className="w-20 text-right font-mono font-bold text-[#18181B] focus:outline-none disabled:opacity-60"
+                />
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Encabezado oficial para impresión PDF */}
       <div className="hidden print:block border-b-2 border-black pb-3 mb-3">
@@ -904,6 +1060,7 @@ export function ReporteCajaView({
                 <th className="py-2.5 px-2 w-[72px]">Hab</th>
                 <th className="py-2.5 px-2 w-[72px]">Mesa</th>
                 <th className="py-2.5 px-2 w-[64px] text-center">PAX</th>
+                <th className="py-2.5 px-2 w-[72px] text-center">Desc %</th>
                 <th className="py-2.5 px-2 w-[112px] text-right">
                   Alimentos ($)
                 </th>
@@ -923,7 +1080,7 @@ export function ReporteCajaView({
               {report.mesas_data.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={10}
+                    colSpan={11}
                     className="py-8 text-center text-sm text-[#71717A]"
                   >
                     Sube el PDF de OpenTable de cierre, sincroniza las mesas ya
@@ -932,11 +1089,7 @@ export function ReporteCajaView({
                 </tr>
               ) : (
                 report.mesas_data.map((row) => {
-                  const foodNeedsReview =
-                    Boolean(row.needs_review) &&
-                    (Number(row.precio_manual) || 0) === 0;
                   const bevNeedsReview =
-                    Boolean(row.needs_review) &&
                     Boolean(row.concepto_bebida?.trim()) &&
                     (Number(row.total_vino) || 0) === 0;
 
@@ -1014,6 +1167,23 @@ export function ReporteCajaView({
                         <input
                           type="number"
                           min={0}
+                          max={100}
+                          value={row.discount_percent ?? 0}
+                          onChange={(e) =>
+                            updateMesaRow(row.id, {
+                              discount_percent: Math.max(
+                                0,
+                                Math.min(100, Number(e.target.value) || 0)
+                              ),
+                            })
+                          }
+                          className="w-full rounded-lg border border-[#E7E5DE] bg-white px-1.5 py-1 text-center font-mono text-sm font-semibold text-slate-900 tabular-nums focus:outline-none focus:border-[#18181B]"
+                        />
+                      </td>
+                      <td className="py-1.5 px-1.5">
+                        <input
+                          type="number"
+                          min={0}
                           step="any"
                           value={row.precio_manual}
                           onChange={(e) =>
@@ -1021,16 +1191,7 @@ export function ReporteCajaView({
                               precio_manual: Number(e.target.value) || 0,
                             })
                           }
-                          title={
-                            foodNeedsReview
-                              ? "Monto de alimentos pendiente de captura"
-                              : undefined
-                          }
-                          className={`w-full rounded-lg border px-2 py-1 text-right font-mono text-sm font-semibold text-slate-900 tabular-nums focus:outline-none ${
-                            foodNeedsReview
-                              ? "border-amber-400 bg-amber-50/40"
-                              : "border-[#E7E5DE] bg-white focus:border-[#18181B]"
-                          }`}
+                          className="w-full rounded-lg border border-[#E7E5DE] bg-white px-2 py-1 text-right font-mono text-sm font-semibold text-slate-900 tabular-nums focus:outline-none focus:border-[#18181B]"
                         />
                       </td>
                       <td className="py-1.5 px-1.5">
@@ -1082,9 +1243,9 @@ export function ReporteCajaView({
                       </td>
                       <td className="py-1.5 px-1.5 text-center print:hidden">
                         <div className="inline-flex items-center gap-1">
-                          {(foodNeedsReview || bevNeedsReview) && (
+                          {bevNeedsReview && (
                             <span
-                              title="Revisar monto"
+                              title="Bebida detectada sin precio en PDF"
                               className="text-amber-500"
                             >
                               <AlertTriangle className="h-3.5 w-3.5" />
