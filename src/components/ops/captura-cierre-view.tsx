@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   Camera,
   CheckCircle2,
   FileUp,
+  Loader2,
   Minus,
   Plus,
   Save,
@@ -56,9 +58,21 @@ export function CapturaCierreView({
   const [saving, setSaving] = useState(false);
   const [uploadingPdf, setUploadingPdf] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [privadoExtra, setPrivadoExtra] = useState(0);
+  const [totalGeneralOverride, setTotalGeneralOverride] = useState<number | null>(
+    null
+  );
+  const [pdfBanner, setPdfBanner] = useState<string | null>(null);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  const skipNextLoadForDateRef = useRef<string | null>(null);
 
   useEffect(() => {
+    if (skipNextLoadForDateRef.current === closure.fecha) {
+      skipNextLoadForDateRef.current = null;
+      return;
+    }
     let active = true;
+    setTotalGeneralOverride(null);
     async function run() {
       const { data } = await supabase
         .from("daily_closures")
@@ -82,54 +96,97 @@ export function CapturaCierreView({
   const kpis = useMemo(() => {
     const alimentosNeto = Number(closure.venta_alimentos) || 0;
     const bebidasNeto = Number(closure.venta_bebidas) || 0;
-    const ventaTotal = alimentosNeto + bebidasNeto;
+    const ventaTotal =
+      totalGeneralOverride !== null
+        ? totalGeneralOverride
+        : alimentosNeto + bebidasNeto + privadoExtra;
     const pax = Number(closure.comensales_pax) || 0;
     const ticketPromedio = pax > 0 ? ventaTotal / pax : 0;
     return { alimentosNeto, bebidasNeto, ventaTotal, ticketPromedio };
-  }, [closure]);
+  }, [closure, privadoExtra, totalGeneralOverride]);
 
   async function handlePdfAutocomplete(file: File | null) {
     if (!file) return;
     setUploadingPdf(true);
+    setPdfError(null);
+    setPdfBanner(null);
     try {
       const formData = new FormData();
       formData.append("file", file);
-      const res = await fetch("/api/parse-pdf", {
+      formData.append("fileName", file.name);
+      const res = await fetch("/api/ai/parse-daily-closure", {
         method: "POST",
         body: formData,
       });
       const json = (await res.json()) as {
         error?: string;
-        rawTextPreview?: string;
-        suggested?: { pax?: number };
+        service_date?: string;
+        alimentos?: number;
+        bebidas?: number;
+        total_general?: number;
+        pax_totales?: number;
+        cancelaciones?: number;
+        privado?: number;
+        notas?: string;
       };
 
       if (!res.ok) {
-        onNotify("error", json.error ?? "No se pudo leer el PDF de cierre.");
+        const errMsg = json.error ?? "No se pudo leer el PDF de cierre.";
+        setPdfError(errMsg);
+        onNotify("error", errMsg);
         return;
       }
 
-      const text = json.rawTextPreview ?? "";
-      const paxMatch = text.match(/(\d{1,3})\s*(?:pax|comensales|guests)/i);
-      const foodsMatch = text.match(/alimentos?\s*[:$]?\s*([\d,]+(?:\.\d+)?)/i);
-      const drinksMatch = text.match(/bebidas?\s*[:$]?\s*([\d,]+(?:\.\d+)?)/i);
+      const targetDate =
+        json.service_date && /^\d{4}-\d{2}-\d{2}$/.test(json.service_date)
+          ? json.service_date
+          : closure.fecha;
+
+      if (targetDate !== closure.fecha) {
+        skipNextLoadForDateRef.current = targetDate;
+      }
+
+      const alimentos = Number(json.alimentos ?? 0);
+      const bebidas = Number(json.bebidas ?? 0);
+      const totalGeneral = Number(json.total_general ?? 0);
+      const paxTotales = Number(json.pax_totales ?? 0);
+      const cancelaciones = Number(json.cancelaciones ?? 0);
+      const privado = Number(json.privado ?? 0);
+
+      setPrivadoExtra(privado);
+      setTotalGeneralOverride(
+        totalGeneral > 0 ? totalGeneral : alimentos + bebidas + privado
+      );
 
       setClosure((prev) => ({
         ...prev,
-        comensales_pax: paxMatch
-          ? Number(paxMatch[1])
-          : json.suggested?.pax ?? prev.comensales_pax,
-        venta_alimentos: foodsMatch
-          ? Number(foodsMatch[1].replaceAll(",", ""))
-          : prev.venta_alimentos,
-        venta_bebidas: drinksMatch
-          ? Number(drinksMatch[1].replaceAll(",", ""))
-          : prev.venta_bebidas,
+        fecha: targetDate,
+        comensales_pax: paxTotales || prev.comensales_pax,
+        venta_alimentos: alimentos,
+        venta_bebidas: bebidas,
+        no_shows: cancelaciones,
+        bitacora: [
+          json.notas ? json.notas : "",
+          privado > 0 ? `Privado: $${privado.toLocaleString("es-MX")}` : "",
+        ]
+          .filter(Boolean)
+          .join(" · ") || prev.bitacora,
       }));
-      onNotify(
-        "info",
-        "PDF de Hostess/Caja leído; revisa y confirma los valores."
-      );
+
+      const okMsg = `Cierre cargado desde "${file.name}" para ${targetDate} (PAX: ${paxTotales}, Alimentos: $${alimentos.toLocaleString(
+        "es-MX"
+      )}, Bebidas: $${bebidas.toLocaleString(
+        "es-MX"
+      )}, Total: $${(totalGeneral || alimentos + bebidas).toLocaleString("es-MX")}).`;
+      setPdfBanner(okMsg);
+      onNotify("info", okMsg);
+    } catch (err) {
+      const errMsg =
+        err instanceof Error
+          ? err.message
+          : "Error inesperado al analizar el PDF de cierre.";
+      setPdfError(errMsg);
+      onNotify("error", errMsg);
     } finally {
       setUploadingPdf(false);
     }
@@ -213,16 +270,21 @@ export function CapturaCierreView({
             <span>OpenTable listo: {comandas.length} mesas</span>
           </span>
 
-          <label className="rounded-full border border-[#E7E5DE] bg-[#EFECE4] text-[#52525B] px-4 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-[#EFECE4] hover:text-[#18181B] transition-all inline-flex items-center gap-2 cursor-pointer">
-            <FileUp className="h-3.5 w-3.5" />
+          <label className="rounded-full border border-[#E7E5DE] bg-[#18181B] text-white px-4 py-1.5 font-mono text-xs font-semibold uppercase tracking-wide hover:bg-[#27272A] transition-all inline-flex items-center gap-2 cursor-pointer">
+            {uploadingPdf ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <FileUp className="h-3.5 w-3.5" />
+            )}
             <span>
               {uploadingPdf
-                ? "Leyendo PDF..."
+                ? "Analizando cierre..."
                 : "Subir PDF Hostess/Caja (Autocompletar)"}
             </span>
             <input
               type="file"
               accept="application/pdf,.pdf"
+              disabled={uploadingPdf}
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0] ?? null;
@@ -243,6 +305,27 @@ export function CapturaCierreView({
           <span>{saving ? "Guardando..." : "Guardar Cierre Diario"}</span>
         </button>
       </div>
+
+      {/* Banner de confirmación / error del PDF */}
+      {pdfBanner && (
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-900 flex items-center justify-between gap-2">
+          <span>{pdfBanner}</span>
+          <button
+            type="button"
+            onClick={() => setPdfBanner(null)}
+            className="text-emerald-700 hover:text-emerald-950 font-semibold cursor-pointer"
+          >
+            Ocultar
+          </button>
+        </div>
+      )}
+
+      {pdfError && (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-900 flex items-center gap-2">
+          <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
+          <span>{pdfError}</span>
+        </div>
+      )}
 
       {/* Tarjetas KPI en vivo */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
@@ -298,10 +381,10 @@ export function CapturaCierreView({
 
         {(
           [
-            { key: "comensales_pax", label: "Comensales (PAX)", step: 1 },
-            { key: "venta_alimentos", label: "Venta Alimentos ($)", step: 500 },
-            { key: "venta_bebidas", label: "Venta Bebidas ($)", step: 500 },
-            { key: "no_shows", label: "No Shows", step: 1 },
+            { key: "comensales_pax", label: "PAX Totales", step: 1 },
+            { key: "venta_alimentos", label: "Alimentos ($)", step: 500 },
+            { key: "venta_bebidas", label: "Bebidas ($)", step: 500 },
+            { key: "no_shows", label: "Cancelaciones / No Shows", step: 1 },
             { key: "ocupacion_pct", label: "Ocupación (%)", step: 5 },
             { key: "cocineros_a", label: "Cocineros A", step: 1 },
             { key: "cocineros_b", label: "Cocineros B", step: 1 },
@@ -342,6 +425,38 @@ export function CapturaCierreView({
             </div>
           </div>
         ))}
+
+        <div className="space-y-1.5">
+          <label className="block font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+            Privado ($)
+          </label>
+          <input
+            type="number"
+            min={0}
+            step={500}
+            value={privadoExtra}
+            onChange={(e) => {
+              setPrivadoExtra(Math.max(0, Number(e.target.value) || 0));
+              setTotalGeneralOverride(null);
+            }}
+            className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-3 py-2 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <label className="block font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+            Total General ($)
+          </label>
+          <input
+            type="number"
+            min={0}
+            value={kpis.ventaTotal}
+            onChange={(e) =>
+              setTotalGeneralOverride(Math.max(0, Number(e.target.value) || 0))
+            }
+            className="w-full rounded-xl border border-[#E7E5DE] bg-white text-[#18181B] px-3 py-2 text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
+          />
+        </div>
 
         <div className="space-y-1.5">
           <label className="block font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
