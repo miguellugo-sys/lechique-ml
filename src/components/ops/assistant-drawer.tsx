@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { ChevronDown, ChevronUp, Lock, Send, Sparkles, X } from "lucide-react";
+import { useBrandLogos } from "@/lib/brandLogos";
 import { getSupabaseClient } from "@/lib/supabase";
 import { getTodayInTimeZone } from "@/lib/timezone";
 import type { ActiveRole, MenuItem, ShiftComanda } from "@/types/ops";
@@ -118,6 +119,7 @@ export function AssistantDrawer({
   menuItems,
 }: AssistantDrawerProps) {
   const supabase = useMemo(() => getSupabaseClient(), []);
+  const brandLogos = useBrandLogos();
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(false);
   const [luckyLoading, setLuckyLoading] = useState(false);
@@ -367,7 +369,7 @@ export function AssistantDrawer({
             <div className="w-16 h-16 rounded-full bg-[#141417] border border-[#E11D48]/40 shadow-[0_10px_30px_rgba(225,29,72,0.28)] overflow-hidden flex items-center justify-center relative">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src="/logos/avatar-robot-chef.png"
+                src={brandLogos.bot_avatar}
                 alt="Robot Chef Asistente IA Le Chique"
                 className="w-12 h-12 object-contain scale-110 select-none group-hover:rotate-[-6deg] group-hover:scale-110 transition-transform duration-300"
               />
@@ -396,7 +398,7 @@ export function AssistantDrawer({
               <div className="w-9 h-9 rounded-full bg-[#141417] border border-[#E11D48]/40 overflow-hidden flex items-center justify-center shrink-0">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src="/logos/avatar-robot-chef.png"
+                  src={brandLogos.bot_avatar}
                   alt="Chef IA"
                   className="w-7 h-7 object-contain scale-110 select-none"
                 />
@@ -581,7 +583,7 @@ export function AssistantDrawer({
                     <div className="w-8 h-8 rounded-full bg-[#141417] border border-[#E11D48]/35 overflow-hidden flex items-center justify-center shrink-0 mt-0.5">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
-                        src="/logos/avatar-robot-chef.png"
+                        src={brandLogos.bot_avatar}
                         alt="Chef IA"
                         className="w-6 h-6 object-contain scale-110 select-none"
                       />

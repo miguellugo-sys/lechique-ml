@@ -10,6 +10,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import { BrandLogos, MlMonogramLogo } from "@/components/brand-logos";
+import { useBrandLogos } from "@/lib/brandLogos";
 import { recordLoginEvent } from "@/lib/loginLogs";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
@@ -39,6 +40,7 @@ export function LoginForm({
   nextPath = "/comandas",
 }: LoginFormProps) {
   const router = useRouter();
+  const brandLogos = useBrandLogos();
   const [tab, setTab] = useState<AuthTab>("login");
   const [bgIndex, setBgIndex] = useState(0);
 
@@ -304,14 +306,14 @@ export function LoginForm({
             <div className="flex items-center gap-3 opacity-90">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src="/logos/michelin.png"
+                src={brandLogos.michelin_logo}
                 alt="Guía Michelin"
                 className="h-6 w-auto object-contain select-none"
               />
               <span className="h-4 w-px bg-white/20" />
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src="/logos/lechique.png"
+                src={brandLogos.lechique_logo}
                 alt="Le Chique"
                 className="h-6 w-auto object-contain brightness-0 invert select-none"
               />

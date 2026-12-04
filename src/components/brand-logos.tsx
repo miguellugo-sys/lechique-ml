@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { DEFAULT_BRAND_LOGOS, useBrandLogos } from "@/lib/brandLogos";
 
 interface MonochromeLogoProps {
   sources: string[];
@@ -60,16 +61,24 @@ export function BrandLogos({
   variant = "light",
   size = "default",
 }: BrandLogosProps) {
+  const brandLogos = useBrandLogos();
   const darkSurface = variant === "dark";
   const lechiqueHeight =
     size === "sidebar" ? "h-12 md:h-14" : "h-7";
   const michelinHeight =
     size === "sidebar" ? "h-9 md:h-10" : "h-6";
 
+  const lechiqueSources = Array.from(
+    new Set([brandLogos.lechique_logo, "/logos/lechique.png", "/logos/lechique.svg"])
+  );
+  const michelinSources = Array.from(
+    new Set([brandLogos.michelin_logo, "/logos/michelin.png", "/logos/michelin.svg"])
+  );
+
   return (
     <div className="flex items-center justify-between gap-3 min-w-0">
       <MonochromeLogo
-        sources={["/logos/lechique.png", "/logos/lechique.svg"]}
+        sources={lechiqueSources}
         alt="Le Chique"
         fallbackLabel="LE CHIQUE"
         darkSurface={darkSurface}
@@ -82,7 +91,7 @@ export function BrandLogos({
         }`}
       />
       <MonochromeLogo
-        sources={["/logos/michelin.png", "/logos/michelin.svg"]}
+        sources={michelinSources}
         alt="Guía Michelin"
         fallbackLabel="GUÍA MICHELIN"
         darkSurface={darkSurface}
@@ -115,7 +124,10 @@ export function MlMonogramLogo({
   size = "sm",
   showByLabel = false,
 }: MlMonogramLogoProps) {
+  const brandLogos = useBrandLogos();
   const isDark = variant === "dark";
+  const src = isDark ? brandLogos.ml_main : brandLogos.ml_dark;
+  const isDefaultLightMl = !isDark && src === DEFAULT_BRAND_LOGOS.ml_dark;
   const subTextColor = isDark ? "text-white/65" : "text-[#71717A]";
   const imgHeight =
     size === "lg" ? "h-24 sm:h-28" : size === "md" ? "h-10" : "h-7";
@@ -128,10 +140,10 @@ export function MlMonogramLogo({
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src="/logos/ML.png"
+        src={src}
         alt="ML"
         className={`${imgHeight} w-auto object-contain select-none ${
-          isDark ? "" : "brightness-0"
+          isDefaultLightMl ? "brightness-0" : ""
         }`}
       />
       {showByLabel && (

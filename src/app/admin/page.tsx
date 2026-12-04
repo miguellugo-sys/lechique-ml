@@ -7,10 +7,12 @@ import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
+  ImagePlus,
   LogOut,
   Minus,
   Plus,
   RefreshCw,
+  RotateCcw,
   Save,
   Search,
   Shield,
@@ -20,6 +22,13 @@ import {
 } from "lucide-react";
 import { BrandLogos } from "@/components/brand-logos";
 import { EditorialFooter } from "@/components/editorial-footer";
+import {
+  BRAND_LOGO_SLOTS,
+  DEFAULT_BRAND_LOGOS,
+  fetchBrandLogosFromSupabase,
+  saveCachedBrandLogos,
+  type BrandLogoSlot,
+} from "@/lib/brandLogos";
 import {
   formatCancunDateTime,
   isTodayInCancun,
@@ -73,6 +82,11 @@ export default function AdminPage() {
   const [activitySearch, setActivitySearch] = useState("");
   const [activityRoleFilter, setActivityRoleFilter] = useState<string>("todos");
   const [selectedUserKey, setSelectedUserKey] = useState<string>("");
+  const [brandLogos, setBrandLogos] = useState<Record<BrandLogoSlot, string>>(
+    DEFAULT_BRAND_LOGOS
+  );
+  const [uploadingLogoSlot, setUploadingLogoSlot] =
+    useState<BrandLogoSlot | null>(null);
   const [feedback, setFeedback] = useState<{
     type: "error" | "info";
     message: string;
@@ -189,8 +203,14 @@ export default function AdminPage() {
         role: "admin",
       });
 
-      await Promise.all([fetchProfiles(), fetchQuotas(), fetchLoginLogs()]);
+      const [, , , loadedLogos] = await Promise.all([
+        fetchProfiles(),
+        fetchQuotas(),
+        fetchLoginLogs(),
+        fetchBrandLogosFromSupabase(supabase),
+      ]);
       if (active) {
+        setBrandLogos(loadedLogos);
         setLoading(false);
       }
     }
@@ -427,6 +447,130 @@ export default function AdminPage() {
       });
     } finally {
       setSavingId(null);
+    }
+  }
+
+  async function handleUploadBrandLogo(slot: BrandLogoSlot, file: File | null) {
+    if (!supabase || !adminProfile || adminProfile.role !== "admin" || !file) {
+      return;
+    }
+    setUploadingLogoSlot(slot);
+    setFeedback(null);
+    try {
+      const rawExt = file.name.split(".").pop()?.toLowerCase() || "png";
+      const ext = /^[a-z0-9]{2,5}$/.test(rawExt) ? rawExt : "png";
+      const filePath = `logos/${slot}-${Date.now()}.${ext}`;
+
+      let usedBucket = "brand-logos";
+      let uploadRes = await supabase.storage
+        .from(usedBucket)
+        .upload(filePath, file, { upsert: true });
+
+      if (uploadRes.error) {
+        usedBucket = "comandas-pdfs";
+        uploadRes = await supabase.storage
+          .from(usedBucket)
+          .upload(filePath, file, { upsert: true });
+      }
+
+      if (uploadRes.error) {
+        setFeedback({
+          type: "error",
+          message: `No se pudo subir el logo: ${uploadRes.error.message}`,
+        });
+        return;
+      }
+
+      const { data: pubData } = supabase.storage
+        .from(usedBucket)
+        .getPublicUrl(filePath);
+      let nextUrl = pubData?.publicUrl ?? "";
+
+      if (usedBucket === "comandas-pdfs") {
+        const { data: signedData } = await supabase.storage
+          .from(usedBucket)
+          .createSignedUrl(filePath, 60 * 60 * 24 * 365);
+        if (signedData?.signedUrl) {
+          nextUrl = signedData.signedUrl;
+        }
+      }
+
+      if (!nextUrl) {
+        setFeedback({
+          type: "error",
+          message: "No se obtuvo la URL pública del logo subido.",
+        });
+        return;
+      }
+
+      const nextMap: Record<BrandLogoSlot, string> = {
+        ...brandLogos,
+        [slot]: nextUrl,
+      };
+
+      const { error } = await safeSupabaseWrite(supabase, {
+        table: "app_settings",
+        operation: "upsert",
+        onConflict: "key",
+        payload: {
+          key: "brand_logos",
+          value: nextMap,
+          updated_by: adminProfile.id,
+          updated_at: new Date().toISOString(),
+        },
+      });
+
+      if (error) {
+        setFeedback({ type: "error", message: error });
+        return;
+      }
+
+      setBrandLogos(nextMap);
+      saveCachedBrandLogos(nextMap);
+      setFeedback({
+        type: "info",
+        message: "Logo actualizado y aplicado en tiempo real en toda la plataforma.",
+      });
+    } finally {
+      setUploadingLogoSlot(null);
+    }
+  }
+
+  async function handleResetBrandLogo(slot: BrandLogoSlot) {
+    if (!supabase || !adminProfile || adminProfile.role !== "admin") return;
+    setUploadingLogoSlot(slot);
+    setFeedback(null);
+    try {
+      const nextMap: Record<BrandLogoSlot, string> = {
+        ...brandLogos,
+        [slot]: DEFAULT_BRAND_LOGOS[slot],
+      };
+
+      const { error } = await safeSupabaseWrite(supabase, {
+        table: "app_settings",
+        operation: "upsert",
+        onConflict: "key",
+        payload: {
+          key: "brand_logos",
+          value: nextMap,
+          updated_by: adminProfile.id,
+          updated_at: new Date().toISOString(),
+        },
+      });
+
+      if (error) {
+        setFeedback({ type: "error", message: error });
+        return;
+      }
+
+      setBrandLogos(nextMap);
+      saveCachedBrandLogos(nextMap);
+      setFeedback({
+        type: "info",
+        message: "Logo restaurado a su archivo base por defecto.",
+      });
+    } finally {
+      setUploadingLogoSlot(null);
     }
   }
 
@@ -1133,6 +1277,97 @@ export default function AdminPage() {
                 </div>
               </div>
             )}
+          </section>
+        )}
+
+        {/* Identidad & Logos de Marca (Solo Admin) */}
+        {adminProfile.role === "admin" && (
+          <section className="rounded-3xl border border-[#E7E5DE] bg-white p-5 sm:p-6 shadow-[0_2px_12px_rgba(20,20,20,0.04)] space-y-5">
+            <div className="border-b border-[#E7E5DE] pb-4">
+              <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold text-[#18181B] flex items-center gap-2">
+                <ImagePlus className="h-4 w-4 text-[#D4AF37]" />
+                <span>Identidad &amp; Logos de Marca (Solo Admin)</span>
+              </h2>
+              <p className="text-xs text-[#71717A] mt-0.5">
+                Sube o reemplaza logos en tiempo real (PNG, JPG, WEBP o SVG). Se reflejan al instante en Login, Splash, cabeceras y Chatbot.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {BRAND_LOGO_SLOTS.map((meta) => {
+                const currentUrl =
+                  brandLogos[meta.slot] || DEFAULT_BRAND_LOGOS[meta.slot];
+                const isCustom = currentUrl !== DEFAULT_BRAND_LOGOS[meta.slot];
+                const isBusy = uploadingLogoSlot === meta.slot;
+                return (
+                  <div
+                    key={meta.slot}
+                    className="rounded-2xl border border-[#E7E5DE] bg-[#FAF9F5] p-4 flex flex-col justify-between gap-3"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#18181B]">
+                          {meta.title}
+                        </p>
+                        <span
+                          className={`rounded-full px-2 py-0.5 font-mono text-[9px] uppercase ${
+                            isCustom
+                              ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                              : "bg-white text-[#71717A] border border-[#E7E5DE]"
+                          }`}
+                        >
+                          {isCustom ? "Personalizado" : "Base"}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#71717A] leading-snug">
+                        {meta.description}
+                      </p>
+
+                      <div
+                        className={`h-24 rounded-xl border border-[#E7E5DE] flex items-center justify-center p-3 overflow-hidden ${
+                          meta.previewBg === "dark" ? "bg-[#141417]" : "bg-white"
+                        }`}
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={currentUrl}
+                          alt={meta.title}
+                          className="max-h-full max-w-full object-contain select-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <label className="flex-1 rounded-full bg-[#18181B] text-white px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider hover:bg-[#27272A] text-center cursor-pointer transition-colors">
+                        <span>{isBusy ? "Subiendo..." : "Subir logo"}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          disabled={isBusy}
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0] ?? null;
+                            e.target.value = "";
+                            void handleUploadBrandLogo(meta.slot, f);
+                          }}
+                        />
+                      </label>
+
+                      <button
+                        type="button"
+                        disabled={isBusy || !isCustom}
+                        onClick={() => void handleResetBrandLogo(meta.slot)}
+                        className="rounded-full border border-[#E7E5DE] bg-white px-2.5 py-1.5 font-mono text-[10px] text-[#52525B] hover:text-[#18181B] disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed"
+                        title="Restaurar por defecto"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        <span>Restaurar</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </section>
         )}
       </main>
