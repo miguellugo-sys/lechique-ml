@@ -564,21 +564,24 @@ export function ComandasWorkspace({
     auditAction = "shift_comanda.updated"
   ) {
     if (!fullAccess) return;
-    const { error } = await supabase
-      .from("shift_comandas")
-      .update({
-        ...patch,
-        updated_by: profile.id,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", id);
+    const dbPatch: Record<string, unknown> = {
+      ...patch,
+      updated_by: profile.id,
+      updated_at: new Date().toISOString(),
+    };
+    delete dbPatch.alergias_limpias;
+
+    const { error } = await resilientUpdateComanda(id, dbPatch);
 
     if (error) {
-      setFeedback({ type: "error", message: error.message });
+      setFeedback({ type: "error", message: error });
       return;
     }
 
-    await recordAudit(auditAction, id, patch as Record<string, unknown>);
+    setComandas((prev) =>
+      prev.map((c) => (c.id === id ? { ...c, ...patch } : c))
+    );
+    await recordAudit(auditAction, id, dbPatch);
     await fetchComandas(fecha, turno);
     setFeedback({ type: "info", message: "Comanda actualizada." });
   }
@@ -849,9 +852,10 @@ export function ComandasWorkspace({
 
       if (appliedCount > 0 || gps.length > 0) {
         updatedCount += 1;
+        const cleanAllergiesStr = labels.join(", ");
         await resilientUpdateComanda(target.id, {
-          alergias_limpias:
-            labels.length > 0 ? labels : target.alergias_limpias ?? [],
+          alergias: cleanAllergiesStr || null,
+          allergies: cleanAllergiesStr || null,
           guest_profiles: gps.length > 0 ? gps : target.guest_profiles ?? [],
           cambios_aplicados: appliedCount,
           sustituciones: nextSubs,
@@ -1137,7 +1141,6 @@ export function ComandasWorkspace({
           guest_profiles: guestProfiles,
           alergias: cleanAllergies || null,
           allergies: cleanAllergies || null,
-          alergias_limpias: labels,
           cambios_aplicados: Math.max(
             Object.keys(subs).length,
             Object.keys(dishNameMap).length

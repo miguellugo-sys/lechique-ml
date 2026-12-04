@@ -562,6 +562,10 @@ export function ComandasDiaView({
       (v) => typeof v === "string" && v.trim().length > 0
     ).length;
 
+    const cleanAllergiesStr = sanitizeAllergyList(draft.alergias_limpias).join(
+      ", "
+    );
+
     await onUpdateComanda(
       comanda.id,
       {
@@ -572,13 +576,14 @@ export function ComandasDiaView({
         habitacion: draft.habitacion ?? null,
         mesero: draft.mesero ?? null,
         celebraciones: draft.celebraciones ?? null,
-        alergias_limpias: draft.alergias_limpias ?? [],
+        allergies: cleanAllergiesStr || null,
+        alergias: cleanAllergiesStr || null,
         guest_profiles: draft.guest_profiles ?? [],
         estado: draft.estado,
         notas: draft.notas ?? null,
         sustituciones: subs,
         cambios_aplicados: appliedCount,
-      },
+      } as Partial<ShiftComanda>,
       "shift_comanda.updated"
     );
 
