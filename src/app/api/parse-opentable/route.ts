@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI, Type } from "@google/genai";
+import { Type } from "@google/genai";
 import { sanitizeAllergyText } from "@/lib/allergyResolver";
+import {
+  formatGeminiErrorMessage,
+  GeminiClientError,
+  generateWithFallback,
+} from "@/lib/geminiClient";
 import {
   resolveMenuChangesWithAI,
   type ResolverAllergyTemplate,
@@ -201,8 +206,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-
     const {
       pdfBase64,
       allergyTemplates = [],
@@ -250,8 +253,7 @@ REGLAS ESTRICTAS PARA EL REPORTE OPENTABLE DE LE CHIQUE:
 10. "notes": ÚNICAMENTE notas administrativas ("PMS: ...", "ligas de pago", "excepción de que pague", "MDC 25%", "LP. AUT", "Waiver ok", "Pendiente waiver", etc.), NUNCA en "allergies".${catalogText}
 `;
 
-    const response = await ai.models.generateContent({
-      model: "gemini-3.5-flash-lite",
+    const response = await generateWithFallback({
       contents: [
         {
           inlineData: {
@@ -376,13 +378,15 @@ REGLAS ESTRICTAS PARA EL REPORTE OPENTABLE DE LE CHIQUE:
     });
   } catch (error) {
     console.error("Error en parse-opentable con Gemini:", error);
-    const detail =
-      error instanceof Error ? error.message : "Error desconocido en Gemini";
+    const status = error instanceof GeminiClientError ? error.status : 500;
     return NextResponse.json(
       {
-        error: `Error al analizar el PDF con Gemini IA: ${detail}`,
+        error: formatGeminiErrorMessage(
+          error,
+          "El servicio de IA está saturado temporalmente. Intenta de nuevo en unos segundos."
+        ),
       },
-      { status: 500 }
+      { status }
     );
   }
 }

@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI, Type } from "@google/genai";
+import { Type } from "@google/genai";
+import {
+  formatGeminiErrorMessage,
+  GeminiClientError,
+  generateWithFallback,
+} from "@/lib/geminiClient";
 
 export async function POST(req: NextRequest) {
   try {
@@ -10,7 +15,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
     const {
       rawText,
       pdfBase64,
@@ -55,8 +59,7 @@ ${rawText ? `\nTEXTO DEL MENÚ:\n${rawText}` : ""}
         ]
       : prompt;
 
-    const response = await ai.models.generateContent({
-      model: "gemini-3.5-flash-lite",
+    const response = await generateWithFallback({
       contents,
       config: {
         responseMimeType: "application/json",
@@ -87,12 +90,15 @@ ${rawText ? `\nTEXTO DEL MENÚ:\n${rawText}` : ""}
     return NextResponse.json(parsed);
   } catch (error) {
     console.error("Error en parse-event-menu:", error);
+    const status = error instanceof GeminiClientError ? error.status : 500;
     return NextResponse.json(
       {
-        error:
-          "No se pudo procesar el Menú Evento con Gemini IA en este momento.",
+        error: formatGeminiErrorMessage(
+          error,
+          "El servicio de IA está saturado temporalmente. Intenta de nuevo en unos segundos."
+        ),
       },
-      { status: 500 }
+      { status }
     );
   }
 }

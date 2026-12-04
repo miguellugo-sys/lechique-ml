@@ -1,5 +1,6 @@
-import { GoogleGenAI, Type } from "@google/genai";
+import { Type } from "@google/genai";
 import { createClient } from "@/lib/supabase/server";
+import { generateWithFallback } from "@/lib/geminiClient";
 import {
   resolveDishChangesForReservation,
   sanitizeAllergyText,
@@ -319,7 +320,6 @@ export async function resolveMenuChangesWithAI(params: {
 
   if (process.env.GEMINI_API_KEY) {
     try {
-      const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
       const prompt = `
 Eres el Chef Ejecutivo y motor culinario de Le Chique (Guía Michelin).
 Resuelve las sustituciones exactas del menú para las siguientes mesas con alergias o preferencias.
@@ -342,8 +342,7 @@ REGLAS ESTRICTAS:
 4. Conserva el "id" y "guest_name" exactos de cada mesa.
 `;
 
-      const response = await ai.models.generateContent({
-        model: "gemini-3.5-flash-lite",
+      const response = await generateWithFallback({
         contents: prompt,
         config: {
           responseMimeType: "application/json",

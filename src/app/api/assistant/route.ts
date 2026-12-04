@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI, Type } from "@google/genai";
+import { Type } from "@google/genai";
+import {
+  formatGeminiErrorMessage,
+  GeminiClientError,
+  generateWithFallback,
+} from "@/lib/geminiClient";
 
 export async function POST(req: NextRequest) {
   try {
@@ -9,8 +14,6 @@ export async function POST(req: NextRequest) {
         { status: 500 }
       );
     }
-
-    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
     const {
       mode,
@@ -61,8 +64,7 @@ Devuelve un JSON con:
 - power_word: palabra clave del día en MAYÚSCULAS (ej. PRECISIÓN, SINERGIA, TEMPLE, EXCELENCIA).
 `;
 
-      const luckyRes = await ai.models.generateContent({
-        model: "gemini-3.5-flash-lite",
+      const luckyRes = await generateWithFallback({
         contents: luckyPrompt,
         config: {
           temperature: 0.95,
@@ -125,8 +127,7 @@ PREGUNTA DEL EQUIPO:
 ${question}
 `;
 
-    const response = await ai.models.generateContent({
-      model: "gemini-3.5-flash-lite",
+    const response = await generateWithFallback({
       contents: contextPayload,
       config: {
         systemInstruction,
@@ -139,12 +140,15 @@ ${question}
     });
   } catch (error) {
     console.error("Error en assistant con Gemini:", error);
+    const status = error instanceof GeminiClientError ? error.status : 500;
     return NextResponse.json(
       {
-        error:
-          "No se pudo conectar con Gemini IA en este momento. Intenta de nuevo en unos segundos.",
+        error: formatGeminiErrorMessage(
+          error,
+          "El servicio de IA está saturado temporalmente. Intenta de nuevo en unos segundos."
+        ),
       },
-      { status: 500 }
+      { status }
     );
   }
 }

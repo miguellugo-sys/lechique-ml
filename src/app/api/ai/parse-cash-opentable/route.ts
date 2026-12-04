@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI, Type } from "@google/genai";
+import { Type } from "@google/genai";
+import {
+  formatGeminiErrorMessage,
+  GeminiClientError,
+  generateWithFallback,
+} from "@/lib/geminiClient";
 
 export interface ParsedCashBeverageItem {
   category:
@@ -125,9 +130,7 @@ REGLAS ESTRICTAS:
 15. "no_show_count": conteo entero exacto de reservas con estado NO_SHOW en el PDF.${ratesText}
 `;
 
-    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-    const response = await ai.models.generateContent({
-      model: "gemini-3.5-flash-lite",
+    const response = await generateWithFallback({
       contents: [
         {
           inlineData: {
@@ -290,14 +293,15 @@ REGLAS ESTRICTAS:
     });
   } catch (err) {
     console.error("Error en POST /api/ai/parse-cash-opentable:", err);
+    const status = err instanceof GeminiClientError ? err.status : 500;
     return NextResponse.json(
       {
-        error:
-          err instanceof Error
-            ? err.message
-            : "No se pudo procesar el PDF de cierre con Gemini IA.",
+        error: formatGeminiErrorMessage(
+          err,
+          "El servicio de IA está saturado temporalmente. Intenta de nuevo en unos segundos."
+        ),
       },
-      { status: 500 }
+      { status }
     );
   }
 }
