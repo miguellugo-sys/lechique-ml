@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { sanitizeAllergyList, sanitizeAllergyText } from "@/lib/allergyResolver";
+import { extractDateFromFilename } from "@/lib/dateUtils";
 import { getSupabaseClient } from "@/lib/supabase";
 import { safeSupabaseWrite } from "@/lib/supabaseSafeWrite";
 import {
@@ -433,10 +434,12 @@ export function CapturaCierreView({
         return;
       }
 
+      const fileDate = extractDateFromFilename(file.name);
       const targetDate =
-        json.service_date && /^\d{4}-\d{2}-\d{2}$/.test(json.service_date)
+        fileDate ||
+        (json.service_date && /^\d{4}-\d{2}-\d{2}$/.test(json.service_date)
           ? json.service_date
-          : closure.fecha;
+          : closure.fecha);
 
       if (targetDate !== closure.fecha) {
         skipNextLoadForDateRef.current = targetDate;

@@ -5,7 +5,7 @@ import {
   GeminiClientError,
   generateWithFallback,
 } from "@/lib/geminiClient";
-import { parseDateFromFilename } from "@/lib/waiterSync";
+import { extractDateFromFilename } from "@/lib/dateUtils";
 
 export const maxDuration = 60;
 
@@ -112,11 +112,43 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { pdfBase64, categoryRates, fileName = "" } = (await req.json()) as {
-      pdfBase64?: string;
-      categoryRates?: Record<string, number>;
-      fileName?: string;
-    };
+    let pdfBase64 = "";
+    let categoryRates: Record<string, number> | undefined;
+    let fileName = "";
+
+    const contentType = req.headers.get("content-type") ?? "";
+    if (contentType.includes("multipart/form-data")) {
+      const formData = await req.formData();
+      const file = formData.get("file");
+      const rawFileName = formData.get("fileName");
+      const rawRates = formData.get("categoryRates");
+      fileName =
+        typeof rawFileName === "string" && rawFileName.trim()
+          ? rawFileName.trim()
+          : file instanceof File
+            ? file.name
+            : "";
+      if (typeof rawRates === "string" && rawRates.trim()) {
+        try {
+          categoryRates = JSON.parse(rawRates) as Record<string, number>;
+        } catch {
+          categoryRates = undefined;
+        }
+      }
+      if (file instanceof File) {
+        const arrayBuf = await file.arrayBuffer();
+        pdfBase64 = Buffer.from(arrayBuf).toString("base64");
+      }
+    } else {
+      const body = (await req.json()) as {
+        pdfBase64?: string;
+        categoryRates?: Record<string, number>;
+        fileName?: string;
+      };
+      pdfBase64 = body.pdfBase64 ?? "";
+      categoryRates = body.categoryRates;
+      fileName = body.fileName ?? "";
+    }
 
     if (!pdfBase64) {
       return NextResponse.json(
@@ -169,7 +201,8 @@ REGLAS ESTRICTAS:
 14. "needs_review": true ÚNICAMENTE si se detectaron conceptos de bebida sin precio (ej. bebida mencionada con precio 0). NO marques true por falta de precio de alimentos.
 15. "cancelaciones_count": conteo entero exacto de reservas con estado CANCELADA en el PDF.
 16. "no_show_count": conteo entero exacto de reservas con estado NO_SHOW en el PDF.
-17. Si el PDF es una hoja de cierre de hostess (ej. "03 DICIEMBRE.pdf") que ya trae totales explícitos al pie, extrae también:
+17. Si el PDF es una hoja de cierre de hostess (ej. "03 DICIEMBRE.pdf") que ya trae columna de BEBIDAS por mesa y/o totales explícitos al pie, extrae también:
+   - Para CADA fila de la tabla, si la columna "BEBIDAS" (o "MARIDAJE" / "BOTELLA" / "BAR") tiene un monto numérico mayor a 0, pon ese monto EXACTO en "beverage_total" y agrega el ítem correspondiente en "beverage_items" (con su "amount" exacto). NO dejes "beverage_total" en 0 si la celda de BEBIDAS de esa fila tiene un monto visible.
    - "pdf_alimentos_total": monto total de ALIMENTO / ALIMENTOS al pie (0 si no aparece).
    - "pdf_bebidas_total": monto total de BEBIDAS al pie (0 si no aparece).
    - "pdf_total_general": monto de TOTAL GENERAL al pie (0 si no aparece).
@@ -270,7 +303,7 @@ REGLAS ESTRICTAS:
     };
 
     const rawServiceDate = (parsed.service_date ?? "").trim();
-    const fileNameDate = parseDateFromFilename(fileName);
+    const fileNameDate = extractDateFromFilename(fileName);
     const serviceDate =
       fileNameDate ||
       (/^\d{4}-\d{2}-\d{2}$/.test(rawServiceDate) ? rawServiceDate : "");

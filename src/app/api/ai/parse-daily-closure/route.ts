@@ -5,7 +5,7 @@ import {
   GeminiClientError,
   generateWithFallback,
 } from "@/lib/geminiClient";
-import { parseDateFromFilename } from "@/lib/waiterSync";
+import { extractDateFromFilename } from "@/lib/dateUtils";
 
 export const maxDuration = 60;
 
@@ -135,7 +135,7 @@ REGLAS ESTRICTAS DE LECTURA VISUAL:
     };
 
     const rawDate = (parsed.service_date ?? "").trim();
-    const fileNameDate = parseDateFromFilename(fileName);
+    const fileNameDate = extractDateFromFilename(fileName);
     // Prioridad absoluta a la fecha explícita en el nombre del archivo (ej. 03 DICIEMBRE.pdf)
     const serviceDate =
       fileNameDate || (/^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : "");

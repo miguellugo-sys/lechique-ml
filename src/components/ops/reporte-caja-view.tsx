@@ -26,6 +26,7 @@ import {
 import { BrandLogos } from "@/components/brand-logos";
 import { getSupabaseClient } from "@/lib/supabase";
 import { safeSupabaseWrite } from "@/lib/supabaseSafeWrite";
+import { extractDateFromFilename, formatSafeDateEs } from "@/lib/dateUtils";
 import { syncWaitersToShiftComandas } from "@/lib/waiterSync";
 import { hasFullComandasAccess, TURNO_LABELS } from "@/lib/roles";
 import {
@@ -53,15 +54,7 @@ interface ReporteCajaViewProps {
 }
 
 function formatFechaEs(isoDate: string): string {
-  const [y, m, d] = isoDate.split("-").map(Number);
-  if (!y || !m || !d) return isoDate;
-  const dateObj = new Date(y, m - 1, d);
-  const formatted = new Intl.DateTimeFormat("es-MX", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-  }).format(dateObj);
-  return formatted.charAt(0).toUpperCase() + formatted.slice(1);
+  return formatSafeDateEs(isoDate);
 }
 
 const CASH_CATEGORIAS: Array<{ value: CashCategoria; label: string }> = [
@@ -584,10 +577,12 @@ export function ReporteCajaView({
 
       const cancelaciones = Number(json.cancelaciones_count ?? 0);
       const noShows = Number(json.no_show_count ?? 0);
+      const fileDate = extractDateFromFilename(file.name);
       const targetDate =
-        json.service_date && /^\d{4}-\d{2}-\d{2}$/.test(json.service_date.trim())
+        fileDate ||
+        (json.service_date && /^\d{4}-\d{2}-\d{2}$/.test(json.service_date.trim())
           ? json.service_date.trim()
-          : fecha;
+          : fecha);
 
       const nextReport: DailyCashReport = {
         fecha: targetDate,
@@ -965,7 +960,7 @@ export function ReporteCajaView({
         <div className="flex flex-wrap items-center gap-3">
           <div className="inline-flex items-center gap-2 rounded-full border border-[#E7E5DE] bg-[#F6F5F0] text-[#18181B] px-3.5 py-1.5 font-mono text-xs font-semibold tracking-wide">
             <Radio className="h-3.5 w-3.5 text-emerald-600 animate-pulse" />
-            <span>LE CHIQUE · {fecha}</span>
+            <span>LE CHIQUE · {report.fecha || fecha}</span>
           </div>
 
           <div className="flex items-center rounded-full bg-[#EFECE4] p-1 border border-[#E7E5DE]">

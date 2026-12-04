@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import { sanitizeAllergyText } from "@/lib/allergyResolver";
+import { extractDateFromFilename } from "@/lib/dateUtils";
 import {
   formatGeminiErrorMessage,
   GeminiClientError,
@@ -210,10 +211,12 @@ export async function POST(req: NextRequest) {
       pdfBase64,
       allergyTemplates = [],
       menuItems = [],
+      fileName = "",
     } = (await req.json()) as {
       pdfBase64?: string;
       allergyTemplates?: IncomingAllergyTemplate[];
       menuItems?: ResolverMenuItem[];
+      fileName?: string;
     };
 
     if (!pdfBase64) {
@@ -319,9 +322,10 @@ REGLAS ESTRICTAS PARA EL REPORTE OPENTABLE DE LE CHIQUE:
     };
 
     const rawServiceDate = (parsed.service_date ?? "").trim();
-    const serviceDate = /^\d{4}-\d{2}-\d{2}$/.test(rawServiceDate)
-      ? rawServiceDate
-      : "";
+    const fileNameDate = extractDateFromFilename(fileName);
+    const serviceDate =
+      fileNameDate ||
+      (/^\d{4}-\d{2}-\d{2}$/.test(rawServiceDate) ? rawServiceDate : "");
 
     const VALID_LE_CHIQUE_TABLES = new Set([
       "10",

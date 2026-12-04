@@ -14,9 +14,14 @@ interface DashboardHistoricoViewProps {
 }
 
 function shiftDays(baseDate: string, delta: number): string {
-  const d = new Date(`${baseDate}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + delta);
-  return d.toISOString().slice(0, 10);
+  const [y, m, d] = baseDate.split("-").map(Number);
+  if (!y || !m || !d) return baseDate;
+  const dateObj = new Date(y, m - 1, d, 12, 0, 0);
+  dateObj.setDate(dateObj.getDate() + delta);
+  const yy = dateObj.getFullYear();
+  const mm = String(dateObj.getMonth() + 1).padStart(2, "0");
+  const dd = String(dateObj.getDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
 }
 
 export function DashboardHistoricoView({

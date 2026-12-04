@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { BrandLogos } from "@/components/brand-logos";
 import { EditorialFooter } from "@/components/editorial-footer";
+import { extractDateFromFilename, formatSafeDateEs } from "@/lib/dateUtils";
 import {
   resolveDishChangesForReservation,
   sanitizeAllergyList,
@@ -87,22 +88,13 @@ const SECTION_LABELS: Record<OpsSection, string> = {
 };
 
 function formatSpanishDate(isoDate: string): string {
-  const [y, m, d] = isoDate.split("-").map(Number);
-  if (!y || !m || !d) return isoDate;
-  const dateObj = new Date(y, m - 1, d);
-  if (Number.isNaN(dateObj.getTime())) return isoDate;
-  const formatted = new Intl.DateTimeFormat("es-MX", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-  }).format(dateObj);
-  return formatted.charAt(0).toUpperCase() + formatted.slice(1);
+  return formatSafeDateEs(isoDate);
 }
 
 function addDays(isoDate: string, delta: number): string {
   const [y, m, d] = isoDate.split("-").map(Number);
   if (!y || !m || !d) return isoDate;
-  const dateObj = new Date(y, m - 1, d + delta);
+  const dateObj = new Date(y, m - 1, d + delta, 12, 0, 0);
   return `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(
     2,
     "0"
@@ -869,6 +861,7 @@ export function ComandasWorkspace({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           pdfBase64,
+          fileName: file.name,
           allergyTemplates: buildResolverTemplatesPayload(),
           menuItems: effectiveMenuItems,
         }),
@@ -919,11 +912,13 @@ export function ComandasWorkspace({
         return;
       }
 
+      const fileDate = extractDateFromFilename(file.name);
       const targetDate =
-        geminiJson.service_date &&
+        fileDate ||
+        (geminiJson.service_date &&
         /^\d{4}-\d{2}-\d{2}$/.test(geminiJson.service_date.trim())
           ? geminiJson.service_date.trim()
-          : fecha;
+          : fecha);
 
       const { data: existingPdfRows, error: checkErr } = await supabase
         .from("shift_comandas")
