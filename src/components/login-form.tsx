@@ -296,12 +296,12 @@ export function LoginForm({
           />
           <div className="relative z-10 flex flex-col items-center text-center gap-6">
             <div className="animate-ml-heartbeat">
-              <div className="animate-ml-glow-blink relative flex flex-col items-center justify-center rounded-3xl border border-white/15 bg-white/[0.04] px-10 py-8 shadow-[0_0_50px_rgba(244,241,234,0.12)] backdrop-blur-md">
-                <MlMonogramLogo variant="dark" size="lg" showByLabel />
+              <div className="animate-ml-glow-blink relative flex items-center justify-center p-2">
+                <MlMonogramLogo variant="dark" size="lg" showByLabel={false} />
               </div>
             </div>
 
-            <div className="flex items-center gap-3 opacity-85">
+            <div className="flex items-center gap-3 opacity-90">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/logos/michelin.png"
@@ -309,9 +309,12 @@ export function LoginForm({
                 className="h-6 w-auto object-contain select-none"
               />
               <span className="h-4 w-px bg-white/20" />
-              <span className="font-mono text-xs uppercase tracking-[0.28em] text-[#F4F1EA]">
-                LE CHIQUE
-              </span>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/logos/lechique.png"
+                alt="Le Chique"
+                className="h-6 w-auto object-contain brightness-0 invert select-none"
+              />
             </div>
 
             <div className="w-64 space-y-2.5 pt-2">
@@ -373,7 +376,7 @@ export function LoginForm({
           <div className="bg-[#18181B] rounded-2xl px-3.5 py-2 min-w-0">
             <BrandLogos variant="dark" />
           </div>
-          <MlMonogramLogo variant="light" size="sm" showByLabel />
+          <MlMonogramLogo variant="light" size="sm" showByLabel={false} />
         </div>
 
         <div className="my-auto mx-auto w-full max-w-md space-y-6 py-8">
@@ -588,7 +591,7 @@ export function LoginForm({
 
         <div className="border-t border-[#E7E5DE] pt-4 flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-[#71717A]">
           <span className="truncate">LE CHIQUE // STUDIO CULINARIO</span>
-          <MlMonogramLogo variant="light" size="sm" showByLabel />
+          <MlMonogramLogo variant="light" size="sm" showByLabel={false} />
         </div>
       </div>
     </div>

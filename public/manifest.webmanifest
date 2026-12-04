@@ -1,5 +1,5 @@
 {
-  "name": "Le Chique Studio",
+  "name": "Le Chique",
   "short_name": "Le Chique",
   "description": "Sistema operativo de alta gastronomía para Le Chique (Guía Michelin, Riviera Maya).",
   "start_url": "/",
@@ -20,6 +20,12 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
+    },
+    {
+      "src": "/logos/ML.png",
+      "sizes": "any",
+      "type": "image/png",
+      "purpose": "any"
     }
   ]
 }
