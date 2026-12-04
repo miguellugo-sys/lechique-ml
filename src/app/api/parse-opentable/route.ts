@@ -227,11 +227,13 @@ export async function POST(req: NextRequest) {
             .join("\n")}`
         : "";
 
+    const currentYear = new Date().getFullYear();
     const prompt = `
 Eres el sistema operativo de alta gastronomía de Le Chique (Guía Michelin, Riviera Maya).
-Analiza este reporte PDF real de OpenTable de Le Chique y extrae TODAS las reservaciones con precisión absoluta.
+Analiza este reporte PDF real de OpenTable de Le Chique y extrae la fecha exacta del servicio y TODAS las reservaciones con precisión absoluta.
 
 REGLAS ESTRICTAS PARA EL REPORTE OPENTABLE DE LE CHIQUE:
+0. "service_date": OBLIGATORIO en formato ISO "YYYY-MM-DD" (ej. "2026-12-04"). Lee la fecha exacta del encabezado o portada del reporte de OpenTable (ej. "Viernes, 4 de diciembre de 2026" -> "2026-12-04"). Si el PDF no especifica el año, asume ${currentYear}.
 1. Cada reserva real empieza con Hora + PAX (ej. "6:00 p.m. 2", "7:00 p.m. 2", "7:30 p.m. 4", "8:00 p.m. 2"), seguido del nombre completo del titular de la reserva y el número de mesa que aparece justo debajo/al lado (ej. "50", "51", "20", "40", "11", "14", "12", "30", "41", "21").
    - NUNCA crees una reserva a partir de textos dentro de las notas como "*Hora:* 6:00 hrs.", fechas de creación o códigos PMS, y NUNCA dupliques reservas.
 2. "reservation_time": hora exacta (ej. "6:00 p.m.", "7:00 p.m.", "7:30 p.m.", "8:00 p.m.").
@@ -264,6 +266,7 @@ REGLAS ESTRICTAS PARA EL REPORTE OPENTABLE DE LE CHIQUE:
         responseSchema: {
           type: Type.OBJECT,
           properties: {
+            service_date: { type: Type.STRING },
             service_summary: { type: Type.STRING },
             reservations: {
               type: Type.ARRAY,
@@ -294,15 +297,23 @@ REGLAS ESTRICTAS PARA EL REPORTE OPENTABLE DE LE CHIQUE:
               },
             },
           },
-          required: ["reservations"],
+          required: ["service_date", "reservations"],
         },
       },
     });
 
-    const parsed = JSON.parse(response.text || '{"reservations":[]}') as {
+    const parsed = JSON.parse(
+      response.text || '{"service_date":"","reservations":[]}'
+    ) as {
+      service_date?: string;
       service_summary?: string;
       reservations?: ParsedReservation[];
     };
+
+    const rawServiceDate = (parsed.service_date ?? "").trim();
+    const serviceDate = /^\d{4}-\d{2}-\d{2}$/.test(rawServiceDate)
+      ? rawServiceDate
+      : "";
 
     const rawReservations = (parsed.reservations ?? []).map((r) => ({
       ...r,
@@ -359,6 +370,7 @@ REGLAS ESTRICTAS PARA EL REPORTE OPENTABLE DE LE CHIQUE:
     });
 
     return NextResponse.json({
+      service_date: serviceDate,
       service_summary: parsed.service_summary,
       reservations: enrichedReservations,
     });

@@ -169,6 +169,7 @@ export function ComandasWorkspace({
   const [pdfStoragePath, setPdfStoragePath] = useState<string | null>(null);
   const [pdfParsing, setPdfParsing] = useState(false);
   const [pdfParsePreview, setPdfParsePreview] = useState<string | null>(null);
+  const [pdfServiceDate, setPdfServiceDate] = useState<string | null>(null);
   const [pdfDetectedList, setPdfDetectedList] = useState<
     Array<{
       folio: string;
@@ -871,6 +872,7 @@ export function ComandasWorkspace({
     setPdfStoragePath(null);
     setPdfParsing(false);
     setPdfParsePreview(null);
+    setPdfServiceDate(null);
     setPdfDetectedList([]);
     setPdfMesa("PDF");
     setPdfHuesped("");
@@ -882,6 +884,7 @@ export function ComandasWorkspace({
     setPdfFile(file);
     setPdfStoragePath(null);
     setPdfParsePreview(null);
+    setPdfServiceDate(null);
     setPdfDetectedList([]);
 
     if (!file || !fullAccess) return;
@@ -940,6 +943,7 @@ export function ComandasWorkspace({
 
       const geminiJson = (await geminiRes.json()) as {
         error?: string;
+        service_date?: string;
         service_summary?: string;
         reservations?: Array<{
           folio?: string;
@@ -995,6 +999,13 @@ export function ComandasWorkspace({
         guest_profiles: r.guest_profiles ?? [],
       }));
 
+      const detectedDate =
+        geminiJson.service_date &&
+        /^\d{4}-\d{2}-\d{2}$/.test(geminiJson.service_date.trim())
+          ? geminiJson.service_date.trim()
+          : null;
+      setPdfServiceDate(detectedDate);
+
       setPdfDetectedList(mapped);
       setPdfParsePreview(
         geminiJson.service_summary ||
@@ -1014,10 +1025,45 @@ export function ComandasWorkspace({
   async function handleImportAllDetected() {
     if (!fullAccess || !pdfFile || pdfDetectedList.length === 0) return;
 
+    const targetDate =
+      pdfServiceDate && /^\d{4}-\d{2}-\d{2}$/.test(pdfServiceDate)
+        ? pdfServiceDate
+        : fecha;
+
     setSubmitting(true);
     setFeedback(null);
     try {
-      const baseCode = fecha.replaceAll("-", "").slice(2);
+      const { data: existingPdfRows, error: checkErr } = await supabase
+        .from("shift_comandas")
+        .select("id")
+        .eq("fecha", targetDate)
+        .eq("turno", pdfTurno)
+        .or("origen.eq.pdf_import,folio.ilike.OT-%");
+
+      if (!checkErr && (existingPdfRows?.length ?? 0) > 0) {
+        const confirmed = window.confirm(
+          `El PDF corresponde al ${formatSpanishDate(targetDate)} y ya tiene ${existingPdfRows?.length ?? 0} reserva(s) cargadas. ¿Deseas reemplazar las de ese día?`
+        );
+        if (!confirmed) {
+          return;
+        }
+        const idsToDelete = (existingPdfRows ?? []).map((r) => r.id);
+        if (idsToDelete.length > 0) {
+          const { error: delErr } = await supabase
+            .from("shift_comandas")
+            .delete()
+            .in("id", idsToDelete);
+          if (delErr) {
+            setFeedback({
+              type: "error",
+              message: `No se pudieron reemplazar las reservas previas: ${delErr.message}`,
+            });
+            return;
+          }
+        }
+      }
+
+      const baseCode = targetDate.replaceAll("-", "").slice(2);
       const rowsToInsert = pdfDetectedList.map((item, idx) => {
         const resolvedLocal = resolveDishChangesForReservation(
           {
@@ -1069,7 +1115,7 @@ export function ComandasWorkspace({
               : [];
 
         return {
-          fecha,
+          fecha: targetDate,
           turno: pdfTurno,
           folio:
             item.folio ||
@@ -1122,7 +1168,7 @@ export function ComandasWorkspace({
         pdf_nombre: pdfFile.name,
         pdf_url: pdfStoragePath,
         count,
-        fecha,
+        fecha: targetDate,
       });
 
       const totalImportedPax = rowsToInsert.reduce(
@@ -1132,10 +1178,12 @@ export function ComandasWorkspace({
 
       setShowPdfModal(false);
       resetPdfModalState();
-      await fetchComandas(fecha, turno);
+      setFecha(targetDate);
+      setTurno(pdfTurno);
+      await fetchComandas(targetDate, pdfTurno);
       setFeedback({
         type: "info",
-        message: `Se cargaron ${count} mesas (${totalImportedPax} PAX) en shift_comandas desde "${pdfFile.name}".`,
+        message: `Se cargaron ${count} mesas (${totalImportedPax} PAX) en ${formatSpanishDate(targetDate)} desde "${pdfFile.name}".`,
       });
     } finally {
       setSubmitting(false);
@@ -1783,6 +1831,17 @@ export function ComandasWorkspace({
 
               {pdfParsePreview !== null && (
                 <div className="space-y-3 rounded-2xl border border-[#E7E5DE] bg-[#FAF9F5] p-3.5">
+                  {pdfServiceDate && (
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800 flex items-center justify-between">
+                      <span>
+                        Fecha detectada en PDF:{" "}
+                        <strong className="font-semibold">
+                          {formatSpanishDate(pdfServiceDate)}
+                        </strong>
+                      </span>
+                      <span className="font-mono text-xs">{pdfServiceDate}</span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
                     <span>{pdfParsePreview}</span>
                     <span className="font-semibold text-[#18181B]">
