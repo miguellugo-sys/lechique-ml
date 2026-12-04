@@ -78,6 +78,47 @@ function getRateForCategoria(
   return DEFAULT_CATEGORY_RATES[categoria] ?? 3900;
 }
 
+const SPANISH_MONTHS: Record<string, string> = {
+  enero: "01",
+  febrero: "02",
+  marzo: "03",
+  abril: "04",
+  mayo: "05",
+  junio: "06",
+  julio: "07",
+  agosto: "08",
+  septiembre: "09",
+  setiembre: "09",
+  octubre: "10",
+  noviembre: "11",
+  diciembre: "12",
+  ene: "01",
+  abr: "04",
+  ago: "08",
+  dic: "12",
+};
+
+function inferDateFromFileName(fileName: string): string {
+  const norm = fileName
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+  const isoMatch = norm.match(/(\d{4})-(\d{2})-(\d{2})/);
+  if (isoMatch) return `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
+
+  const currentYear = new Date().getFullYear();
+  const dayMonthMatch = norm.match(
+    /(\d{1,2})\s*[_\-\sde]*([a-z]+)(?:\s*[_\-\sdel]*(\d{4}))?/
+  );
+  if (dayMonthMatch) {
+    const day = dayMonthMatch[1].padStart(2, "0");
+    const month = SPANISH_MONTHS[dayMonthMatch[2]];
+    const year = dayMonthMatch[3] || String(currentYear);
+    if (month) return `${year}-${month}-${day}`;
+  }
+  return "";
+}
+
 function normalizeEstado(raw?: string): "SENTADA" | "CANCELADA" | "NO_SHOW" {
   const v = (raw ?? "").toUpperCase().trim();
   if (v.includes("CANCEL")) return "CANCELADA";
@@ -111,9 +152,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { pdfBase64, categoryRates } = (await req.json()) as {
+    const { pdfBase64, categoryRates, fileName = "" } = (await req.json()) as {
       pdfBase64?: string;
       categoryRates?: Record<string, number>;
+      fileName?: string;
     };
 
     if (!pdfBase64) {
@@ -166,7 +208,12 @@ REGLAS ESTRICTAS:
 13. "beverage_concept": resumen limpio y puntual del consumo de bebida detectado en el PDF (ej. "2x Maridaje Saasil + 1 Botella"), o "" si no hay consumo registrado.
 14. "needs_review": true ÚNICAMENTE si se detectaron conceptos de bebida sin precio (ej. bebida mencionada con precio 0). NO marques true por falta de precio de alimentos.
 15. "cancelaciones_count": conteo entero exacto de reservas con estado CANCELADA en el PDF.
-16. "no_show_count": conteo entero exacto de reservas con estado NO_SHOW en el PDF.${ratesText}
+16. "no_show_count": conteo entero exacto de reservas con estado NO_SHOW en el PDF.
+17. Si el PDF es una hoja de cierre de hostess (ej. "03 DICIEMBRE.pdf") que ya trae totales explícitos al pie, extrae también:
+   - "pdf_alimentos_total": monto total de ALIMENTO / ALIMENTOS al pie (0 si no aparece).
+   - "pdf_bebidas_total": monto total de BEBIDAS al pie (0 si no aparece).
+   - "pdf_total_general": monto de TOTAL GENERAL al pie (0 si no aparece).
+   - Respeta los montos exactos de cada fila sin inventar descuentos ni duplicar botellas/maridajes.${ratesText}
 `;
 
     const response = await generateWithFallback({
@@ -187,6 +234,9 @@ REGLAS ESTRICTAS:
             service_date: { type: Type.STRING },
             cancelaciones_count: { type: Type.INTEGER },
             no_show_count: { type: Type.INTEGER },
+            pdf_alimentos_total: { type: Type.NUMBER },
+            pdf_bebidas_total: { type: Type.NUMBER },
+            pdf_total_general: { type: Type.NUMBER },
             reservations: {
               type: Type.ARRAY,
               items: {
@@ -253,13 +303,34 @@ REGLAS ESTRICTAS:
       service_date?: string;
       cancelaciones_count?: number;
       no_show_count?: number;
+      pdf_alimentos_total?: number;
+      pdf_bebidas_total?: number;
+      pdf_total_general?: number;
       reservations?: ParsedCashReservation[];
     };
 
     const rawServiceDate = (parsed.service_date ?? "").trim();
-    const serviceDate = /^\d{4}-\d{2}-\d{2}$/.test(rawServiceDate)
+    const fileNameDate = inferDateFromFileName(fileName);
+    let serviceDate = /^\d{4}-\d{2}-\d{2}$/.test(rawServiceDate)
       ? rawServiceDate
-      : "";
+      : fileNameDate;
+
+    if (fileNameDate) {
+      if (!serviceDate) {
+        serviceDate = fileNameDate;
+      } else if (serviceDate !== fileNameDate) {
+        const [ay, am, ad] = serviceDate.split("-").map(Number);
+        const [by, bm, bd] = fileNameDate.split("-").map(Number);
+        const diffDays = Math.abs(
+          Math.round(
+            (Date.UTC(ay, am - 1, ad) - Date.UTC(by, bm - 1, bd)) / 86400000
+          )
+        );
+        if (diffDays <= 1) {
+          serviceDate = fileNameDate;
+        }
+      }
+    }
 
     const reservations: ParsedCashReservation[] = (
       parsed.reservations ?? []
@@ -343,6 +414,9 @@ REGLAS ESTRICTAS:
       service_date: serviceDate,
       cancelaciones_count: cancelacionesCount,
       no_show_count: noShowCount,
+      pdf_alimentos_total: Math.max(0, Number(parsed.pdf_alimentos_total) || 0),
+      pdf_bebidas_total: Math.max(0, Number(parsed.pdf_bebidas_total) || 0),
+      pdf_total_general: Math.max(0, Number(parsed.pdf_total_general) || 0),
       reservations,
     });
   } catch (err) {

@@ -86,21 +86,26 @@ const SECTION_LABELS: Record<OpsSection, string> = {
 };
 
 function formatSpanishDate(isoDate: string): string {
-  const d = new Date(`${isoDate}T12:00:00Z`);
-  if (Number.isNaN(d.getTime())) return isoDate;
-  const formatted = d.toLocaleDateString("es-MX", {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  if (!y || !m || !d) return isoDate;
+  const dateObj = new Date(y, m - 1, d);
+  if (Number.isNaN(dateObj.getTime())) return isoDate;
+  const formatted = new Intl.DateTimeFormat("es-MX", {
     weekday: "long",
     day: "numeric",
     month: "long",
-    timeZone: "UTC",
-  });
+  }).format(dateObj);
   return formatted.charAt(0).toUpperCase() + formatted.slice(1);
 }
 
 function addDays(isoDate: string, delta: number): string {
-  const d = new Date(`${isoDate}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + delta);
-  return d.toISOString().slice(0, 10);
+  const [y, m, d] = isoDate.split("-").map(Number);
+  if (!y || !m || !d) return isoDate;
+  const dateObj = new Date(y, m - 1, d + delta);
+  return `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(
+    2,
+    "0"
+  )}-${String(dateObj.getDate()).padStart(2, "0")}`;
 }
 
 export function ComandasWorkspace({

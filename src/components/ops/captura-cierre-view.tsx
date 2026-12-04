@@ -10,6 +10,7 @@ import {
   Minus,
   Plus,
   Save,
+  X,
 } from "lucide-react";
 import { getSupabaseClient } from "@/lib/supabase";
 import type { DailyClosure, ShiftComanda, UserProfile } from "@/types/ops";
@@ -24,6 +25,34 @@ interface CapturaCierreViewProps {
     entityId: string | null,
     details: Record<string, unknown>
   ) => Promise<void>;
+}
+
+function parseEvidencePhotos(
+  evidencePhotos?: string[] | null,
+  evidenciaUrl?: string | null
+): string[] {
+  if (Array.isArray(evidencePhotos) && evidencePhotos.length > 0) {
+    return evidencePhotos.filter(
+      (p) => typeof p === "string" && p.trim().length > 0
+    );
+  }
+  if (typeof evidenciaUrl === "string" && evidenciaUrl.trim()) {
+    const trimmed = evidenciaUrl.trim();
+    if (trimmed.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(trimmed) as unknown;
+        if (Array.isArray(parsed)) {
+          return parsed.filter(
+            (p): p is string => typeof p === "string" && p.trim().length > 0
+          );
+        }
+      } catch {
+        // Fallback a string simple
+      }
+    }
+    return [trimmed];
+  }
+  return [];
 }
 
 function emptyClosure(fecha: string): DailyClosure {
@@ -41,6 +70,7 @@ function emptyClosure(fecha: string): DailyClosure {
     gerente_turno: "",
     bitacora: "",
     evidencia_url: null,
+    evidence_photos: [],
   };
 }
 
@@ -58,6 +88,14 @@ export function CapturaCierreView({
   const [saving, setSaving] = useState(false);
   const [uploadingPdf, setUploadingPdf] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [photoProgress, setPhotoProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
+  const [signedPhotoUrls, setSignedPhotoUrls] = useState<
+    Record<string, string>
+  >({});
+  const [enlargedPhotoUrl, setEnlargedPhotoUrl] = useState<string | null>(null);
   const [privadoExtra, setPrivadoExtra] = useState(0);
   const [totalGeneralOverride, setTotalGeneralOverride] = useState<number | null>(
     null
@@ -82,7 +120,15 @@ export function CapturaCierreView({
 
       if (!active) return;
       if (data) {
-        setClosure(data as DailyClosure);
+        const loaded = data as DailyClosure;
+        const photos = parseEvidencePhotos(
+          loaded.evidence_photos,
+          loaded.evidencia_url
+        );
+        setClosure({
+          ...loaded,
+          evidence_photos: photos,
+        });
       } else {
         setClosure(emptyClosure(closure.fecha));
       }
@@ -92,6 +138,38 @@ export function CapturaCierreView({
       active = false;
     };
   }, [closure.fecha, supabase]);
+
+  const evidenceList = useMemo(
+    () =>
+      parseEvidencePhotos(closure.evidence_photos, closure.evidencia_url),
+    [closure.evidence_photos, closure.evidencia_url]
+  );
+
+  useEffect(() => {
+    let active = true;
+    async function loadSignedUrls() {
+      const missing = evidenceList.filter((p) => !signedPhotoUrls[p]);
+      if (missing.length === 0) return;
+      const { data } = await supabase.storage
+        .from("comandas-pdfs")
+        .createSignedUrls(missing, 3600);
+      if (!active || !data) return;
+      const nextMap: Record<string, string> = {};
+      data.forEach((entry, idx) => {
+        const pathKey = missing[idx];
+        if (pathKey && entry.signedUrl) {
+          nextMap[pathKey] = entry.signedUrl;
+        }
+      });
+      if (Object.keys(nextMap).length > 0) {
+        setSignedPhotoUrls((prev) => ({ ...prev, ...nextMap }));
+      }
+    }
+    void loadSignedUrls();
+    return () => {
+      active = false;
+    };
+  }, [evidenceList, signedPhotoUrls, supabase]);
 
   const kpis = useMemo(() => {
     const alimentosNeto = Number(closure.venta_alimentos) || 0;
@@ -192,39 +270,115 @@ export function CapturaCierreView({
     }
   }
 
-  async function handleUploadEvidencia(file: File | null) {
-    if (!file) return;
+  async function handleUploadEvidencia(fileList: FileList | null) {
+    if (!fileList || fileList.length === 0) return;
+    const files = Array.from(fileList);
     setUploadingPhoto(true);
-    try {
-      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-      const path = `evidencia/${closure.fecha}/${Date.now()}_${safeName}`;
-      const { error } = await supabase.storage
-        .from("comandas-pdfs")
-        .upload(path, file, { upsert: false });
+    setPhotoProgress({ done: 0, total: files.length });
 
-      if (error) {
-        onNotify("error", error.message);
-        return;
+    try {
+      const uploadedPaths: string[] = [];
+      let doneCount = 0;
+
+      // Subir en lotes de 3 en 3 para no saturar la red
+      for (let i = 0; i < files.length; i += 3) {
+        const batch = files.slice(i, i + 3);
+        const batchResults = await Promise.all(
+          batch.map(async (file, bIdx) => {
+            const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+            const path = `evidencia/${closure.fecha}/${Date.now()}_${i + bIdx}_${safeName}`;
+            const { error } = await supabase.storage
+              .from("comandas-pdfs")
+              .upload(path, file, { upsert: false });
+
+            if (error) {
+              throw new Error(`${file.name}: ${error.message}`);
+            }
+            return path;
+          })
+        );
+        uploadedPaths.push(...batchResults);
+        doneCount += batch.length;
+        setPhotoProgress({ done: doneCount, total: files.length });
       }
 
-      setClosure((prev) => ({ ...prev, evidencia_url: path }));
-      onNotify("info", `Evidencia fotográfica subida (${file.name}).`);
+      setClosure((prev) => {
+        const existing = parseEvidencePhotos(
+          prev.evidence_photos,
+          prev.evidencia_url
+        );
+        const merged = [...existing, ...uploadedPaths];
+        return {
+          ...prev,
+          evidence_photos: merged,
+          evidencia_url: merged[0] ?? null,
+        };
+      });
+      onNotify(
+        "info",
+        `${uploadedPaths.length} foto(s) subida(s) a evidencia fotográfica.`
+      );
+    } catch (err) {
+      onNotify(
+        "error",
+        err instanceof Error
+          ? err.message
+          : "No se pudieron subir algunas fotos."
+      );
     } finally {
       setUploadingPhoto(false);
+      setPhotoProgress(null);
     }
+  }
+
+  function handleRemoveEvidencePhoto(pathToRemove: string) {
+    setClosure((prev) => {
+      const existing = parseEvidencePhotos(
+        prev.evidence_photos,
+        prev.evidencia_url
+      );
+      const next = existing.filter((p) => p !== pathToRemove);
+      return {
+        ...prev,
+        evidence_photos: next,
+        evidencia_url: next[0] ?? null,
+      };
+    });
   }
 
   async function handleSaveClosure() {
     setSaving(true);
     try {
-      const payload = {
+      const photos = parseEvidencePhotos(
+        closure.evidence_photos,
+        closure.evidencia_url
+      );
+      const payload: Record<string, unknown> = {
         ...closure,
+        evidence_photos: photos,
+        evidencia_url: photos[0] ?? null,
         created_by: profile.id,
         updated_at: new Date().toISOString(),
       };
-      const { error } = await supabase
+
+      let { error } = await supabase
         .from("daily_closures")
         .upsert(payload, { onConflict: "fecha" });
+
+      if (
+        error &&
+        /evidence_photos/i.test(error.message)
+      ) {
+        const fallbackPayload: Record<string, unknown> = {
+          ...payload,
+          evidencia_url: photos.length > 0 ? JSON.stringify(photos) : null,
+        };
+        delete fallbackPayload.evidence_photos;
+        const retry = await supabase
+          .from("daily_closures")
+          .upsert(fallbackPayload, { onConflict: "fecha" });
+        error = retry.error;
+      }
 
       if (error) {
         onNotify("error", error.message);
@@ -235,6 +389,7 @@ export function CapturaCierreView({
         fecha: closure.fecha,
         comensales_pax: closure.comensales_pax,
         venta_total: kpis.ventaTotal,
+        photos_count: photos.length,
       });
       onNotify("info", `Cierre diario (${closure.fecha}) guardado en nube.`);
     } finally {
@@ -507,36 +662,117 @@ export function CapturaCierreView({
         </div>
 
         <div className="lg:col-span-4 rounded-2xl border border-[#E7E5DE] bg-white p-5 shadow-[0_2px_12px_rgba(20,20,20,0.04)] flex flex-col justify-between gap-3">
-          <div className="space-y-1.5">
-            <p className="font-mono text-[10px] uppercase tracking-wider font-semibold text-[#18181B]">
-              Evidencia Fotográfica
-            </p>
-            <p className="text-xs text-[#71717A]">
-              Se guarda en el bucket <code className="font-mono text-[#18181B]">comandas-pdfs</code>.
-            </p>
-            {closure.evidencia_url && (
-              <p className="font-mono text-[10px] text-emerald-300 truncate pt-1">
-                ✓ {closure.evidencia_url}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-mono text-xs uppercase tracking-wide font-semibold text-[#18181B]">
+                Evidencia Fotográfica
               </p>
+              <span className="rounded-full bg-[#F6F5F0] border border-[#E7E5DE] px-2.5 py-0.5 font-mono text-xs font-semibold text-[#18181B]">
+                {evidenceList.length} foto{evidenceList.length === 1 ? "" : "s"} cargada{evidenceList.length === 1 ? "" : "s"}
+              </span>
+            </div>
+            <p className="text-xs text-[#71717A]">
+              Selecciona múltiples fotos (10+) en el bucket{" "}
+              <code className="font-mono text-[#18181B]">comandas-pdfs</code>.
+            </p>
+
+            {evidenceList.length > 0 && (
+              <div className="grid grid-cols-4 gap-2 pt-1 max-h-44 overflow-y-auto pr-1">
+                {evidenceList.map((path, idx) => {
+                  const thumbUrl = signedPhotoUrls[path];
+                  return (
+                    <div
+                      key={`${path}-${idx}`}
+                      className="relative group aspect-square rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] overflow-hidden"
+                    >
+                      {thumbUrl ? (
+                        <button
+                          type="button"
+                          onClick={() => setEnlargedPhotoUrl(thumbUrl)}
+                          className="w-full h-full cursor-pointer"
+                          title="Ampliar foto"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={thumbUrl}
+                            alt={`Evidencia ${idx + 1}`}
+                            className="w-full h-full object-cover"
+                          />
+                        </button>
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-[10px] font-mono text-[#71717A]">
+                          #{idx + 1}
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveEvidencePhoto(path)}
+                        aria-label="Eliminar foto"
+                        className="absolute top-1 right-1 h-5 w-5 rounded-full bg-black/70 text-white flex items-center justify-center opacity-85 hover:opacity-100 cursor-pointer"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
             )}
           </div>
 
-          <label className="rounded-full border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-4 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-[#18181B] transition-colors flex items-center justify-center gap-2 cursor-pointer">
-            <Camera className="h-3.5 w-3.5" />
+          <label className="rounded-full border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-4 py-2 font-mono text-xs uppercase tracking-wide hover:bg-[#18181B] hover:text-white transition-colors flex items-center justify-center gap-2 cursor-pointer">
+            {uploadingPhoto ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Camera className="h-3.5 w-3.5" />
+            )}
             <span>
-              {uploadingPhoto ? "Subiendo..." : "Subir Evidencia Fotográfica"}
+              {uploadingPhoto && photoProgress
+                ? `Subiendo ${photoProgress.done} de ${photoProgress.total} fotos...`
+                : "Subir Evidencia Fotográfica"}
             </span>
             <input
               type="file"
               accept="image/*"
+              multiple
+              disabled={uploadingPhoto}
               className="hidden"
-              onChange={(e) =>
-                void handleUploadEvidencia(e.target.files?.[0] ?? null)
-              }
+              onChange={(e) => {
+                const files = e.target.files;
+                void handleUploadEvidencia(files).then(() => {
+                  e.target.value = "";
+                });
+              }}
             />
           </label>
         </div>
       </div>
+
+      {enlargedPhotoUrl && (
+        <div
+          onClick={() => setEnlargedPhotoUrl(null)}
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 cursor-pointer"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative max-w-3xl max-h-[88vh] rounded-2xl overflow-hidden bg-black border border-white/15 shadow-2xl"
+          >
+            <button
+              type="button"
+              onClick={() => setEnlargedPhotoUrl(null)}
+              aria-label="Cerrar vista ampliada"
+              className="absolute top-3 right-3 h-8 w-8 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-black cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={enlargedPhotoUrl}
+              alt="Vista ampliada de evidencia"
+              className="max-h-[85vh] w-auto object-contain"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

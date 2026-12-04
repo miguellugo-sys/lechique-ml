@@ -222,6 +222,7 @@ export interface DailyClosure {
   gerente_turno: string;
   bitacora: string;
   evidencia_url: string | null;
+  evidence_photos?: string[] | null;
   created_by?: string | null;
   updated_at?: string;
 }

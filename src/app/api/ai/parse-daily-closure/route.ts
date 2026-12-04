@@ -172,9 +172,28 @@ REGLAS ESTRICTAS DE LECTURA VISUAL:
     };
 
     const rawDate = (parsed.service_date ?? "").trim();
-    const serviceDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+    const fileNameDate = inferDateFromFileName(fileName);
+    let serviceDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
       ? rawDate
-      : inferDateFromFileName(fileName);
+      : fileNameDate;
+
+    // Si el nombre del archivo trae fecha clara (ej. "03 DICIEMBRE.pdf") y difiere por 1 día o es ambigua, priorizar la del archivo
+    if (fileNameDate) {
+      if (!serviceDate) {
+        serviceDate = fileNameDate;
+      } else if (serviceDate !== fileNameDate) {
+        const [ay, am, ad] = serviceDate.split("-").map(Number);
+        const [by, bm, bd] = fileNameDate.split("-").map(Number);
+        const diffDays = Math.abs(
+          Math.round(
+            (Date.UTC(ay, am - 1, ad) - Date.UTC(by, bm - 1, bd)) / 86400000
+          )
+        );
+        if (diffDays <= 1) {
+          serviceDate = fileNameDate;
+        }
+      }
+    }
 
     const alimentos = normalizeMoneyAmount(parsed.alimentos);
     const bebidas = normalizeMoneyAmount(parsed.bebidas);

@@ -226,20 +226,23 @@ export function ReporteCajaView({
       (sum, r) => sum + (Number(r.total_vino) || 0),
       0
     );
-    const maridajesSum = report.maridajes.reduce(
-      (sum, i) => sum + (Number(i.monto) || 0),
-      0
-    );
-    const botellasSum = report.botellas.reduce(
-      (sum, i) => sum + (Number(i.monto) || 0),
-      0
-    );
-    const barSum = report.bar_premium.reduce(
-      (sum, i) => sum + (Number(i.monto) || 0),
-      0
-    );
 
-    const totalBebidas = vinoMesas + maridajesSum + botellasSum + barSum;
+    const breakdownItems = [
+      ...report.maridajes,
+      ...report.botellas,
+      ...report.bar_premium,
+    ];
+    const allBreakdownSum = breakdownItems.reduce(
+      (sum, i) => sum + (Number(i.monto) || 0),
+      0
+    );
+    // Solo sumar ítems sueltos que NO están asociados a ninguna mesa cuando ya existe total en la columna BEBIDAS ($)
+    const looseBreakdownSum = breakdownItems
+      .filter((i) => !(i.huesped_mesa ?? "").trim())
+      .reduce((sum, i) => sum + (Number(i.monto) || 0), 0);
+
+    const totalBebidas =
+      vinoMesas > 0 ? vinoMesas + looseBreakdownSum : allBreakdownSum;
     const totalGeneral = totalAlimentos + totalBebidas + extrasTotal;
     const cancelaciones = Number(report.cargos_extra.cancelaciones ?? 0);
 
@@ -420,7 +423,11 @@ export function ReporteCajaView({
       const res = await fetch("/api/ai/parse-cash-opentable", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pdfBase64, categoryRates }),
+        body: JSON.stringify({
+          pdfBase64,
+          categoryRates,
+          fileName: file.name,
+        }),
       });
 
       const json = (await res.json()) as {
