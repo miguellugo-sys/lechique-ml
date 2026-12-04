@@ -1,10 +1,9 @@
 import { GoogleGenAI } from "@google/genai";
 
 export const GEMINI_FALLBACK_MODELS = [
-  "gemini-3.0-flash",
   "gemini-3.5-flash-lite",
+  "gemini-3.0-flash",
   "gemini-2.5-flash",
-  "gemini-2.5-flash-lite",
 ] as const;
 
 export const FRIENDLY_AI_SATURATED_MESSAGE =
@@ -143,11 +142,18 @@ export async function generateWithFallback(
         model,
       });
     } catch (err) {
-      lastError = err;
       const { status, message } = extractStatusAndMessage(err);
+      const is404 =
+        status === 404 || /not found|no longer available/i.test(message);
       console.warn(
         `[geminiClient] Falló modelo ${model} (${status ?? "error"}): ${message.slice(0, 160)}`
       );
+      if (!lastError || !is404) {
+        lastError = err;
+      }
+      if (is404) {
+        continue;
+      }
     }
   }
 
