@@ -46,6 +46,7 @@ import { MenuAlergiasView } from "@/components/ops/menu-alergias-view";
 import { MobileServiceView } from "@/components/ops/mobile-service-view";
 import { ReporteCajaView } from "@/components/ops/reporte-caja-view";
 import { getSupabaseClient } from "@/lib/supabase";
+import { safeSupabaseWrite } from "@/lib/supabaseSafeWrite";
 import {
   canDeleteComanda,
   hasFullComandasAccess,
@@ -414,66 +415,27 @@ export function ComandasWorkspace({
   async function resilientInsertComandas(
     rows: Array<Record<string, unknown>>
   ): Promise<{ count: number; error: string | null }> {
-    let workingRows = rows.map((r) => ({ ...r }));
-
-    for (let attempt = 0; attempt < 8; attempt += 1) {
-      const { data, error } = await supabase
-        .from("shift_comandas")
-        .insert(workingRows)
-        .select("id");
-
-      if (!error) {
-        return { count: data?.length ?? workingRows.length, error: null };
-      }
-
-      // Si falta alguna columna opcional en Supabase, eliminar solo esa columna y reintentar
-      const colMatch =
-        error.message.match(/column "([^"]+)" of relation/i) ||
-        error.message.match(/Could not find the '([^']+)' column/i);
-
-      if (colMatch?.[1]) {
-        const missingCol = colMatch[1];
-        workingRows = workingRows.map((r) => {
-          const copy = { ...r };
-          delete copy[missingCol];
-          return copy;
-        });
-        continue;
-      }
-
-      return { count: 0, error: error.message };
-    }
-
-    return { count: 0, error: "No se pudo insertar en shift_comandas." };
+    const { count, error } = await safeSupabaseWrite(supabase, {
+      table: "shift_comandas",
+      operation: "insert",
+      payload: rows,
+      select: "id",
+    });
+    return { count, error };
   }
 
   async function resilientUpdateComanda(
     id: string,
     patch: Record<string, unknown>
   ): Promise<{ error: string | null }> {
-    const workingPatch: Record<string, unknown> = { ...patch };
-
-    for (let attempt = 0; attempt < 8; attempt += 1) {
-      const { error } = await supabase
-        .from("shift_comandas")
-        .update(workingPatch)
-        .eq("id", id);
-
-      if (!error) return { error: null };
-
-      const colMatch =
-        error.message.match(/column "([^"]+)" of relation/i) ||
-        error.message.match(/Could not find the '([^']+)' column/i);
-
-      if (colMatch?.[1]) {
-        delete workingPatch[colMatch[1]];
-        continue;
-      }
-
-      return { error: error.message };
-    }
-
-    return { error: "No se pudo actualizar en shift_comandas." };
+    const { error } = await safeSupabaseWrite(supabase, {
+      table: "shift_comandas",
+      operation: "update",
+      payload: patch,
+      matchColumn: "id",
+      matchValue: id,
+    });
+    return { error };
   }
 
   async function handleSignOut() {

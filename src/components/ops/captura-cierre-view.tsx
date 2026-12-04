@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { getSupabaseClient } from "@/lib/supabase";
+import { safeSupabaseWrite } from "@/lib/supabaseSafeWrite";
 import type { DailyClosure, ShiftComanda, UserProfile } from "@/types/ops";
 
 interface CapturaCierreViewProps {
@@ -29,10 +30,16 @@ interface CapturaCierreViewProps {
 
 function parseEvidencePhotos(
   evidencePhotos?: string[] | null,
-  evidenciaUrl?: string | null
+  evidenciaUrl?: string | null,
+  fotosEvidencia?: string[] | null
 ): string[] {
   if (Array.isArray(evidencePhotos) && evidencePhotos.length > 0) {
     return evidencePhotos.filter(
+      (p) => typeof p === "string" && p.trim().length > 0
+    );
+  }
+  if (Array.isArray(fotosEvidencia) && fotosEvidencia.length > 0) {
+    return fotosEvidencia.filter(
       (p) => typeof p === "string" && p.trim().length > 0
     );
   }
@@ -160,10 +167,13 @@ export function CapturaCierreView({
       setPrivadoExtra(0);
       setTotalGeneralOverride(null);
       if (data) {
-        const loaded = data as DailyClosure;
+        const loaded = data as DailyClosure & {
+          fotos_evidencia?: string[] | null;
+        };
         const photos = parseEvidencePhotos(
           loaded.evidence_photos,
-          loaded.evidencia_url
+          loaded.evidencia_url,
+          loaded.fotos_evidencia
         );
         setClosure({
           ...loaded,
@@ -437,18 +447,23 @@ export function CapturaCierreView({
         chef_turno: String(closure.chef_turno ?? ""),
         gerente_turno: String(closure.gerente_turno ?? ""),
         bitacora: String(closure.bitacora ?? ""),
+        evidence_photos: photos,
+        fotos_evidencia: photos,
         evidencia_url: photos.length > 0 ? JSON.stringify(photos) : null,
         created_by: profile.id,
         updated_at: new Date().toISOString(),
       };
 
-      const { error } = await supabase
-        .from("daily_closures")
-        .upsert(payload, { onConflict: "fecha" });
+      const { error } = await safeSupabaseWrite(supabase, {
+        table: "daily_closures",
+        operation: "upsert",
+        payload,
+        onConflict: "fecha",
+      });
 
       if (error) {
-        setPdfError(error.message);
-        onNotify("error", error.message);
+        setPdfError(error);
+        onNotify("error", error);
         return;
       }
 
