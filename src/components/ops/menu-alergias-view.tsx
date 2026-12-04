@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { getSupabaseClient } from "@/lib/supabase";
+import { getTodayInTimeZone } from "@/lib/timezone";
 import type {
   AllergyTemplate,
   EventMenu,
@@ -286,8 +287,9 @@ export function MenuAlergiasView({
       };
     }
 
+    const todayLocal = getTodayInTimeZone();
     const payload = {
-      fecha_respaldo: new Date().toISOString().slice(0, 10),
+      fecha_respaldo: todayLocal,
       menu_comanda: menuComanda,
       plantillas_alergias: plantillasAlergias,
     };
@@ -297,9 +299,7 @@ export function MenuAlergiasView({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `lechique-respaldo-${new Date()
-      .toISOString()
-      .slice(0, 10)}.json`;
+    a.download = `lechique-respaldo-${todayLocal}.json`;
     a.click();
     URL.revokeObjectURL(url);
   }

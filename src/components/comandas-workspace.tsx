@@ -32,7 +32,14 @@ import {
 } from "lucide-react";
 import { BrandLogos } from "@/components/brand-logos";
 import { EditorialFooter } from "@/components/editorial-footer";
-import { extractDateFromFilename, formatSafeDateEs } from "@/lib/dateUtils";
+import {
+  extractDateFromFilename,
+  formatSafeDateEs,
+  formatTimeZoneLabel,
+  getClientTimeZone,
+  getTodayInTimeZone,
+  shiftISODate,
+} from "@/lib/timezone";
 import {
   resolveDishChangesForReservation,
   sanitizeAllergyList,
@@ -92,13 +99,7 @@ function formatSpanishDate(isoDate: string): string {
 }
 
 function addDays(isoDate: string, delta: number): string {
-  const [y, m, d] = isoDate.split("-").map(Number);
-  if (!y || !m || !d) return isoDate;
-  const dateObj = new Date(y, m - 1, d + delta, 12, 0, 0);
-  return `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(
-    2,
-    "0"
-  )}-${String(dateObj.getDate()).padStart(2, "0")}`;
+  return shiftISODate(isoDate, delta);
 }
 
 export function ComandasWorkspace({
@@ -848,23 +849,19 @@ export function ComandasWorkspace({
         return;
       }
 
-      const arrayBuf = await file.arrayBuffer();
-      const bytes = new Uint8Array(arrayBuf);
-      let binary = "";
-      for (let i = 0; i < bytes.byteLength; i += 1) {
-        binary += String.fromCharCode(bytes[i]);
-      }
-      const pdfBase64 = btoa(binary);
+      const clientTz = getClientTimeZone();
+      const clientDate = getTodayInTimeZone(clientTz);
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("fileName", file.name);
+      formData.append("allergyTemplates", JSON.stringify(buildResolverTemplatesPayload()));
+      formData.append("menuItems", JSON.stringify(effectiveMenuItems));
+      formData.append("clientTimeZone", clientTz);
+      formData.append("clientLocalDate", clientDate);
 
       const geminiRes = await fetch("/api/ai/parse-opentable", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          pdfBase64,
-          fileName: file.name,
-          allergyTemplates: buildResolverTemplatesPayload(),
-          menuItems: effectiveMenuItems,
-        }),
+        body: formData,
       });
 
       const geminiJson = (await geminiRes.json()) as {
@@ -912,7 +909,7 @@ export function ComandasWorkspace({
         return;
       }
 
-      const fileDate = extractDateFromFilename(file.name);
+      const fileDate = extractDateFromFilename(file.name, clientTz);
       const targetDate =
         fileDate ||
         (geminiJson.service_date &&
@@ -1480,7 +1477,11 @@ export function ComandasWorkspace({
 
             {fullAccess && activeSection === "historico" && (
               <div className="rounded-3xl bg-white border border-[#E7E5DE] p-6 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
-                <DashboardHistoricoView initialDate={fecha} />
+                <DashboardHistoricoView
+                  initialDate={fecha}
+                  isAdmin={profile.role === "admin"}
+                  onNotify={notify}
+                />
               </div>
             )}
 
@@ -1498,6 +1499,11 @@ export function ComandasWorkspace({
               </div>
             )}
           </main>
+          <div className="px-4 sm:px-6 pb-2 flex justify-end print:hidden">
+            <span className="font-mono text-[10px] text-[#71717A] tracking-wide">
+              Zona horaria activa: {formatTimeZoneLabel(getClientTimeZone())}
+            </span>
+          </div>
           <EditorialFooter />
         </div>
       </div>

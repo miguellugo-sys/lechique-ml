@@ -1,9 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BarChart3, Printer, RefreshCw } from "lucide-react";
+import { BarChart3, Calendar, Check, Printer, RefreshCw, Trash2, X } from "lucide-react";
 import { getSupabaseClient } from "@/lib/supabase";
 import { TURNO_LABELS } from "@/lib/roles";
+import {
+  formatShortDateEs,
+  getTodayInTimeZone,
+  shiftISODate,
+} from "@/lib/timezone";
 import type { DailyCashReport, DailyClosure } from "@/types/ops";
 
 type PeriodPreset = "hoy" | "ayer" | "7d" | "30d" | "custom";
@@ -11,46 +16,44 @@ type HistoryTab = "cierre" | "caja";
 
 interface DashboardHistoricoViewProps {
   initialDate: string;
-}
-
-function shiftDays(baseDate: string, delta: number): string {
-  const [y, m, d] = baseDate.split("-").map(Number);
-  if (!y || !m || !d) return baseDate;
-  const dateObj = new Date(y, m - 1, d, 12, 0, 0);
-  dateObj.setDate(dateObj.getDate() + delta);
-  const yy = dateObj.getFullYear();
-  const mm = String(dateObj.getMonth() + 1).padStart(2, "0");
-  const dd = String(dateObj.getDate()).padStart(2, "0");
-  return `${yy}-${mm}-${dd}`;
+  isAdmin?: boolean;
+  onNotify?: (type: "info" | "error", message: string) => void;
 }
 
 export function DashboardHistoricoView({
   initialDate,
+  isAdmin = false,
+  onNotify,
 }: DashboardHistoricoViewProps) {
   const supabase = useMemo(() => getSupabaseClient(), []);
+  const anchorToday = useMemo(() => getTodayInTimeZone() || initialDate, [initialDate]);
   const [preset, setPreset] = useState<PeriodPreset>("7d");
-  const [fromDate, setFromDate] = useState(() => shiftDays(initialDate, -6));
-  const [toDate, setToDate] = useState(initialDate);
+  const [fromDate, setFromDate] = useState(() => shiftISODate(anchorToday, -6));
+  const [toDate, setToDate] = useState(anchorToday);
   const [tab, setTab] = useState<HistoryTab>("cierre");
   const [closures, setClosures] = useState<DailyClosure[]>([]);
   const [cashReports, setCashReports] = useState<DailyCashReport[]>([]);
   const [loading, setLoading] = useState(false);
+  const [editingRowKey, setEditingRowKey] = useState<string | null>(null);
+  const [editingDateValue, setEditingDateValue] = useState("");
+  const [mutatingRowKey, setMutatingRowKey] = useState<string | null>(null);
 
   function applyPreset(next: PeriodPreset) {
     setPreset(next);
+    const todayTz = getTodayInTimeZone() || initialDate;
     if (next === "hoy") {
-      setFromDate(initialDate);
-      setToDate(initialDate);
+      setFromDate(todayTz);
+      setToDate(todayTz);
     } else if (next === "ayer") {
-      const y = shiftDays(initialDate, -1);
+      const y = shiftISODate(todayTz, -1);
       setFromDate(y);
       setToDate(y);
     } else if (next === "7d") {
-      setFromDate(shiftDays(initialDate, -6));
-      setToDate(initialDate);
+      setFromDate(shiftISODate(todayTz, -6));
+      setToDate(todayTz);
     } else if (next === "30d") {
-      setFromDate(shiftDays(initialDate, -29));
-      setToDate(initialDate);
+      setFromDate(shiftISODate(todayTz, -29));
+      setToDate(todayTz);
     }
   }
 
@@ -133,7 +136,7 @@ export function DashboardHistoricoView({
         ticket: pax > 0 ? total / pax : 0,
         ocupacion: avgOcc,
         bars: closures.map((c) => ({
-          label: c.fecha.slice(5),
+          label: formatShortDateEs(c.fecha),
           value:
             (Number(c.venta_alimentos) || 0) + (Number(c.venta_bebidas) || 0),
         })),
@@ -154,11 +157,105 @@ export function DashboardHistoricoView({
       ticket: pax > 0 ? total / pax : 0,
       ocupacion: 0,
       bars: cashReports.map((r) => ({
-        label: `${r.fecha.slice(5)} ${r.turno.slice(0, 1).toUpperCase()}`,
+        label: `${formatShortDateEs(r.fecha)} ${r.turno.slice(0, 1).toUpperCase()}`,
         value: Number(r.total_general) || 0,
       })),
     };
   }, [cashReports, closures, tab]);
+
+  async function handleSaveClosureDate(c: DailyClosure, rowKey: string) {
+    const nextDate = editingDateValue.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(nextDate)) {
+      onNotify?.("error", "Ingresa una fecha válida (YYYY-MM-DD).");
+      return;
+    }
+    setMutatingRowKey(rowKey);
+    try {
+      const query = c.id
+        ? supabase.from("daily_closures").update({ fecha: nextDate }).eq("id", c.id)
+        : supabase.from("daily_closures").update({ fecha: nextDate }).eq("fecha", c.fecha);
+      const { error } = await query;
+      if (error) {
+        onNotify?.("error", error.message);
+        return;
+      }
+      setEditingRowKey(null);
+      onNotify?.("info", `Fecha actualizada a ${nextDate}.`);
+      await fetchHistory();
+    } finally {
+      setMutatingRowKey(null);
+    }
+  }
+
+  async function handleDeleteClosure(c: DailyClosure, rowKey: string) {
+    if (!window.confirm(`¿Eliminar el cierre del ${c.fecha}?`)) return;
+    setMutatingRowKey(rowKey);
+    try {
+      const query = c.id
+        ? supabase.from("daily_closures").delete().eq("id", c.id)
+        : supabase.from("daily_closures").delete().eq("fecha", c.fecha);
+      const { error } = await query;
+      if (error) {
+        onNotify?.("error", error.message);
+        return;
+      }
+      onNotify?.("info", `Cierre del ${c.fecha} eliminado.`);
+      await fetchHistory();
+    } finally {
+      setMutatingRowKey(null);
+    }
+  }
+
+  async function handleSaveCashDate(r: DailyCashReport, rowKey: string) {
+    const nextDate = editingDateValue.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(nextDate)) {
+      onNotify?.("error", "Ingresa una fecha válida (YYYY-MM-DD).");
+      return;
+    }
+    setMutatingRowKey(rowKey);
+    try {
+      const query = r.id
+        ? supabase.from("daily_cash_reports").update({ fecha: nextDate }).eq("id", r.id)
+        : supabase
+            .from("daily_cash_reports")
+            .update({ fecha: nextDate })
+            .eq("fecha", r.fecha)
+            .eq("turno", r.turno);
+      const { error } = await query;
+      if (error) {
+        onNotify?.("error", error.message);
+        return;
+      }
+      setEditingRowKey(null);
+      onNotify?.("info", `Fecha de caja actualizada a ${nextDate}.`);
+      await fetchHistory();
+    } finally {
+      setMutatingRowKey(null);
+    }
+  }
+
+  async function handleDeleteCash(r: DailyCashReport, rowKey: string) {
+    if (!window.confirm(`¿Eliminar el reporte de caja del ${r.fecha} (${r.turno})?`)) return;
+    setMutatingRowKey(rowKey);
+    try {
+      const query = r.id
+        ? supabase.from("daily_cash_reports").delete().eq("id", r.id)
+        : supabase
+            .from("daily_cash_reports")
+            .delete()
+            .eq("fecha", r.fecha)
+            .eq("turno", r.turno);
+      const { error } = await query;
+      if (error) {
+        onNotify?.("error", error.message);
+        return;
+      }
+      onNotify?.("info", `Reporte de caja del ${r.fecha} eliminado.`);
+      await fetchHistory();
+    } finally {
+      setMutatingRowKey(null);
+    }
+  }
 
   const maxBar = useMemo(
     () => Math.max(1, ...summary.bars.map((b) => b.value)),
@@ -350,16 +447,57 @@ export function DashboardHistoricoView({
                 <th className="py-3 px-3.5 text-right">Total ($)</th>
                 <th className="py-3 px-3.5 text-right">Ocupación</th>
                 <th className="py-3 px-3.5">Chef / Gerente</th>
+                {isAdmin && (
+                  <th className="py-3 px-3.5 text-right print:hidden">Admin</th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E7E5DE] text-[#18181B] print:divide-neutral-200 print:text-black">
-              {closures.map((c) => {
+              {closures.map((c, idx) => {
+                const rowKey = c.id ?? `closure-${c.fecha}-${idx}`;
                 const total =
                   (Number(c.venta_alimentos) || 0) +
                   (Number(c.venta_bebidas) || 0);
+                const isEditing = editingRowKey === rowKey;
+                const isBusy = mutatingRowKey === rowKey;
                 return (
-                  <tr key={c.fecha} className="hover:bg-[#FAF9F5] transition-colors">
-                    <td className="py-2.5 px-3.5 font-mono">{c.fecha}</td>
+                  <tr key={rowKey} className="hover:bg-[#FAF9F5] transition-colors">
+                    <td className="py-2.5 px-3.5 font-mono">
+                      {isEditing ? (
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="date"
+                            value={editingDateValue}
+                            onChange={(e) => setEditingDateValue(e.target.value)}
+                            className="rounded-lg border border-[#D4AF37] bg-white px-2 py-1 text-xs font-mono"
+                          />
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleSaveClosureDate(c, rowKey)}
+                            className="rounded-md bg-emerald-600 text-white p-1 hover:bg-emerald-700 cursor-pointer"
+                            title="Guardar fecha"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingRowKey(null)}
+                            className="rounded-md bg-zinc-200 text-zinc-700 p-1 hover:bg-zinc-300 cursor-pointer"
+                            title="Cancelar"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ) : (
+                        <span>
+                          {formatShortDateEs(c.fecha)}{" "}
+                          <span className="text-[10px] text-[#71717A]">
+                            ({c.fecha})
+                          </span>
+                        </span>
+                      )}
+                    </td>
                     <td className="py-2.5 px-3.5 text-right font-mono">
                       {c.comensales_pax}
                     </td>
@@ -378,6 +516,34 @@ export function DashboardHistoricoView({
                     <td className="py-2.5 px-3.5 text-[#52525B] print:text-black">
                       {c.chef_turno || "—"} / {c.gerente_turno || "—"}
                     </td>
+                    {isAdmin && (
+                      <td className="py-2.5 px-3.5 text-right print:hidden">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => {
+                              setEditingRowKey(rowKey);
+                              setEditingDateValue(c.fecha);
+                            }}
+                            className="rounded-lg border border-[#E7E5DE] bg-white px-2 py-1 text-[10px] font-mono text-[#52525B] hover:text-[#18181B] hover:border-[#18181B] inline-flex items-center gap-1 cursor-pointer"
+                            title="Corregir fecha"
+                          >
+                            <Calendar className="h-3 w-3" />
+                            <span>Fecha</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleDeleteClosure(c, rowKey)}
+                            className="rounded-lg border border-red-200 bg-red-50 p-1.5 text-red-600 hover:bg-red-100 cursor-pointer"
+                            title="Eliminar cierre"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 );
               })}
@@ -393,29 +559,100 @@ export function DashboardHistoricoView({
                 <th className="py-3 px-3.5 text-right">Alimentos ($)</th>
                 <th className="py-3 px-3.5 text-right">Bebidas ($)</th>
                 <th className="py-3 px-3.5 text-right">Total General ($)</th>
+                {isAdmin && (
+                  <th className="py-3 px-3.5 text-right print:hidden">Admin</th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E7E5DE] text-[#18181B] print:divide-neutral-200 print:text-black">
-              {cashReports.map((r) => (
-                <tr key={`${r.fecha}-${r.turno}`} className="hover:bg-[#FAF9F5] transition-colors">
-                  <td className="py-2.5 px-3.5 font-mono">{r.fecha}</td>
-                  <td className="py-2.5 px-3.5 font-mono uppercase">
-                    {TURNO_LABELS[r.turno]}
-                  </td>
-                  <td className="py-2.5 px-3.5 text-right font-mono">
-                    {r.pax_total}
-                  </td>
-                  <td className="py-2.5 px-3.5 text-right font-mono">
-                    ${Number(r.total_alimentos).toLocaleString("es-MX")}
-                  </td>
-                  <td className="py-2.5 px-3.5 text-right font-mono">
-                    ${Number(r.total_bebidas).toLocaleString("es-MX")}
-                  </td>
-                  <td className="py-2.5 px-3.5 text-right font-mono font-semibold text-[#18181B] print:text-black">
-                    ${Number(r.total_general).toLocaleString("es-MX")}
-                  </td>
-                </tr>
-              ))}
+              {cashReports.map((r, idx) => {
+                const rowKey = r.id ?? `cash-${r.fecha}-${r.turno}-${idx}`;
+                const isEditing = editingRowKey === rowKey;
+                const isBusy = mutatingRowKey === rowKey;
+                return (
+                  <tr key={rowKey} className="hover:bg-[#FAF9F5] transition-colors">
+                    <td className="py-2.5 px-3.5 font-mono">
+                      {isEditing ? (
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="date"
+                            value={editingDateValue}
+                            onChange={(e) => setEditingDateValue(e.target.value)}
+                            className="rounded-lg border border-[#D4AF37] bg-white px-2 py-1 text-xs font-mono"
+                          />
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleSaveCashDate(r, rowKey)}
+                            className="rounded-md bg-emerald-600 text-white p-1 hover:bg-emerald-700 cursor-pointer"
+                            title="Guardar fecha"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingRowKey(null)}
+                            className="rounded-md bg-zinc-200 text-zinc-700 p-1 hover:bg-zinc-300 cursor-pointer"
+                            title="Cancelar"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ) : (
+                        <span>
+                          {formatShortDateEs(r.fecha)}{" "}
+                          <span className="text-[10px] text-[#71717A]">
+                            ({r.fecha})
+                          </span>
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-3.5 font-mono uppercase">
+                      {TURNO_LABELS[r.turno]}
+                    </td>
+                    <td className="py-2.5 px-3.5 text-right font-mono">
+                      {r.pax_total}
+                    </td>
+                    <td className="py-2.5 px-3.5 text-right font-mono">
+                      ${Number(r.total_alimentos).toLocaleString("es-MX")}
+                    </td>
+                    <td className="py-2.5 px-3.5 text-right font-mono">
+                      ${Number(r.total_bebidas).toLocaleString("es-MX")}
+                    </td>
+                    <td className="py-2.5 px-3.5 text-right font-mono font-semibold text-[#18181B] print:text-black">
+                      ${Number(r.total_general).toLocaleString("es-MX")}
+                    </td>
+                    {isAdmin && (
+                      <td className="py-2.5 px-3.5 text-right print:hidden">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => {
+                              setEditingRowKey(rowKey);
+                              setEditingDateValue(r.fecha);
+                            }}
+                            className="rounded-lg border border-[#E7E5DE] bg-white px-2 py-1 text-[10px] font-mono text-[#52525B] hover:text-[#18181B] hover:border-[#18181B] inline-flex items-center gap-1 cursor-pointer"
+                            title="Corregir fecha"
+                          >
+                            <Calendar className="h-3 w-3" />
+                            <span>Fecha</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleDeleteCash(r, rowKey)}
+                            className="rounded-lg border border-red-200 bg-red-50 p-1.5 text-red-600 hover:bg-red-100 cursor-pointer"
+                            title="Eliminar reporte"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         )}

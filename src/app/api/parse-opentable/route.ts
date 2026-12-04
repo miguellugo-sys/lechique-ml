@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import { sanitizeAllergyText } from "@/lib/allergyResolver";
-import { extractDateFromFilename } from "@/lib/dateUtils";
+import {
+  DEFAULT_TIMEZONE,
+  extractDateFromFilename,
+  getTodayInTimeZone,
+} from "@/lib/timezone";
 import {
   formatGeminiErrorMessage,
   GeminiClientError,
@@ -207,17 +211,83 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const {
-      pdfBase64,
-      allergyTemplates = [],
-      menuItems = [],
-      fileName = "",
-    } = (await req.json()) as {
-      pdfBase64?: string;
-      allergyTemplates?: IncomingAllergyTemplate[];
-      menuItems?: ResolverMenuItem[];
-      fileName?: string;
-    };
+    let pdfBase64 = "";
+    let allergyTemplates: IncomingAllergyTemplate[] = [];
+    let menuItems: ResolverMenuItem[] = [];
+    let fileName = "";
+    let clientTimeZone = DEFAULT_TIMEZONE;
+    let clientLocalDate = "";
+
+    const contentType = req.headers.get("content-type") ?? "";
+    if (contentType.includes("multipart/form-data")) {
+      const formData = await req.formData();
+      const file = formData.get("file");
+      const rawFileName = formData.get("fileName");
+      const rawTemplates = formData.get("allergyTemplates");
+      const rawMenu = formData.get("menuItems");
+      const rawTz = formData.get("clientTimeZone");
+      const rawLocalDate = formData.get("clientLocalDate");
+
+      if (typeof rawTz === "string" && rawTz.trim()) {
+        clientTimeZone = rawTz.trim();
+      }
+      if (
+        typeof rawLocalDate === "string" &&
+        /^\d{4}-\d{2}-\d{2}$/.test(rawLocalDate.trim())
+      ) {
+        clientLocalDate = rawLocalDate.trim();
+      }
+      fileName =
+        typeof rawFileName === "string" && rawFileName.trim()
+          ? rawFileName.trim()
+          : file instanceof File
+            ? file.name
+            : "";
+      if (typeof rawTemplates === "string" && rawTemplates.trim()) {
+        try {
+          allergyTemplates = JSON.parse(
+            rawTemplates
+          ) as IncomingAllergyTemplate[];
+        } catch {
+          allergyTemplates = [];
+        }
+      }
+      if (typeof rawMenu === "string" && rawMenu.trim()) {
+        try {
+          menuItems = JSON.parse(rawMenu) as ResolverMenuItem[];
+        } catch {
+          menuItems = [];
+        }
+      }
+      if (file instanceof File) {
+        const arrayBuf = await file.arrayBuffer();
+        pdfBase64 = Buffer.from(arrayBuf).toString("base64");
+      }
+    } else {
+      const body = (await req.json()) as {
+        pdfBase64?: string;
+        allergyTemplates?: IncomingAllergyTemplate[];
+        menuItems?: ResolverMenuItem[];
+        fileName?: string;
+        clientTimeZone?: string;
+        clientLocalDate?: string;
+      };
+      pdfBase64 = body.pdfBase64 ?? "";
+      allergyTemplates = body.allergyTemplates ?? [];
+      menuItems = body.menuItems ?? [];
+      fileName = body.fileName ?? "";
+      if (body.clientTimeZone?.trim()) {
+        clientTimeZone = body.clientTimeZone.trim();
+      }
+      if (
+        body.clientLocalDate &&
+        /^\d{4}-\d{2}-\d{2}$/.test(body.clientLocalDate.trim())
+      ) {
+        clientLocalDate = body.clientLocalDate.trim();
+      }
+    }
+    const fallbackLocalDate =
+      clientLocalDate || getTodayInTimeZone(clientTimeZone);
 
     if (!pdfBase64) {
       return NextResponse.json(
@@ -233,7 +303,7 @@ export async function POST(req: NextRequest) {
             .join("\n")}`
         : "";
 
-    const currentYear = new Date().getFullYear();
+    const currentYear = Number(fallbackLocalDate.slice(0, 4)) || 2026;
     const prompt = `
 Eres el sistema operativo de alta gastronomía de Le Chique (Guía Michelin, Riviera Maya).
 Analiza este reporte PDF real de OpenTable de Le Chique y extrae la fecha exacta del servicio y TODAS las reservaciones con precisión absoluta.
@@ -322,10 +392,12 @@ REGLAS ESTRICTAS PARA EL REPORTE OPENTABLE DE LE CHIQUE:
     };
 
     const rawServiceDate = (parsed.service_date ?? "").trim();
-    const fileNameDate = extractDateFromFilename(fileName);
+    const fileNameDate = extractDateFromFilename(fileName, clientTimeZone);
     const serviceDate =
       fileNameDate ||
-      (/^\d{4}-\d{2}-\d{2}$/.test(rawServiceDate) ? rawServiceDate : "");
+      (/^\d{4}-\d{2}-\d{2}$/.test(rawServiceDate)
+        ? rawServiceDate
+        : fallbackLocalDate);
 
     const VALID_LE_CHIQUE_TABLES = new Set([
       "10",

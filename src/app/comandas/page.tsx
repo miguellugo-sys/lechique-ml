@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ComandasWorkspace } from "@/components/comandas-workspace";
 import { isActiveRole, isRestrictedPaxRole } from "@/lib/roles";
+import { getOperationalDateInTimeZone } from "@/lib/timezone";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
 import type {
   AllergyTemplate,
@@ -81,11 +82,7 @@ export default function ComandasPage() {
         role: profileRow.role,
       };
 
-      const now = new Date();
-      const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
-        2,
-        "0"
-      )}-${String(now.getDate()).padStart(2, "0")}`;
+      const today = getOperationalDateInTimeZone();
       const restricted = isRestrictedPaxRole(verifiedProfile.role);
 
       if (restricted) {

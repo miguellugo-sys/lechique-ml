@@ -26,7 +26,12 @@ import {
 import { BrandLogos } from "@/components/brand-logos";
 import { getSupabaseClient } from "@/lib/supabase";
 import { safeSupabaseWrite } from "@/lib/supabaseSafeWrite";
-import { extractDateFromFilename, formatSafeDateEs } from "@/lib/dateUtils";
+import {
+  extractDateFromFilename,
+  formatSafeDateEs,
+  getClientTimeZone,
+  getTodayInTimeZone,
+} from "@/lib/timezone";
 import { syncWaitersToShiftComandas } from "@/lib/waiterSync";
 import { hasFullComandasAccess, TURNO_LABELS } from "@/lib/roles";
 import {
@@ -98,19 +103,6 @@ function mapApiCategoria(raw: string): CashCategoria {
   if (norm.includes("EXTERNO")) return "EXTERNO";
   if (norm.includes("PREFERENTE")) return "PREFERENTE";
   return "HUESPED XCARET";
-}
-
-function fileToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = String(reader.result ?? "");
-      const idx = result.indexOf(",");
-      resolve(idx >= 0 ? result.slice(idx + 1) : result);
-    };
-    reader.onerror = () => reject(new Error("No se pudo leer el archivo PDF."));
-    reader.readAsDataURL(file);
-  });
 }
 
 function csvCell(value: string | number): string {
@@ -447,15 +439,17 @@ export function ReporteCajaView({
 
     setUploadingPdf(true);
     try {
-      const pdfBase64 = await fileToBase64(file);
+      const clientTz = getClientTimeZone();
+      const clientDate = getTodayInTimeZone(clientTz);
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("fileName", file.name);
+      formData.append("categoryRates", JSON.stringify(categoryRates));
+      formData.append("clientTimeZone", clientTz);
+      formData.append("clientLocalDate", clientDate);
       const res = await fetch("/api/ai/parse-cash-opentable", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          pdfBase64,
-          categoryRates,
-          fileName: file.name,
-        }),
+        body: formData,
       });
 
       const json = (await res.json()) as {
@@ -577,7 +571,7 @@ export function ReporteCajaView({
 
       const cancelaciones = Number(json.cancelaciones_count ?? 0);
       const noShows = Number(json.no_show_count ?? 0);
-      const fileDate = extractDateFromFilename(file.name);
+      const fileDate = extractDateFromFilename(file.name, clientTz);
       const targetDate =
         fileDate ||
         (json.service_date && /^\d{4}-\d{2}-\d{2}$/.test(json.service_date.trim())

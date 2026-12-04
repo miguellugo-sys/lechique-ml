@@ -14,7 +14,11 @@ import {
   X,
 } from "lucide-react";
 import { sanitizeAllergyList, sanitizeAllergyText } from "@/lib/allergyResolver";
-import { extractDateFromFilename } from "@/lib/dateUtils";
+import {
+  extractDateFromFilename,
+  getClientTimeZone,
+  getTodayInTimeZone,
+} from "@/lib/timezone";
 import { getSupabaseClient } from "@/lib/supabase";
 import { safeSupabaseWrite } from "@/lib/supabaseSafeWrite";
 import {
@@ -407,9 +411,13 @@ export function CapturaCierreView({
     setPdfError(null);
     setPdfBanner(null);
     try {
+      const clientTz = getClientTimeZone();
+      const clientDate = getTodayInTimeZone(clientTz);
       const formData = new FormData();
       formData.append("file", file);
       formData.append("fileName", file.name);
+      formData.append("clientTimeZone", clientTz);
+      formData.append("clientLocalDate", clientDate);
       const res = await fetch("/api/ai/parse-daily-closure", {
         method: "POST",
         body: formData,
@@ -434,7 +442,7 @@ export function CapturaCierreView({
         return;
       }
 
-      const fileDate = extractDateFromFilename(file.name);
+      const fileDate = extractDateFromFilename(file.name, clientTz);
       const targetDate =
         fileDate ||
         (json.service_date && /^\d{4}-\d{2}-\d{2}$/.test(json.service_date)

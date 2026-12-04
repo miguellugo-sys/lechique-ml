@@ -5,7 +5,11 @@ import {
   GeminiClientError,
   generateWithFallback,
 } from "@/lib/geminiClient";
-import { extractDateFromFilename } from "@/lib/dateUtils";
+import {
+  DEFAULT_TIMEZONE,
+  extractDateFromFilename,
+  getTodayInTimeZone,
+} from "@/lib/timezone";
 
 export const maxDuration = 60;
 
@@ -115,6 +119,8 @@ export async function POST(req: NextRequest) {
     let pdfBase64 = "";
     let categoryRates: Record<string, number> | undefined;
     let fileName = "";
+    let clientTimeZone = DEFAULT_TIMEZONE;
+    let clientLocalDate = "";
 
     const contentType = req.headers.get("content-type") ?? "";
     if (contentType.includes("multipart/form-data")) {
@@ -122,6 +128,14 @@ export async function POST(req: NextRequest) {
       const file = formData.get("file");
       const rawFileName = formData.get("fileName");
       const rawRates = formData.get("categoryRates");
+      const rawTz = formData.get("clientTimeZone");
+      const rawLocalDate = formData.get("clientLocalDate");
+      if (typeof rawTz === "string" && rawTz.trim()) {
+        clientTimeZone = rawTz.trim();
+      }
+      if (typeof rawLocalDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(rawLocalDate.trim())) {
+        clientLocalDate = rawLocalDate.trim();
+      }
       fileName =
         typeof rawFileName === "string" && rawFileName.trim()
           ? rawFileName.trim()
@@ -144,11 +158,20 @@ export async function POST(req: NextRequest) {
         pdfBase64?: string;
         categoryRates?: Record<string, number>;
         fileName?: string;
+        clientTimeZone?: string;
+        clientLocalDate?: string;
       };
       pdfBase64 = body.pdfBase64 ?? "";
       categoryRates = body.categoryRates;
       fileName = body.fileName ?? "";
+      if (body.clientTimeZone?.trim()) {
+        clientTimeZone = body.clientTimeZone.trim();
+      }
+      if (body.clientLocalDate && /^\d{4}-\d{2}-\d{2}$/.test(body.clientLocalDate.trim())) {
+        clientLocalDate = body.clientLocalDate.trim();
+      }
     }
+    const fallbackLocalDate = clientLocalDate || getTodayInTimeZone(clientTimeZone);
 
     if (!pdfBase64) {
       return NextResponse.json(
@@ -166,7 +189,7 @@ export async function POST(req: NextRequest) {
             .join("\n")}`
         : "";
 
-    const currentYear = new Date().getFullYear();
+    const currentYear = Number(fallbackLocalDate.slice(0, 4)) || 2026;
     const prompt = `
 Eres el sistema de auditoría y cierre de caja de Le Chique (Guía Michelin, Riviera Maya).
 Analiza este reporte PDF de cierre de OpenTable al final del servicio y extrae la fecha exacta del servicio y TODAS las reservaciones con FIDELIDAD PUNTUAL AL PDF (CERO DATOS INVENTADOS).
@@ -303,10 +326,12 @@ REGLAS ESTRICTAS:
     };
 
     const rawServiceDate = (parsed.service_date ?? "").trim();
-    const fileNameDate = extractDateFromFilename(fileName);
+    const fileNameDate = extractDateFromFilename(fileName, clientTimeZone);
     const serviceDate =
       fileNameDate ||
-      (/^\d{4}-\d{2}-\d{2}$/.test(rawServiceDate) ? rawServiceDate : "");
+      (/^\d{4}-\d{2}-\d{2}$/.test(rawServiceDate)
+        ? rawServiceDate
+        : fallbackLocalDate);
 
     const reservations: ParsedCashReservation[] = (
       parsed.reservations ?? []

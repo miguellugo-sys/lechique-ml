@@ -5,7 +5,11 @@ import {
   GeminiClientError,
   generateWithFallback,
 } from "@/lib/geminiClient";
-import { extractDateFromFilename } from "@/lib/dateUtils";
+import {
+  DEFAULT_TIMEZONE,
+  extractDateFromFilename,
+  getTodayInTimeZone,
+} from "@/lib/timezone";
 
 export const maxDuration = 60;
 
@@ -31,6 +35,17 @@ export async function POST(req: NextRequest) {
     const formData = await req.formData();
     const file = formData.get("file");
     const rawFileName = formData.get("fileName");
+    const rawTz = formData.get("clientTimeZone");
+    const rawLocalDate = formData.get("clientLocalDate");
+    const clientTimeZone =
+      typeof rawTz === "string" && rawTz.trim()
+        ? rawTz.trim()
+        : DEFAULT_TIMEZONE;
+    const fallbackLocalDate =
+      typeof rawLocalDate === "string" &&
+      /^\d{4}-\d{2}-\d{2}$/.test(rawLocalDate.trim())
+        ? rawLocalDate.trim()
+        : getTodayInTimeZone(clientTimeZone);
     const fileName =
       typeof rawFileName === "string" && rawFileName.trim()
         ? rawFileName.trim()
@@ -47,7 +62,7 @@ export async function POST(req: NextRequest) {
 
     const arrayBuf = await file.arrayBuffer();
     const base64 = Buffer.from(arrayBuf).toString("base64");
-    const currentYear = new Date().getFullYear();
+    const currentYear = Number(fallbackLocalDate.slice(0, 4)) || 2026;
 
     const prompt = `
 Eres el sistema de auditoría y cierre de caja de LE CHIQUE (Guía Michelin, Riviera Maya).
@@ -135,10 +150,11 @@ REGLAS ESTRICTAS DE LECTURA VISUAL:
     };
 
     const rawDate = (parsed.service_date ?? "").trim();
-    const fileNameDate = extractDateFromFilename(fileName);
+    const fileNameDate = extractDateFromFilename(fileName, clientTimeZone);
     // Prioridad absoluta a la fecha explícita en el nombre del archivo (ej. 03 DICIEMBRE.pdf)
     const serviceDate =
-      fileNameDate || (/^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : "");
+      fileNameDate ||
+      (/^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : fallbackLocalDate);
 
     const alimentos = normalizeMoneyAmount(parsed.alimentos);
     const bebidas = normalizeMoneyAmount(parsed.bebidas);
