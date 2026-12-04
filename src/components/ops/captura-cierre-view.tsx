@@ -406,39 +406,48 @@ export function CapturaCierreView({
 
   async function handleSaveClosure() {
     setSaving(true);
+    setPdfError(null);
     try {
       const photos = parseEvidencePhotos(
         closure.evidence_photos,
         closure.evidencia_url
       );
-      const payload: Record<string, unknown> = {
-        ...closure,
-        evidence_photos: photos,
-        evidencia_url: photos[0] ?? null,
+      const payload = {
+        fecha: closure.fecha,
+        comensales_pax: Math.max(
+          0,
+          Math.round(Number(closure.comensales_pax) || 0)
+        ),
+        venta_alimentos: Math.max(0, Number(closure.venta_alimentos) || 0),
+        venta_bebidas: Math.max(0, Number(closure.venta_bebidas) || 0),
+        no_shows: Math.max(0, Math.round(Number(closure.no_shows) || 0)),
+        ocupacion_pct: Math.max(0, Number(closure.ocupacion_pct) || 0),
+        cocineros_a: Math.max(
+          0,
+          Math.round(Number(closure.cocineros_a) || 0)
+        ),
+        cocineros_b: Math.max(
+          0,
+          Math.round(Number(closure.cocineros_b) || 0)
+        ),
+        cocineros_c: Math.max(
+          0,
+          Math.round(Number(closure.cocineros_c) || 0)
+        ),
+        chef_turno: String(closure.chef_turno ?? ""),
+        gerente_turno: String(closure.gerente_turno ?? ""),
+        bitacora: String(closure.bitacora ?? ""),
+        evidencia_url: photos.length > 0 ? JSON.stringify(photos) : null,
         created_by: profile.id,
         updated_at: new Date().toISOString(),
       };
 
-      let { error } = await supabase
+      const { error } = await supabase
         .from("daily_closures")
         .upsert(payload, { onConflict: "fecha" });
 
-      if (
-        error &&
-        /evidence_photos/i.test(error.message)
-      ) {
-        const fallbackPayload: Record<string, unknown> = {
-          ...payload,
-          evidencia_url: photos.length > 0 ? JSON.stringify(photos) : null,
-        };
-        delete fallbackPayload.evidence_photos;
-        const retry = await supabase
-          .from("daily_closures")
-          .upsert(fallbackPayload, { onConflict: "fecha" });
-        error = retry.error;
-      }
-
       if (error) {
+        setPdfError(error.message);
         onNotify("error", error.message);
         return;
       }
