@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { BrandLogos } from "@/components/brand-logos";
 import { getSupabaseClient } from "@/lib/supabase";
+import { safeSupabaseWrite } from "@/lib/supabaseSafeWrite";
 import { hasFullComandasAccess, TURNO_LABELS } from "@/lib/roles";
 import {
   TURNOS,
@@ -317,13 +318,36 @@ export function ReporteCajaView({
         updated_at: new Date().toISOString(),
       };
 
-      const { error } = await supabase
+      const { data: existing, error: findError } = await supabase
         .from("daily_cash_reports")
-        .upsert(payload, { onConflict: "fecha,turno" });
+        .select("id")
+        .eq("fecha", nextReport.fecha)
+        .eq("turno", nextReport.turno)
+        .maybeSingle();
+
+      if (findError) {
+        setSaveState("idle");
+        if (manualSave) onNotify("error", findError.message);
+        return;
+      }
+
+      const { error } = existing?.id
+        ? await safeSupabaseWrite(supabase, {
+            table: "daily_cash_reports",
+            operation: "update",
+            payload,
+            matchColumn: "id",
+            matchValue: existing.id,
+          })
+        : await safeSupabaseWrite(supabase, {
+            table: "daily_cash_reports",
+            operation: "insert",
+            payload,
+          });
 
       if (error) {
         setSaveState("idle");
-        if (manualSave) onNotify("error", error.message);
+        if (manualSave) onNotify("error", error);
         return;
       }
 

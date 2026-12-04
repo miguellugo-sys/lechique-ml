@@ -454,12 +454,31 @@ export function CapturaCierreView({
         updated_at: new Date().toISOString(),
       };
 
-      const { error } = await safeSupabaseWrite(supabase, {
-        table: "daily_closures",
-        operation: "upsert",
-        payload,
-        onConflict: "fecha",
-      });
+      const { data: existing, error: findError } = await supabase
+        .from("daily_closures")
+        .select("id")
+        .eq("fecha", closure.fecha)
+        .maybeSingle();
+
+      if (findError) {
+        setPdfError(findError.message);
+        onNotify("error", findError.message);
+        return;
+      }
+
+      const { error } = existing?.id
+        ? await safeSupabaseWrite(supabase, {
+            table: "daily_closures",
+            operation: "update",
+            payload,
+            matchColumn: "id",
+            matchValue: existing.id,
+          })
+        : await safeSupabaseWrite(supabase, {
+            table: "daily_closures",
+            operation: "insert",
+            payload,
+          });
 
       if (error) {
         setPdfError(error);
