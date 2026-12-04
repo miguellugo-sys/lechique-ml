@@ -16,7 +16,14 @@ import {
 } from "lucide-react";
 import { sanitizeAllergyList, sanitizeAllergyText } from "@/lib/allergyResolver";
 import {
+  normalizeClosureRow,
+  pickBestClosureForDate,
+  type NormalizedClosure,
+} from "@/lib/closureNormalizer";
+import { exportOfficialClosurePdf } from "@/lib/closurePdfExport";
+import {
   extractDateFromFilename,
+  formatShortDateEs,
   getClientTimeZone,
   getTodayInTimeZone,
 } from "@/lib/timezone";
@@ -225,6 +232,8 @@ export function CapturaCierreView({
   const [deleting, setDeleting] = useState(false);
   const [loadedClosureId, setLoadedClosureId] = useState<string | null>(null);
   const [loadedClosureDate, setLoadedClosureDate] = useState<string | null>(null);
+  const [recentClosures, setRecentClosures] = useState<NormalizedClosure[]>([]);
+  const [includePhotosInPdf, setIncludePhotosInPdf] = useState(true);
   const isAdmin = profile.role === "admin";
   const [uploadingPdf, setUploadingPdf] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
@@ -304,42 +313,56 @@ export function CapturaCierreView({
         // Ignorar errores de localStorage
       }
 
-      // 2. Si no hay borrador local, cargar desde Supabase
-      const { data } = await supabase
+      // 2. Si no hay borrador local, cargar desde Supabase (tolerante a columnas y múltiples filas)
+      const { data: rowsData } = await supabase
         .from("daily_closures")
         .select("*")
-        .eq("fecha", targetFecha)
-        .maybeSingle();
+        .order("updated_at", { ascending: false })
+        .limit(60);
 
       if (!active) return;
+      const rows = (rowsData ?? []) as Array<Record<string, unknown>>;
+      const normalizedList = rows
+        .map(normalizeClosureRow)
+        .filter((n) => n.date.length === 10);
+
+      const seenDates = new Set<string>();
+      const recentUnique: NormalizedClosure[] = [];
+      for (const item of normalizedList) {
+        if (!seenDates.has(item.date)) {
+          seenDates.add(item.date);
+          recentUnique.push(item);
+        }
+        if (recentUnique.length >= 8) break;
+      }
+      setRecentClosures(recentUnique);
+
       setPrivadoExtra(0);
       setTotalGeneralOverride(null);
-      if (data) {
-        const loaded = data as DailyClosure & {
-          fotos_evidencia?: string[] | null;
-          report_data?: {
-            privadoExtra?: number;
-            totalGeneralOverride?: number | null;
-            evidence_photos?: string[];
-          } | null;
-        };
-        const photos = parseEvidencePhotos(
-          loaded.evidence_photos ?? loaded.report_data?.evidence_photos,
-          loaded.evidencia_url,
-          loaded.fotos_evidencia
-        );
+      const best = pickBestClosureForDate(rows, targetFecha);
+      if (best) {
         setClosure({
-          ...loaded,
-          evidence_photos: photos,
+          ...emptyClosure(targetFecha),
+          id: best.id,
+          fecha: best.date || targetFecha,
+          comensales_pax: best.pax,
+          venta_alimentos: best.alimentos,
+          venta_bebidas: best.bebidas,
+          no_shows: best.cancelaciones,
+          ocupacion_pct: best.ocupacion,
+          cocineros_a: best.cocineros_a,
+          cocineros_b: best.cocineros_b,
+          cocineros_c: best.cocineros_c,
+          chef_turno: best.chef,
+          gerente_turno: best.gerente,
+          bitacora: best.bitacora,
+          evidence_photos: best.photos,
+          evidencia_url: best.photos[0] ?? null,
         });
-        setLoadedClosureId(loaded.id ?? null);
-        setLoadedClosureDate(loaded.fecha ?? targetFecha);
-        if (loaded.report_data) {
-          setPrivadoExtra(Number(loaded.report_data.privadoExtra ?? 0));
-          setTotalGeneralOverride(
-            loaded.report_data.totalGeneralOverride ?? null
-          );
-        }
+        setLoadedClosureId(best.id ?? null);
+        setLoadedClosureDate(best.date || targetFecha);
+        setPrivadoExtra(best.privado);
+        setTotalGeneralOverride(best.total > 0 ? best.total : null);
       } else {
         setClosure(emptyClosure(targetFecha));
         setLoadedClosureId(null);
@@ -800,157 +823,66 @@ export function CapturaCierreView({
 
   async function handlePrintOfficialReport() {
     setPreparingPrint(true);
-    const prevTitle = document.title;
     try {
-      const [comandasRes, cashRes, darkLogo] = await Promise.all([
-        supabase.from("shift_comandas").select("*").eq("fecha", closure.fecha),
-        supabase
-          .from("daily_cash_reports")
-          .select("mesas_data")
-          .eq("fecha", closure.fecha),
-        renderLogoAsDarkDataUrl(),
-      ]);
-
-      setLogoDataUrl(darkLogo);
-
-      const cashRows: CashMesaRow[] = [];
-      for (const reportRow of (cashRes.data ?? []) as Array<{
-        mesas_data?: CashMesaRow[];
-      }>) {
-        if (Array.isArray(reportRow.mesas_data)) {
-          cashRows.push(...reportRow.mesas_data);
-        }
-      }
-
-      const baseComandas: ShiftComanda[] =
-        comandasRes.data && comandasRes.data.length > 0
-          ? (comandasRes.data as ShiftComanda[])
-          : comandas.filter((c) => c.fecha === closure.fecha);
-
-      const findCashMatch = (mesa?: string | null, guest?: string | null) => {
-        const mKey = normalizeMatchKey(mesa);
-        const gKey = normalizeMatchKey(guest);
-        return cashRows.find((cr) => {
-          const crM = normalizeMatchKey(cr.mesa);
-          const crG = normalizeMatchKey(cr.nombre_huesped);
-          return (
-            (mKey && crM && mKey === crM) ||
-            (gKey && crG && (gKey.includes(crG) || crG.includes(gKey)))
-          );
-        });
-      };
-
-      const enriched: Array<ShiftComanda & { resolvedWaiter?: string }> =
-        baseComandas.map((c) => {
-          const extra = c as ShiftComanda & { waiter?: string | null };
-          const cashMatch = findCashMatch(c.mesa, c.huesped) as
-            | (CashMesaRow & { waiter?: string | null })
-            | undefined;
-          const resolvedWaiter = capitalizeWaiterName(
-            c.mesero ||
-              extra.waiter ||
-              cashMatch?.waiter ||
-              cashMatch?.mesero ||
-              ""
-          );
-          return { ...c, resolvedWaiter };
-        });
-
-      for (const cr of cashRows) {
-        const crM = normalizeMatchKey(cr.mesa);
-        const crG = normalizeMatchKey(cr.nombre_huesped);
-        const already = enriched.some((e) => {
-          const eM = normalizeMatchKey(e.mesa);
-          const eG = normalizeMatchKey(e.huesped);
-          return (
-            (crM && eM && crM === eM) ||
-            (crG && eG && (eG.includes(crG) || crG.includes(eG)))
-          );
-        });
-        if (!already && (cr.nombre_huesped || cr.mesa)) {
-          const extraCr = cr as CashMesaRow & { waiter?: string | null };
-          enriched.push({
-            id: cr.id,
-            fecha: closure.fecha,
-            turno: "cena",
-            folio: "",
-            mesa: cr.mesa || "S/M",
-            hora: "",
-            categoria: cr.categoria,
-            habitacion: cr.hab || null,
-            mesero: capitalizeWaiterName(extraCr.waiter || cr.mesero || ""),
-            resolvedWaiter: capitalizeWaiterName(
-              extraCr.waiter || cr.mesero || ""
-            ),
-            huesped: cr.nombre_huesped || "Huésped",
-            pax: Number(cr.pax) || 2,
-            estado: "servida",
-            origen: "pdf_import",
-            pdf_url: null,
-            pdf_nombre: null,
-            notas: cr.concepto_bebida || null,
-            created_by: null,
-            updated_by: null,
-            created_at: "",
-            updated_at: "",
-          });
-        }
-      }
-
-      enriched.sort(
-        (a, b) => parseTimeToMinutes(a.hora) - parseTimeToMinutes(b.hora)
+      const photos = parseEvidencePhotos(
+        closure.evidence_photos,
+        closure.evidencia_url
       );
-      setPrintComandas(enriched);
-
-      if (evidenceList.length > 0) {
-        const missing = evidenceList.filter((p) => !signedPhotoUrls[p]);
-        if (missing.length > 0) {
-          const { data: signed } = await supabase.storage
-            .from("comandas-pdfs")
-            .createSignedUrls(missing, 3600);
-          if (signed) {
-            const nextMap: Record<string, string> = {};
-            signed.forEach((entry, idx) => {
-              if (missing[idx] && entry.signedUrl) {
-                nextMap[missing[idx]] = entry.signedUrl;
-              }
-            });
-            setSignedPhotoUrls((prev) => ({ ...prev, ...nextMap }));
-          }
-        }
-      }
-
-      const [y, m, d] = closure.fecha.split("-");
-      if (y && m && d) {
-        document.title = `Cierre_Le_Chique_${d.padStart(2, "0")}_${m.padStart(
-          2,
-          "0"
-        )}_${y}`;
-      }
-
-      await new Promise((resolve) => setTimeout(resolve, 250));
-      const imgs = Array.from(
-        printSectionRef.current?.querySelectorAll("img") ?? []
-      );
-      await Promise.all(
-        imgs.map((img) => {
-          if (img.complete) {
-            return typeof img.decode === "function"
-              ? img.decode().catch(() => undefined)
-              : Promise.resolve();
-          }
-          return new Promise<void>((resolve) => {
-            img.onload = () => resolve();
-            img.onerror = () => resolve();
-          });
-        })
-      );
-
-      window.print();
+      await exportOfficialClosurePdf({
+        supabase,
+        closure: {
+          id: loadedClosureId ?? undefined,
+          date: closure.fecha,
+          alimentos: kpis.alimentosNeto,
+          bebidas: kpis.bebidasNeto,
+          privado: privadoExtra,
+          total: kpis.ventaTotal,
+          pax: Number(closure.comensales_pax) || 0,
+          cancelaciones: Number(closure.no_shows) || 0,
+          ocupacion: Number(closure.ocupacion_pct) || 0,
+          cocineros_a: Number(closure.cocineros_a) || 0,
+          cocineros_b: Number(closure.cocineros_b) || 0,
+          cocineros_c: Number(closure.cocineros_c) || 0,
+          chef: String(closure.chef_turno ?? ""),
+          gerente: String(closure.gerente_turno ?? ""),
+          bitacora: String(closure.bitacora ?? ""),
+          photos,
+          updated_at: new Date().toISOString(),
+          raw: {},
+        },
+        includePhotos: includePhotosInPdf && photos.length > 0,
+        fallbackComandas: comandas,
+      });
     } finally {
-      document.title = prevTitle;
       setPreparingPrint(false);
     }
+  }
+
+  function handleOpenRecentClosure(item: NormalizedClosure) {
+    skipNextLoadForDateRef.current = item.date;
+    setClosure({
+      ...emptyClosure(item.date),
+      id: item.id,
+      fecha: item.date,
+      comensales_pax: item.pax,
+      venta_alimentos: item.alimentos,
+      venta_bebidas: item.bebidas,
+      no_shows: item.cancelaciones,
+      ocupacion_pct: item.ocupacion,
+      cocineros_a: item.cocineros_a,
+      cocineros_b: item.cocineros_b,
+      cocineros_c: item.cocineros_c,
+      chef_turno: item.chef,
+      gerente_turno: item.gerente,
+      bitacora: item.bitacora,
+      evidence_photos: item.photos,
+      evidencia_url: item.photos[0] ?? null,
+    });
+    setLoadedClosureId(item.id ?? null);
+    setLoadedClosureDate(item.date);
+    setPrivadoExtra(item.privado);
+    setTotalGeneralOverride(item.total > 0 ? item.total : null);
+    onFechaChange?.(item.date);
   }
 
   return (
@@ -989,6 +921,18 @@ export function CapturaCierreView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {evidenceList.length > 0 && (
+            <label className="inline-flex items-center gap-1.5 rounded-full border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-1.5 font-mono text-[10px] text-[#52525B] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={includePhotosInPdf}
+                onChange={(e) => setIncludePhotosInPdf(e.target.checked)}
+                className="accent-[#18181B]"
+              />
+              <span>Incluir fotos ({evidenceList.length})</span>
+            </label>
+          )}
+
           <button
             type="button"
             disabled={preparingPrint}
@@ -1049,6 +993,33 @@ export function CapturaCierreView({
         <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-900 flex items-center gap-2 print:hidden">
           <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
           <span>{pdfError}</span>
+        </div>
+      )}
+
+      {/* Barra compacta de cierres guardados recientes */}
+      {recentClosures.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-[#E7E5DE] bg-[#FAF9F5] px-3.5 py-2 print:hidden">
+          <span className="font-mono text-[10px] uppercase tracking-wider text-[#71717A] mr-1">
+            Cierres guardados recientes:
+          </span>
+          {recentClosures.map((rc) => {
+            const activeChip =
+              loadedClosureId ? rc.id === loadedClosureId : rc.date === closure.fecha;
+            return (
+              <button
+                key={rc.id ?? rc.date}
+                type="button"
+                onClick={() => handleOpenRecentClosure(rc)}
+                className={`rounded-full px-2.5 py-1 font-mono text-[10px] transition-colors cursor-pointer border ${
+                  activeChip
+                    ? "bg-[#18181B] text-white border-[#18181B]"
+                    : "bg-white text-[#18181B] border-[#E7E5DE] hover:border-[#18181B]"
+                }`}
+              >
+                {formatShortDateEs(rc.date)} · ${rc.total.toLocaleString("es-MX")}
+              </button>
+            );
+          })}
         </div>
       )}
 

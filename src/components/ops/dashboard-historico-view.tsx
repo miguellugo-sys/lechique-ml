@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   BarChart3,
   ExternalLink,
+  FileDown,
   Pencil,
   Printer,
   RefreshCw,
@@ -11,6 +12,8 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { normalizeClosureRow } from "@/lib/closureNormalizer";
+import { exportOfficialClosurePdf } from "@/lib/closurePdfExport";
 import { getSupabaseClient } from "@/lib/supabase";
 import { safeSupabaseWrite } from "@/lib/supabaseSafeWrite";
 import { TURNO_LABELS } from "@/lib/roles";
@@ -93,6 +96,8 @@ export function DashboardHistoricoView({
   const [editingClosure, setEditingClosure] = useState<ClosureEditForm | null>(null);
   const [editingCash, setEditingCash] = useState<CashEditForm | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
+  const [includePhotosInPdf, setIncludePhotosInPdf] = useState(true);
+  const [downloadingPdfKey, setDownloadingPdfKey] = useState<string | null>(null);
 
   function applyPreset(next: PeriodPreset) {
     setPreset(next);
@@ -166,38 +171,31 @@ export function DashboardHistoricoView({
     };
   }, [fromDate, supabase, toDate]);
 
+  const normalizedClosures = useMemo(
+    () =>
+      closures.map((c) =>
+        normalizeClosureRow(c as unknown as Record<string, unknown>)
+      ),
+    [closures]
+  );
+
   const summary = useMemo(() => {
     if (tab === "cierre") {
-      const pax = closures.reduce(
-        (sum, c) => sum + (Number(c.comensales_pax) || 0),
-        0
-      );
-      const total = closures.reduce(
-        (sum, c) =>
-          sum +
-          (Number(c.venta_alimentos) || 0) +
-          (Number(c.venta_bebidas) || 0) +
-          (Number(c.report_data?.privadoExtra) || 0),
-        0
-      );
+      const pax = normalizedClosures.reduce((sum, c) => sum + c.pax, 0);
+      const total = normalizedClosures.reduce((sum, c) => sum + c.total, 0);
       const avgOcc =
-        closures.length > 0
-          ? closures.reduce(
-              (sum, c) => sum + (Number(c.ocupacion_pct) || 0),
-              0
-            ) / closures.length
+        normalizedClosures.length > 0
+          ? normalizedClosures.reduce((sum, c) => sum + c.ocupacion, 0) /
+            normalizedClosures.length
           : 0;
       return {
         pax,
         total,
         ticket: pax > 0 ? total / pax : 0,
         ocupacion: avgOcc,
-        bars: closures.map((c) => ({
-          label: formatShortDateEs(c.fecha),
-          value:
-            (Number(c.venta_alimentos) || 0) +
-            (Number(c.venta_bebidas) || 0) +
-            (Number(c.report_data?.privadoExtra) || 0),
+        bars: normalizedClosures.map((c) => ({
+          label: formatShortDateEs(c.date),
+          value: c.total,
         })),
       };
     }
@@ -220,7 +218,7 @@ export function DashboardHistoricoView({
         value: Number(r.total_general) || 0,
       })),
     };
-  }, [cashReports, closures, tab]);
+  }, [cashReports, normalizedClosures, tab]);
 
   const maxBar = useMemo(
     () => Math.max(1, ...summary.bars.map((b) => b.value)),
@@ -514,30 +512,44 @@ export function DashboardHistoricoView({
         </div>
       </div>
 
-      {/* Pestañas */}
-      <div className="inline-flex rounded-full bg-[#EFECE4] p-1 border border-[#E7E5DE] print:hidden">
-        <button
-          type="button"
-          onClick={() => setTab("cierre")}
-          className={`rounded-full px-4 py-2 font-mono text-[11px] uppercase tracking-wider transition-all duration-200 cursor-pointer ${
-            tab === "cierre"
-              ? "bg-[#FAF9F5] text-[#18181B] shadow-sm border border-[#E7E5DE]"
-              : "text-[#71717A] hover:text-[#18181B]"
-          }`}
-        >
-          Cierre General (Cocina)
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab("caja")}
-          className={`rounded-full px-4 py-2 font-mono text-[11px] uppercase tracking-wider transition-all duration-200 cursor-pointer ${
-            tab === "caja"
-              ? "bg-[#FAF9F5] text-[#18181B] shadow-sm border border-[#E7E5DE]"
-              : "text-[#71717A] hover:text-[#18181B]"
-          }`}
-        >
-          Historial Caja / Hostess
-        </button>
+      {/* Pestañas + opción incluir fotos en PDF */}
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
+        <div className="inline-flex rounded-full bg-[#EFECE4] p-1 border border-[#E7E5DE]">
+          <button
+            type="button"
+            onClick={() => setTab("cierre")}
+            className={`rounded-full px-4 py-2 font-mono text-[11px] uppercase tracking-wider transition-all duration-200 cursor-pointer ${
+              tab === "cierre"
+                ? "bg-[#FAF9F5] text-[#18181B] shadow-sm border border-[#E7E5DE]"
+                : "text-[#71717A] hover:text-[#18181B]"
+            }`}
+          >
+            Cierre General (Cocina)
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("caja")}
+            className={`rounded-full px-4 py-2 font-mono text-[11px] uppercase tracking-wider transition-all duration-200 cursor-pointer ${
+              tab === "caja"
+                ? "bg-[#FAF9F5] text-[#18181B] shadow-sm border border-[#E7E5DE]"
+                : "text-[#71717A] hover:text-[#18181B]"
+            }`}
+          >
+            Historial Caja / Hostess
+          </button>
+        </div>
+
+        {tab === "cierre" && (
+          <label className="inline-flex items-center gap-1.5 rounded-full border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-1.5 font-mono text-[10px] text-[#52525B] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={includePhotosInPdf}
+              onChange={(e) => setIncludePhotosInPdf(e.target.checked)}
+              className="accent-[#18181B]"
+            />
+            <span>Incluir fotos al descargar PDF</span>
+          </label>
+        )}
       </div>
 
       {/* KPIs globales */}
@@ -629,85 +641,105 @@ export function DashboardHistoricoView({
                 <th className="py-3 px-3.5 text-right">Total ($)</th>
                 <th className="py-3 px-3.5 text-right">Ocupación</th>
                 <th className="py-3 px-3.5">Chef / Gerente</th>
-                {isAdmin && (
-                  <th className="py-3 px-3.5 text-right print:hidden">Acciones Admin</th>
-                )}
+                <th className="py-3 px-3.5 text-right print:hidden">Acciones</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E7E5DE] text-[#18181B] print:divide-neutral-200 print:text-black">
               {closures.map((c, idx) => {
-                const rowKey = c.id ?? `closure-${c.fecha}-${idx}`;
-                const total =
-                  (Number(c.venta_alimentos) || 0) +
-                  (Number(c.venta_bebidas) || 0) +
-                  (Number(c.report_data?.privadoExtra) || 0);
+                const norm = normalizedClosures[idx];
+                const rowKey = c.id ?? `closure-${norm.date}-${idx}`;
                 const isBusy = mutatingRowKey === rowKey;
+                const isDownloading = downloadingPdfKey === rowKey;
                 return (
                   <tr key={rowKey} className="hover:bg-[#FAF9F5] transition-colors">
                     <td className="py-2.5 px-3.5 font-mono">
                       <span>
-                        {formatShortDateEs(c.fecha)}{" "}
+                        {formatShortDateEs(norm.date)}{" "}
                         <span className="text-[10px] text-[#71717A]">
-                          ({c.fecha})
+                          ({norm.date})
                         </span>
                       </span>
                     </td>
                     <td className="py-2.5 px-3.5 text-right font-mono">
-                      {c.comensales_pax}
+                      {norm.pax}
                     </td>
                     <td className="py-2.5 px-3.5 text-right font-mono">
-                      ${Number(c.venta_alimentos).toLocaleString("es-MX")}
+                      ${norm.alimentos.toLocaleString("es-MX")}
                     </td>
                     <td className="py-2.5 px-3.5 text-right font-mono">
-                      ${Number(c.venta_bebidas).toLocaleString("es-MX")}
+                      ${norm.bebidas.toLocaleString("es-MX")}
                     </td>
                     <td className="py-2.5 px-3.5 text-right font-mono font-semibold text-[#18181B] print:text-black">
-                      ${total.toLocaleString("es-MX")}
+                      ${norm.total.toLocaleString("es-MX")}
                     </td>
                     <td className="py-2.5 px-3.5 text-right font-mono">
-                      {c.ocupacion_pct}%
+                      {norm.ocupacion}%
                     </td>
                     <td className="py-2.5 px-3.5 text-[#52525B] print:text-black">
-                      {c.chef_turno || "—"} / {c.gerente_turno || "—"}
+                      {norm.chef || "—"} / {norm.gerente || "—"}
                     </td>
-                    {isAdmin && (
-                      <td className="py-2.5 px-3.5 text-right print:hidden">
-                        <div className="inline-flex items-center gap-1.5">
+                    <td className="py-2.5 px-3.5 text-right print:hidden">
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={isBusy || isDownloading}
+                          onClick={async () => {
+                            setDownloadingPdfKey(rowKey);
+                            try {
+                              await exportOfficialClosurePdf({
+                                supabase,
+                                closure: norm,
+                                includePhotos:
+                                  includePhotosInPdf && norm.photos.length > 0,
+                              });
+                            } finally {
+                              setDownloadingPdfKey(null);
+                            }
+                          }}
+                          className="rounded-lg border border-[#18181B] bg-[#18181B] px-2.5 py-1 text-[10px] font-mono text-white hover:bg-[#27272A] disabled:opacity-50 inline-flex items-center gap-1 cursor-pointer"
+                          title="Descargar PDF oficial del cierre"
+                        >
+                          <FileDown className="h-3 w-3" />
+                          <span>{isDownloading ? "PDF..." : "Descargar PDF"}</span>
+                        </button>
+                        {onOpenInModule && (
                           <button
                             type="button"
                             disabled={isBusy}
-                            onClick={() => openClosureModal(c)}
-                            className="rounded-lg border border-[#E7E5DE] bg-white px-2.5 py-1 text-[10px] font-mono text-[#18181B] hover:border-[#18181B] inline-flex items-center gap-1 cursor-pointer"
-                            title="Editar cierre completo y fecha"
+                            onClick={() => onOpenInModule("cierre", norm.date)}
+                            className="rounded-lg border border-[#E7E5DE] bg-[#FAF9F5] px-2.5 py-1 text-[10px] font-mono text-[#52525B] hover:text-[#18181B] hover:border-[#18181B] inline-flex items-center gap-1 cursor-pointer"
+                            title="Abrir en Cierre Diario"
                           >
-                            <Pencil className="h-3 w-3" />
-                            <span>Editar</span>
+                            <ExternalLink className="h-3 w-3" />
+                            <span>Abrir cierre</span>
                           </button>
-                          {onOpenInModule && (
+                        )}
+                        {isAdmin && (
+                          <>
                             <button
                               type="button"
                               disabled={isBusy}
-                              onClick={() => onOpenInModule("cierre", c.fecha)}
-                              className="rounded-lg border border-[#E7E5DE] bg-[#FAF9F5] px-2.5 py-1 text-[10px] font-mono text-[#52525B] hover:text-[#18181B] hover:border-[#18181B] inline-flex items-center gap-1 cursor-pointer"
-                              title="Abrir en Cierre Diario"
+                              onClick={() => openClosureModal(c)}
+                              className="rounded-lg border border-[#E7E5DE] bg-white px-2.5 py-1 text-[10px] font-mono text-[#18181B] hover:border-[#18181B] inline-flex items-center gap-1 cursor-pointer"
+                              title="Editar cierre completo y fecha"
                             >
-                              <ExternalLink className="h-3 w-3" />
-                              <span>Abrir</span>
+                              <Pencil className="h-3 w-3" />
+                              <span>Editar</span>
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => void handleDeleteClosure(c, rowKey)}
-                            className="rounded-lg border border-red-200 bg-red-50 px-2 py-1 text-[10px] font-mono text-red-600 hover:bg-red-100 inline-flex items-center gap-1 cursor-pointer"
-                            title="Eliminar cierre"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                            <span>Eliminar</span>
-                          </button>
-                        </div>
-                      </td>
-                    )}
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleDeleteClosure(c, rowKey)}
+                              className="rounded-lg border border-red-200 bg-red-50 px-2 py-1 text-[10px] font-mono text-red-600 hover:bg-red-100 inline-flex items-center gap-1 cursor-pointer"
+                              title="Eliminar cierre"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              <span>Eliminar</span>
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </td>
                   </tr>
                 );
               })}
