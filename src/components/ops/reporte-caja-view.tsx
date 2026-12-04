@@ -24,6 +24,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { BrandLogos } from "@/components/brand-logos";
+import { normalizeCashReportRow } from "@/lib/closureNormalizer";
 import { getSupabaseClient } from "@/lib/supabase";
 import { safeSupabaseWrite } from "@/lib/supabaseSafeWrite";
 import {
@@ -256,28 +257,50 @@ export function ReporteCajaView({
     loadedRef.current = false;
     setPdfBanner(null);
     async function run() {
-      const { data, error } = await supabase
+      const { data: rowsData, error } = await supabase
         .from("daily_cash_reports")
         .select("*")
-        .eq("fecha", fecha)
-        .eq("turno", turno)
-        .maybeSingle();
+        .limit(200);
 
       if (!active) return;
-      if (error || !data) {
+      const rows = (rowsData ?? []) as Array<Record<string, unknown>>;
+      const matchedNorm = rows
+        .map(normalizeCashReportRow)
+        .find((n) => n.date === fecha && n.turno === turno);
+
+      if (error || !matchedNorm) {
         setReport(emptyReport(fecha, turno));
         setLoadedReportId(null);
       } else {
-        const loaded = data as DailyCashReport;
-        setLoadedReportId(loaded.id ?? null);
+        const loaded = matchedNorm.raw as unknown as DailyCashReport & {
+          report_data?: {
+            rows?: CashMesaRow[];
+            maridajes?: CashExtraItem[];
+            vinos?: CashExtraItem[];
+            barPremium?: CashExtraItem[];
+            cortesias?: CashExtraItem[];
+            privado?: number;
+            mesaChef?: number;
+            noShow?: number;
+            cancelaciones?: number;
+          } | null;
+        };
+        const rd = loaded.report_data;
+        setLoadedReportId(matchedNorm.id ?? null);
         setReport({
           ...emptyReport(fecha, turno),
           ...loaded,
+          fecha: matchedNorm.date || fecha,
+          mesas_data: loaded.mesas_data ?? rd?.rows ?? [],
+          maridajes: loaded.maridajes ?? rd?.maridajes ?? [],
+          botellas: loaded.botellas ?? rd?.vinos ?? [],
+          bar_premium: loaded.bar_premium ?? rd?.barPremium ?? [],
+          cortesias: loaded.cortesias ?? rd?.cortesias ?? [],
           cargos_extra: {
-            privado: Number(loaded.cargos_extra?.privado ?? 0),
-            mesa_chef: Number(loaded.cargos_extra?.mesa_chef ?? 0),
-            no_show: Number(loaded.cargos_extra?.no_show ?? 0),
-            cancelaciones: Number(loaded.cargos_extra?.cancelaciones ?? 0),
+            privado: Number(loaded.cargos_extra?.privado ?? rd?.privado ?? 0),
+            mesa_chef: Number(loaded.cargos_extra?.mesa_chef ?? rd?.mesaChef ?? 0),
+            no_show: Number(loaded.cargos_extra?.no_show ?? rd?.noShow ?? 0),
+            cancelaciones: Number(loaded.cargos_extra?.cancelaciones ?? rd?.cancelaciones ?? 0),
           },
         });
       }
@@ -309,25 +332,40 @@ export function ReporteCajaView({
         total_alimentos: totals.totalAlimentos + totals.extrasTotal,
         total_bebidas: totals.totalBebidas,
         total_general: totals.totalGeneral,
+        report_data: {
+          service_date: nextReport.fecha,
+          turno: nextReport.turno,
+          rows: nextReport.mesas_data,
+          maridajes: nextReport.maridajes,
+          vinos: nextReport.botellas,
+          barPremium: nextReport.bar_premium,
+          cortesias: nextReport.cortesias,
+          privado: nextReport.cargos_extra?.privado ?? 0,
+          mesaChef: nextReport.cargos_extra?.mesa_chef ?? 0,
+          noShow: nextReport.cargos_extra?.no_show ?? 0,
+          cancelaciones: nextReport.cargos_extra?.cancelaciones ?? 0,
+          totales: totals,
+        },
         updated_by: profile.id,
         updated_at: new Date().toISOString(),
       };
 
       let targetId = isAdmin && loadedReportId ? loadedReportId : null;
       if (!targetId) {
-        const { data: existing, error: findError } = await supabase
+        const { data: rowsData, error: findError } = await supabase
           .from("daily_cash_reports")
-          .select("id")
-          .eq("fecha", nextReport.fecha)
-          .eq("turno", nextReport.turno)
-          .maybeSingle();
+          .select("*")
+          .limit(200);
 
         if (findError) {
           setSaveState("idle");
           if (manualSave) onNotify("error", findError.message);
           return;
         }
-        targetId = existing?.id ?? null;
+        const match = ((rowsData ?? []) as Array<Record<string, unknown>>)
+          .map(normalizeCashReportRow)
+          .find((n) => n.date === nextReport.fecha && n.turno === nextReport.turno);
+        targetId = match?.id ?? null;
       }
 
       const writeRes = targetId
@@ -678,12 +716,13 @@ export function ReporteCajaView({
       };
       const reviewCount = nextMesas.filter((m) => m.needs_review).length;
 
-      const { data: existingSaved } = await supabase
+      const { data: rowsCheck } = await supabase
         .from("daily_cash_reports")
-        .select("id")
-        .eq("fecha", targetDate)
-        .eq("turno", turno)
-        .maybeSingle();
+        .select("*")
+        .limit(200);
+      const existingSaved = ((rowsCheck ?? []) as Array<Record<string, unknown>>)
+        .map(normalizeCashReportRow)
+        .find((n) => n.date === targetDate && n.turno === turno);
 
       const payload = {
         targetDate,
