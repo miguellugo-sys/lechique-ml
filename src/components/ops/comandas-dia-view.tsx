@@ -566,6 +566,7 @@ export function ComandasDiaView({
       comanda.id,
       {
         mesa: draft.mesa,
+        pax: Math.max(1, Number(draft.pax) || comanda.pax),
         hora: draft.hora ?? null,
         categoria: draft.categoria ?? "HUÉSPED XCARET",
         habitacion: draft.habitacion ?? null,
@@ -1112,9 +1113,9 @@ export function ComandasDiaView({
                           {isExpanded && (
                             <div className="border-t border-slate-200 bg-slate-50/70 p-4 space-y-4">
                               {/* 1. Fila compacta de campos rápidos */}
-                              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 text-xs">
+                              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5 text-xs">
                                 <div className="space-y-1">
-                                  <label className="block font-mono text-[9px] uppercase text-slate-500">
+                                  <label className="block font-mono text-xs font-semibold uppercase text-slate-500">
                                     Mesa
                                   </label>
                                   <input
@@ -1123,7 +1124,27 @@ export function ComandasDiaView({
                                     onChange={(e) =>
                                       updateDraft(c.id, { mesa: e.target.value })
                                     }
-                                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono"
+                                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-mono text-slate-900"
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <label className="block font-mono text-xs font-semibold uppercase text-slate-500">
+                                    PAX
+                                  </label>
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={30}
+                                    value={draft.pax}
+                                    onChange={(e) =>
+                                      updateDraft(c.id, {
+                                        pax: Math.max(
+                                          1,
+                                          Math.min(30, Number(e.target.value) || 1)
+                                        ),
+                                      })
+                                    }
+                                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-mono font-semibold text-slate-900 tabular-nums"
                                   />
                                 </div>
                                 <div className="space-y-1">

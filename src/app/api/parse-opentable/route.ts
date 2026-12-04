@@ -323,10 +323,42 @@ REGLAS ESTRICTAS PARA EL REPORTE OPENTABLE DE LE CHIQUE:
       ? rawServiceDate
       : "";
 
-    const rawReservations = (parsed.reservations ?? []).map((r) => ({
-      ...r,
-      allergies: sanitizeAllergyText(r.allergies ?? ""),
-    }));
+    const VALID_LE_CHIQUE_TABLES = new Set([
+      "10",
+      "11",
+      "12",
+      "14",
+      "20",
+      "21",
+      "30",
+      "40",
+      "41",
+      "50",
+      "51",
+      "52",
+      "53",
+    ]);
+
+    const rawReservations = (parsed.reservations ?? []).map((r) => {
+      let tableStr = String(r.table_number ?? "").trim();
+      let paxNum = Number(r.pax ?? 0);
+
+      if (
+        /^[1-9]$/.test(tableStr) &&
+        VALID_LE_CHIQUE_TABLES.has(String(paxNum))
+      ) {
+        const swappedPax = Number(tableStr);
+        tableStr = String(paxNum);
+        paxNum = swappedPax;
+      }
+
+      return {
+        ...r,
+        pax: paxNum,
+        table_number: tableStr,
+        allergies: sanitizeAllergyText(r.allergies ?? ""),
+      };
+    });
     const resolverTemplates: ResolverAllergyTemplate[] = allergyTemplates.map(
       (t) => ({
         keyword: t.keyword,
