@@ -170,6 +170,7 @@ export function ComandasWorkspace({
   const [pdfParsing, setPdfParsing] = useState(false);
   const [pdfParsePreview, setPdfParsePreview] = useState<string | null>(null);
   const [pdfServiceDate, setPdfServiceDate] = useState<string | null>(null);
+  const [pdfPaxWarning, setPdfPaxWarning] = useState<string | null>(null);
   const [pdfDetectedList, setPdfDetectedList] = useState<
     Array<{
       folio: string;
@@ -177,6 +178,7 @@ export function ComandasWorkspace({
       mesa: string;
       huesped: string;
       pax: number;
+      pax_review_flag?: boolean;
       categoria: string;
       room_number: string;
       allergies: string;
@@ -873,6 +875,7 @@ export function ComandasWorkspace({
     setPdfParsing(false);
     setPdfParsePreview(null);
     setPdfServiceDate(null);
+    setPdfPaxWarning(null);
     setPdfDetectedList([]);
     setPdfMesa("PDF");
     setPdfHuesped("");
@@ -885,6 +888,7 @@ export function ComandasWorkspace({
     setPdfStoragePath(null);
     setPdfParsePreview(null);
     setPdfServiceDate(null);
+    setPdfPaxWarning(null);
     setPdfDetectedList([]);
 
     if (!file || !fullAccess) return;
@@ -945,11 +949,13 @@ export function ComandasWorkspace({
         error?: string;
         service_date?: string;
         service_summary?: string;
+        pax_mismatch_warning?: string | null;
         reservations?: Array<{
           folio?: string;
           reservation_time: string;
           guest_name: string;
           pax: number;
+          pax_review_flag?: boolean;
           table_number?: string;
           category?: string;
           room_number?: string;
@@ -982,6 +988,7 @@ export function ComandasWorkspace({
         mesa: (r.table_number ?? "").trim() || "S/M",
         huesped: r.guest_name,
         pax: Number(r.pax) || 2,
+        pax_review_flag: Boolean(r.pax_review_flag),
         categoria:
           r.category === "PREFERENTE" ? "PREFERENTE" : "HUÉSPED XCARET",
         room_number: r.room_number || "",
@@ -1005,6 +1012,7 @@ export function ComandasWorkspace({
           ? geminiJson.service_date.trim()
           : null;
       setPdfServiceDate(detectedDate);
+      setPdfPaxWarning(geminiJson.pax_mismatch_warning ?? null);
 
       setPdfDetectedList(mapped);
       setPdfParsePreview(
@@ -1849,6 +1857,12 @@ export function ComandasWorkspace({
                       <span className="font-mono text-xs">{pdfServiceDate}</span>
                     </div>
                   )}
+                  {pdfPaxWarning && (
+                    <div className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900 flex items-start gap-2">
+                      <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                      <span>{pdfPaxWarning}</span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
                     <span>{pdfParsePreview}</span>
                     <span className="font-semibold text-[#18181B]">
@@ -1862,7 +1876,11 @@ export function ComandasWorkspace({
                         {pdfDetectedList.map((item, idx) => (
                           <div
                             key={`${item.folio}-${idx}`}
-                            className="p-2.5 flex items-start justify-between gap-2"
+                            className={`p-2.5 flex items-start justify-between gap-2 ${
+                              item.pax_review_flag
+                                ? "bg-amber-50/70 border-l-4 border-l-amber-400"
+                                : ""
+                            }`}
                           >
                             <div className="min-w-0 space-y-1">
                               <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
@@ -1872,6 +1890,11 @@ export function ComandasWorkspace({
                                 <span className="text-[#71717A]">
                                   · {item.pax} PAX
                                 </span>
+                                {item.pax_review_flag && (
+                                  <span className="rounded-full bg-amber-100 text-amber-800 border border-amber-300 px-2 py-0.5 font-semibold">
+                                    Revisar PAX / Mesa
+                                  </span>
+                                )}
                                 {item.allergies && (
                                   <span className="rounded-full bg-[#FFF1EE] text-[#C2410C] border border-[#FED7AA] px-2 py-0.5">
                                     {item.allergies}

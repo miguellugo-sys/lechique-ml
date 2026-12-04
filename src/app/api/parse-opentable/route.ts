@@ -241,8 +241,12 @@ REGLAS ESTRICTAS PARA EL REPORTE OPENTABLE DE LE CHIQUE:
    - NUNCA crees una reserva a partir de textos dentro de las notas como "*Hora:* 6:00 hrs.", fechas de creación o códigos PMS, y NUNCA dupliques reservas.
 2. "reservation_time": hora exacta (ej. "6:00 p.m.", "7:00 p.m.", "7:30 p.m.", "8:00 p.m.").
 3. "guest_name": nombre completo del titular de la reserva.
-4. "pax": entero exacto de comensales de esa mesa (ej. 2, 3, 4).
-5. "table_number": número de mesa exacto que aparece junto al nombre (ej. "50", "51", "20", "40", "11", "14", "12", "30", "41", "21"). Si no aparece, "".
+4. "pax": SIEMPRE el número entero de comensales/personas de la reserva (generalmente entre 1 y 12, rara vez mayor).
+   - ESTRUCTURA DE COLUMNAS OPENTABLE: En el reporte PDF aparecen la hora, el número de PAX (comensales) y el número de mesa ("table_number").
+   - "table_number" es el identificador de la mesa en el plano de Le Chique (números de dos dígitos como "10", "11", "12", "14", "20", "21", "30", "40", "41", "50", "51", "52", "53", o etiquetas como "Chef", "Priv").
+   - NUNCA tomes un número de mesa ("10", "20", "30", "40", "50", etc.) como "pax", ni pongas "1" como número de mesa si en el PDF aparece "10" junto a "1" comensal ("1 PAX en Mesa 10" -> pax: 1, table_number: "10").
+5. "table_number": número o etiqueta exacta de la mesa en el plano de Le Chique (ej. "10", "11", "14", "20", "30", "40", "50", "Chef", "Priv"). Si no aparece, "".
+5b. "pdf_reported_total_pax": entero opcional si el encabezado o resumen del reporte de OpenTable indica el total de comensales/PAX del turno (ej. 32). Si no aparece explícito, omítelo o pon 0.
 6. "allergies": ÚNICAMENTE restricciones alimentarias o alergias reales que vengan bajo "Preferencias de comida y bebida" (ej. "1 no come cerdo", "1 alergia a camaron crudo", "sin gluten", "vegetariano").
    - PROHIBIDO incluir en "allergies" notas de "PMS:", "Celebración:", "Luna de miel", "Eventos especiales", "ligas de pago", "excepción de que pague", "Waiver", "LP. AUT", "SIN ALERGIAS", "NO MENCIONA" o "N/A".
    - Si no hay restricción alimentaria real, deja "allergies" completamente vacío ("").
@@ -270,6 +274,7 @@ REGLAS ESTRICTAS PARA EL REPORTE OPENTABLE DE LE CHIQUE:
           properties: {
             service_date: { type: Type.STRING },
             service_summary: { type: Type.STRING },
+            pdf_reported_total_pax: { type: Type.INTEGER },
             reservations: {
               type: Type.ARRAY,
               items: {
@@ -309,6 +314,7 @@ REGLAS ESTRICTAS PARA EL REPORTE OPENTABLE DE LE CHIQUE:
     ) as {
       service_date?: string;
       service_summary?: string;
+      pdf_reported_total_pax?: number;
       reservations?: ParsedReservation[];
     };
 
@@ -341,9 +347,14 @@ REGLAS ESTRICTAS PARA EL REPORTE OPENTABLE DE LE CHIQUE:
     });
 
     const enrichedReservations = rawReservations.map((r, idx) => {
+      const paxVal = Number(r.pax) || 0;
+      const tableVal = (r.table_number ?? "").trim();
+      const paxReviewFlag = paxVal >= 10 && /^\d$/.test(tableVal);
+
       if (!r.allergies) {
         return {
           ...r,
+          pax_review_flag: paxReviewFlag,
           allergies: "",
           menu_changes: [],
           guest_profiles: [],
@@ -356,6 +367,7 @@ REGLAS ESTRICTAS PARA EL REPORTE OPENTABLE DE LE CHIQUE:
       ) {
         return {
           ...r,
+          pax_review_flag: paxReviewFlag,
           menu_changes: resMatch.menu_changes,
           guest_profiles: resMatch.guest_profiles,
         };
@@ -366,14 +378,29 @@ REGLAS ESTRICTAS PARA EL REPORTE OPENTABLE DE LE CHIQUE:
       );
       return {
         ...r,
+        pax_review_flag: paxReviewFlag,
         menu_changes: fallbackMatched.menu_changes,
         guest_profiles: fallbackMatched.guest_profiles,
       };
     });
 
+    const calculatedTotalPax = enrichedReservations.reduce(
+      (acc, r) => acc + Number(r.pax || 0),
+      0
+    );
+    const pdfReportedTotalPax = Number(parsed.pdf_reported_total_pax || 0) || null;
+    const paxMismatchWarning =
+      pdfReportedTotalPax !== null &&
+      calculatedTotalPax !== pdfReportedTotalPax
+        ? `Revisa PAX: OpenTable reporta ${pdfReportedTotalPax} PAX y se sumaron ${calculatedTotalPax}; verifica mesas con números altos.`
+        : null;
+
     return NextResponse.json({
       service_date: serviceDate,
       service_summary: parsed.service_summary,
+      pdf_reported_total_pax: pdfReportedTotalPax,
+      calculated_total_pax: calculatedTotalPax,
+      pax_mismatch_warning: paxMismatchWarning,
       reservations: enrichedReservations,
     });
   } catch (error) {
