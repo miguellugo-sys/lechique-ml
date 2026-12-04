@@ -22,11 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { BrandLogos } from "@/components/brand-logos";
-import {
-  extractTicketSurname,
-  printBlank3PerPage,
-  printComandas3PerPage,
-} from "@/lib/printTickets";
+import { extractTicketSurname } from "@/lib/printTickets";
 import {
   resolveDishChangesForReservation,
   sanitizeAllergyList,
@@ -1781,15 +1777,18 @@ export function ComandasDiaView({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={async () => {
+                    const { printBlank3PerPage } = await import(
+                      "@/lib/printTickets"
+                    );
                     printBlank3PerPage({
                       groupedSections: groupedMenuSections,
                       headerTitle:
                         activeEventMenu && useEventMenu
                           ? activeEventMenu.event_name
                           : `Le Chique (${formattedShortDate})`,
-                    })
-                  }
+                    });
+                  }}
                   className="rounded-xl bg-black text-white px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer"
                 >
                   <Printer className="h-3 w-3" />
@@ -1888,7 +1887,10 @@ export function ComandasDiaView({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={async () => {
+                    const { printComandas3PerPage } = await import(
+                      "@/lib/printTickets"
+                    );
                     printComandas3PerPage({
                       comandas,
                       groupedSections: groupedMenuSections,
@@ -1914,8 +1916,8 @@ export function ComandasDiaView({
                         if (celeb) lines.push(celeb);
                         return lines;
                       },
-                    })
-                  }
+                    });
+                  }}
                   className="rounded-xl bg-black text-white px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer"
                 >
                   <Printer className="h-3 w-3" />

@@ -12,8 +12,10 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { normalizeClosureRow } from "@/lib/closureNormalizer";
-import { exportOfficialClosurePdf } from "@/lib/closurePdfExport";
+import {
+  normalizeCashReportRow,
+  normalizeClosureRow,
+} from "@/lib/closureNormalizer";
 import { getSupabaseClient } from "@/lib/supabase";
 import { safeSupabaseWrite } from "@/lib/supabaseSafeWrite";
 import { TURNO_LABELS } from "@/lib/roles";
@@ -183,24 +185,20 @@ export function DashboardHistoricoView({
   }, [allClosures, fromDate, showAllDates, toDate]);
 
   const cashReports = useMemo(() => {
-    const getCashDate = (r: DailyCashReport) => {
-      const extra = r as unknown as Record<string, unknown>;
-      const raw =
-        r.fecha ??
-        extra.service_date ??
-        extra.shift_date ??
-        extra.fecha_cierre ??
-        "";
-      return typeof raw === "string" ? raw.trim().slice(0, 10) : "";
-    };
+    const withNorm = allCashReports.map((r) => ({
+      raw: r,
+      norm: normalizeCashReportRow(r as unknown as Record<string, unknown>),
+    }));
     const filtered = showAllDates
-      ? [...allCashReports]
-      : allCashReports.filter((r) => {
-          const d = getCashDate(r);
-          return d.length === 10 && d >= fromDate && d <= toDate;
-        });
-    filtered.sort((a, b) => getCashDate(a).localeCompare(getCashDate(b)));
-    return filtered;
+      ? withNorm
+      : withNorm.filter(
+          ({ norm }) =>
+            norm.date.length === 10 &&
+            norm.date >= fromDate &&
+            norm.date <= toDate
+        );
+    filtered.sort((a, b) => a.norm.date.localeCompare(b.norm.date));
+    return filtered.map((f) => ({ ...f.raw, fecha: f.norm.date || f.raw.fecha }));
   }, [allCashReports, fromDate, showAllDates, toDate]);
 
   const normalizedClosures = useMemo(
@@ -752,6 +750,9 @@ export function DashboardHistoricoView({
                           onClick={async () => {
                             setDownloadingPdfKey(rowKey);
                             try {
+                              const { exportOfficialClosurePdf } = await import(
+                                "@/lib/closurePdfExport"
+                              );
                               await exportOfficialClosurePdf({
                                 supabase,
                                 closure: norm,

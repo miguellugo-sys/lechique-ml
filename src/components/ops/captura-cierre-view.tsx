@@ -20,7 +20,7 @@ import {
   pickBestClosureForDate,
   type NormalizedClosure,
 } from "@/lib/closureNormalizer";
-import { exportOfficialClosurePdf } from "@/lib/closurePdfExport";
+import { compressEvidenceImage } from "@/lib/imageCompression";
 import {
   extractDateFromFilename,
   formatShortDateEs,
@@ -554,7 +554,8 @@ export function CapturaCierreView({
       for (let i = 0; i < files.length; i += 3) {
         const batch = files.slice(i, i + 3);
         const batchResults = await Promise.all(
-          batch.map(async (file, bIdx) => {
+          batch.map(async (rawFile, bIdx) => {
+            const file = await compressEvidenceImage(rawFile);
             const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
             const path = `evidencia/${closure.fecha}/${Date.now()}_${i + bIdx}_${safeName}`;
             const { error } = await supabase.storage
@@ -562,7 +563,7 @@ export function CapturaCierreView({
               .upload(path, file, { upsert: false });
 
             if (error) {
-              throw new Error(`${file.name}: ${error.message}`);
+              throw new Error(`${rawFile.name}: ${error.message}`);
             }
             return path;
           })
@@ -824,6 +825,9 @@ export function CapturaCierreView({
   async function handlePrintOfficialReport() {
     setPreparingPrint(true);
     try {
+      const { exportOfficialClosurePdf } = await import(
+        "@/lib/closurePdfExport"
+      );
       const photos = parseEvidencePhotos(
         closure.evidence_photos,
         closure.evidencia_url

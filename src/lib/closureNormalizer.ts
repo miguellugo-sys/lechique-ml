@@ -240,3 +240,75 @@ export function pickBestClosureForDate(
 
   return matches[0];
 }
+
+export interface NormalizedCashReport {
+  id?: string;
+  date: string;
+  turno: string;
+  pax_total: number;
+  total_alimentos: number;
+  total_bebidas: number;
+  total_general: number;
+  raw: Record<string, unknown>;
+}
+
+export function normalizeCashReportRow(
+  row: Record<string, unknown>
+): NormalizedCashReport {
+  const date = firstIsoDate(
+    row.fecha,
+    row.service_date,
+    row.shift_date,
+    row.fecha_cierre,
+    row.fecha_servicio,
+    row.date
+  );
+  const total_alimentos = numOrZero(
+    firstPositiveOrZero(row.total_alimentos, row.alimentos)
+  );
+  const total_bebidas = numOrZero(
+    firstPositiveOrZero(row.total_bebidas, row.bebidas)
+  );
+  const total_general = numOrZero(
+    firstPositiveOrZero(row.total_general, total_alimentos + total_bebidas)
+  );
+
+  return {
+    id: typeof row.id === "string" ? row.id : undefined,
+    date,
+    turno: String(row.turno ?? "cena"),
+    pax_total: Math.round(numOrZero(firstPositiveOrZero(row.pax_total, row.pax))),
+    total_alimentos,
+    total_bebidas,
+    total_general,
+    raw: row,
+  };
+}
+
+export interface NormalizedComanda {
+  id?: string;
+  date: string;
+  turno: string;
+  mesa: string;
+  hora: string;
+  huesped: string;
+  pax: number;
+  mesero: string;
+  raw: Record<string, unknown>;
+}
+
+export function normalizeComandaRow(
+  row: Record<string, unknown>
+): NormalizedComanda {
+  return {
+    id: typeof row.id === "string" ? row.id : undefined,
+    date: firstIsoDate(row.fecha, row.service_date, row.shift_date),
+    turno: String(row.turno ?? "cena"),
+    mesa: String(row.mesa ?? "").trim(),
+    hora: String(row.hora ?? "").trim(),
+    huesped: String(row.huesped ?? row.guest_name ?? "").trim(),
+    pax: Math.round(numOrZero(row.pax)),
+    mesero: String(row.mesero ?? row.waiter ?? "").trim(),
+    raw: row,
+  };
+}
