@@ -224,9 +224,11 @@ export function CapturaCierreView({
               type="file"
               accept="application/pdf,.pdf"
               className="hidden"
-              onChange={(e) =>
-                void handlePdfAutocomplete(e.target.files?.[0] ?? null)
-              }
+              onChange={(e) => {
+                const file = e.target.files?.[0] ?? null;
+                e.target.value = "";
+                void handlePdfAutocomplete(file);
+              }}
             />
           </label>
         </div>

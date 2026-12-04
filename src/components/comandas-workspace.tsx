@@ -5,7 +5,9 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
+  type ChangeEvent,
   type FormEvent,
 } from "react";
 import { useRouter } from "next/navigation";
@@ -19,6 +21,7 @@ import {
   ClipboardCheck,
   DollarSign,
   FileUp,
+  Loader2,
   LogOut,
   Plus,
   Printer,
@@ -151,7 +154,6 @@ export function ComandasWorkspace({
 
   // Modales
   const [showNewModal, setShowNewModal] = useState(false);
-  const [showPdfModal, setShowPdfModal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   // Nueva comanda manual
@@ -164,39 +166,11 @@ export function ComandasWorkspace({
   const [newPax, setNewPax] = useState(2);
   const [newNotas, setNewNotas] = useState("");
 
-  // Carga PDF
-  const [pdfFile, setPdfFile] = useState<File | null>(null);
-  const [pdfStoragePath, setPdfStoragePath] = useState<string | null>(null);
-  const [pdfParsing, setPdfParsing] = useState(false);
-  const [pdfParsePreview, setPdfParsePreview] = useState<string | null>(null);
-  const [pdfServiceDate, setPdfServiceDate] = useState<string | null>(null);
-  const [pdfPaxWarning, setPdfPaxWarning] = useState<string | null>(null);
-  const [pdfDetectedList, setPdfDetectedList] = useState<
-    Array<{
-      folio: string;
-      hora: string;
-      mesa: string;
-      huesped: string;
-      pax: number;
-      pax_review_flag?: boolean;
-      categoria: string;
-      room_number: string;
-      allergies: string;
-      celebrations: string;
-      notas: string;
-      menu_changes: Array<{
-        sort_order: number;
-        original_dish: string;
-        replacement_dish: string;
-      }>;
-      guest_profiles?: GuestProfile[];
-    }>
-  >([]);
-  const [pdfTurno, setPdfTurno] = useState<Turno>("cena");
-  const [pdfMesa, setPdfMesa] = useState("PDF");
-  const [pdfHuesped, setPdfHuesped] = useState("");
-  const [pdfPax, setPdfPax] = useState(2);
-  const [pdfNotas, setPdfNotas] = useState("");
+  // Carga directa PDF OpenTable (1 clic)
+  const openTablePdfInputRef = useRef<HTMLInputElement | null>(null);
+  const [pdfDirectStage, setPdfDirectStage] = useState<
+    "idle" | "analyzing" | "saving"
+  >("idle");
 
   const notify = useCallback((type: "info" | "error", message: string) => {
     setFeedback({ type, message });
@@ -873,29 +847,14 @@ export function ComandasWorkspace({
     });
   }
 
-  function resetPdfModalState() {
-    setPdfFile(null);
-    setPdfStoragePath(null);
-    setPdfParsing(false);
-    setPdfParsePreview(null);
-    setPdfServiceDate(null);
-    setPdfPaxWarning(null);
-    setPdfDetectedList([]);
-    setPdfMesa("PDF");
-    setPdfHuesped("");
-    setPdfPax(2);
-    setPdfNotas("");
-  }
-
-  async function handlePdfFileSelected(file: File | null) {
-    setPdfFile(file);
-    setPdfStoragePath(null);
-    setPdfParsePreview(null);
-    setPdfServiceDate(null);
-    setPdfPaxWarning(null);
-    setPdfDetectedList([]);
-
-    if (!file || !fullAccess) return;
+  async function handleDirectOpenTablePdfChange(
+    event: ChangeEvent<HTMLInputElement>
+  ) {
+    const file = event.target.files?.[0] ?? null;
+    if (!file || !fullAccess) {
+      event.target.value = "";
+      return;
+    }
 
     if (
       file.type !== "application/pdf" &&
@@ -905,10 +864,11 @@ export function ComandasWorkspace({
         type: "error",
         message: "Solo se permiten archivos PDF (.pdf).",
       });
+      event.target.value = "";
       return;
     }
 
-    setPdfParsing(true);
+    setPdfDirectStage("analyzing");
     setFeedback(null);
     try {
       const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
@@ -928,8 +888,6 @@ export function ComandasWorkspace({
         });
         return;
       }
-
-      setPdfStoragePath(storagePath);
 
       const arrayBuf = await file.arrayBuffer();
       const bytes = new Uint8Array(arrayBuf);
@@ -986,79 +944,33 @@ export function ComandasWorkspace({
       }
 
       const reservations = geminiJson.reservations ?? [];
-      const mapped = reservations.map((r, idx) => ({
-        folio: r.folio || `OT-${String(idx + 1).padStart(2, "0")}`,
-        hora: r.reservation_time || "20:00",
-        mesa: (r.table_number ?? "").trim() || "S/M",
-        huesped: r.guest_name,
-        pax: Number(r.pax) || 2,
-        pax_review_flag: Boolean(r.pax_review_flag),
-        categoria:
-          r.category === "PREFERENTE" ? "PREFERENTE" : "HUÉSPED XCARET",
-        room_number: r.room_number || "",
-        allergies: (r.allergies ?? "").trim(),
-        celebrations: (r.celebrations ?? "").trim(),
-        notas: [
-          r.celebrations ? `Celebración: ${r.celebrations}` : "",
-          r.allergies ? `Alergias: ${r.allergies}` : "",
-          r.room_number ? `Hab: ${r.room_number}` : "",
-          r.notes || "",
-        ]
-          .filter(Boolean)
-          .join(" · "),
-        menu_changes: r.menu_changes ?? [],
-        guest_profiles: r.guest_profiles ?? [],
-      }));
+      if (reservations.length === 0) {
+        setFeedback({
+          type: "error",
+          message: `No se detectaron reservaciones en "${file.name}".`,
+        });
+        return;
+      }
 
-      const detectedDate =
+      const targetDate =
         geminiJson.service_date &&
         /^\d{4}-\d{2}-\d{2}$/.test(geminiJson.service_date.trim())
           ? geminiJson.service_date.trim()
-          : null;
-      setPdfServiceDate(detectedDate);
-      setPdfPaxWarning(geminiJson.pax_mismatch_warning ?? null);
+          : fecha;
 
-      setPdfDetectedList(mapped);
-      setPdfParsePreview(
-        geminiJson.service_summary ||
-          `${mapped.length} reservaciones detectadas por Gemini IA.`
-      );
-      if (mapped[0]) {
-        setPdfMesa(mapped[0].mesa);
-        setPdfHuesped(mapped[0].huesped);
-        setPdfPax(mapped[0].pax);
-        setPdfNotas(mapped[0].notas);
-      }
-    } finally {
-      setPdfParsing(false);
-    }
-  }
-
-  async function handleImportAllDetected() {
-    if (!fullAccess || !pdfFile || pdfDetectedList.length === 0) return;
-
-    const targetDate =
-      pdfServiceDate && /^\d{4}-\d{2}-\d{2}$/.test(pdfServiceDate)
-        ? pdfServiceDate
-        : fecha;
-
-    setSubmitting(true);
-    setFeedback(null);
-    try {
       const { data: existingPdfRows, error: checkErr } = await supabase
         .from("shift_comandas")
         .select("id")
         .eq("fecha", targetDate)
-        .eq("turno", pdfTurno)
+        .eq("turno", turno)
         .or("origen.eq.pdf_import,folio.ilike.OT-%");
 
       if (!checkErr && (existingPdfRows?.length ?? 0) > 0) {
         const confirmed = window.confirm(
           `El PDF corresponde al ${formatSpanishDate(targetDate)} y ya tiene ${existingPdfRows?.length ?? 0} reserva(s) cargadas. ¿Deseas reemplazar las de ese día?`
         );
-        if (!confirmed) {
-          return;
-        }
+        if (!confirmed) return;
+
         const idsToDelete = (existingPdfRows ?? []).map((r) => r.id);
         if (idsToDelete.length > 0) {
           const { error: delErr } = await supabase
@@ -1075,12 +987,14 @@ export function ComandasWorkspace({
         }
       }
 
+      setPdfDirectStage("saving");
       const baseCode = targetDate.replaceAll("-", "").slice(2);
-      const rowsToInsert = pdfDetectedList.map((item, idx) => {
+      const rowsToInsert = reservations.map((r, idx) => {
+        const cleanAllergies = sanitizeAllergyText(r.allergies ?? "");
         const resolvedLocal = resolveDishChangesForReservation(
           {
-            alergias: item.allergies || null,
-            guest_profiles: item.guest_profiles ?? [],
+            alergias: cleanAllergies || null,
+            guest_profiles: r.guest_profiles ?? [],
           },
           allergyTemplates,
           effectiveMenuItems
@@ -1089,7 +1003,7 @@ export function ComandasWorkspace({
         const dishNameMap: Record<string, string> = {
           ...resolvedLocal.byDishName,
         };
-        for (const ch of item.menu_changes ?? []) {
+        for (const ch of r.menu_changes ?? []) {
           const val = withAsteriskPrefix(ch.replacement_dish);
           if (ch.original_dish && val) {
             dishNameMap[ch.original_dish] = val;
@@ -1101,15 +1015,15 @@ export function ComandasWorkspace({
           );
           if (matched && val) subs[matched.id] = val;
         }
-        const cleanAllergies = sanitizeAllergyText(item.allergies);
+
         const labels = cleanAllergies
           ? cleanAllergies
               .split(/\/\/|,/)
-              .map((s) => sanitizeAllergyText(s))
+              .map((item) => sanitizeAllergyText(item))
               .filter(Boolean)
           : resolvedLocal.matchedTemplates;
 
-        const cleanIncomingGps = (item.guest_profiles ?? []).filter(
+        const cleanIncomingGps = (r.guest_profiles ?? []).filter(
           (gp) => sanitizeAllergyText(gp.allergy).length > 0
         );
         const guestProfiles: GuestProfile[] =
@@ -1122,22 +1036,33 @@ export function ComandasWorkspace({
               ? labels.map((al, gIdx) => ({
                   guest_label: `Comensal ${gIdx + 1}`,
                   allergy: al,
-                  changes: item.menu_changes ?? [],
+                  changes: r.menu_changes ?? [],
                 }))
               : [];
 
+        const celebrations = (r.celebrations ?? "").trim();
+        const roomNumber = (r.room_number ?? "").trim();
+        const notesText = [
+          celebrations ? `Celebración: ${celebrations}` : "",
+          cleanAllergies ? `Alergias: ${cleanAllergies}` : "",
+          roomNumber ? `Hab: ${roomNumber}` : "",
+          r.notes || "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+
         return {
           fecha: targetDate,
-          turno: pdfTurno,
+          turno,
           folio:
-            item.folio ||
-            `OT-${baseCode}-${String(idx + 1).padStart(2, "0")}`,
-          mesa: item.mesa || "S/M",
-          table_number: item.mesa || "S/M",
-          hora: item.hora || "20:00",
-          categoria: item.categoria || "HUÉSPED XCARET",
-          habitacion: item.room_number || null,
-          celebraciones: item.celebrations || null,
+            r.folio || `OT-${baseCode}-${String(idx + 1).padStart(2, "0")}`,
+          mesa: (r.table_number ?? "").trim() || "S/M",
+          table_number: (r.table_number ?? "").trim() || "S/M",
+          hora: r.reservation_time || "20:00",
+          categoria:
+            r.category === "PREFERENTE" ? "PREFERENTE" : "HUÉSPED XCARET",
+          habitacion: roomNumber || null,
+          celebraciones: celebrations || null,
           guest_profiles: guestProfiles,
           alergias: cleanAllergies || null,
           allergies: cleanAllergies || null,
@@ -1148,22 +1073,13 @@ export function ComandasWorkspace({
           sustituciones: subs,
           menu_changes: dishNameMap,
           cambios_menu: dishNameMap,
-          huesped: item.huesped,
-          pax: Number(item.pax) || 2,
+          huesped: r.guest_name,
+          pax: Number(r.pax) || 2,
           estado: "pendiente",
           origen: "pdf_import",
-          pdf_url: pdfStoragePath,
-          pdf_nombre: pdfFile.name,
-          notas:
-            item.notas ||
-            [
-              item.celebrations ? `Celebración: ${item.celebrations}` : "",
-              item.allergies ? `Alergias: ${item.allergies}` : "",
-              item.room_number ? `Hab: ${item.room_number}` : "",
-            ]
-              .filter(Boolean)
-              .join(" · ") ||
-            null,
+          pdf_url: storagePath,
+          pdf_nombre: file.name,
+          notas: notesText || null,
           created_by: profile.id,
           updated_by: profile.id,
         };
@@ -1176,8 +1092,8 @@ export function ComandasWorkspace({
       }
 
       await recordAudit("shift_comanda.pdf_batch_imported", null, {
-        pdf_nombre: pdfFile.name,
-        pdf_url: pdfStoragePath,
+        pdf_nombre: file.name,
+        pdf_url: storagePath,
         count,
         fecha: targetDate,
       });
@@ -1187,77 +1103,27 @@ export function ComandasWorkspace({
         0
       );
 
-      setShowPdfModal(false);
-      resetPdfModalState();
       setFecha(targetDate);
-      setTurno(pdfTurno);
-      await fetchComandas(targetDate, pdfTurno);
+      await fetchComandas(targetDate, turno);
       setFeedback({
         type: "info",
-        message: `Se cargaron ${count} mesas (${totalImportedPax} PAX) en ${formatSpanishDate(targetDate)} desde "${pdfFile.name}".`,
+        message: `Se cargaron ${count} mesas (${totalImportedPax} PAX) en ${formatSpanishDate(targetDate)} desde "${file.name}".${
+          geminiJson.pax_mismatch_warning
+            ? ` ${geminiJson.pax_mismatch_warning}`
+            : ""
+        }`,
       });
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  async function handleUploadPdf(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!fullAccess || !pdfFile) return;
-
-    setSubmitting(true);
-    try {
-      let storagePath = pdfStoragePath;
-      if (!storagePath) {
-        const safeName = pdfFile.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-        storagePath = `${fecha}/${Date.now()}_${safeName}`;
-        const { error } = await supabase.storage
-          .from("comandas-pdfs")
-          .upload(storagePath, pdfFile, {
-            contentType: "application/pdf",
-            upsert: false,
-          });
-        if (error) {
-          setFeedback({ type: "error", message: error.message });
-          return;
-        }
-      }
-
-      const folioValue = `PDF-${fecha.replaceAll("-", "").slice(2)}-${Math.floor(
-        100 + Math.random() * 900
-      )}`;
-      const { error } = await resilientInsertComandas([
-        {
-          fecha,
-          turno: pdfTurno,
-          folio: folioValue,
-          mesa: pdfMesa.trim() || "PDF",
-          huesped: pdfHuesped.trim() || pdfFile.name.replace(/\.pdf$/i, ""),
-          pax: Number(pdfPax) || 1,
-          estado: "pendiente",
-          origen: "pdf_import",
-          pdf_url: storagePath,
-          pdf_nombre: pdfFile.name,
-          notas: pdfNotas.trim() || "PDF cargado manualmente.",
-          created_by: profile.id,
-          updated_by: profile.id,
-        },
-      ]);
-
-      if (error) {
-        setFeedback({ type: "error", message: error });
-        return;
-      }
-
-      setShowPdfModal(false);
-      resetPdfModalState();
-      await fetchComandas(fecha, turno);
+    } catch (err) {
       setFeedback({
-        type: "info",
-        message: `PDF "${pdfFile.name}" vinculado al folio ${folioValue}.`,
+        type: "error",
+        message:
+          err instanceof Error
+            ? err.message
+            : "Error inesperado al procesar el PDF de OpenTable.",
       });
     } finally {
-      setSubmitting(false);
+      setPdfDirectStage("idle");
+      event.target.value = "";
     }
   }
 
@@ -1293,6 +1159,14 @@ export function ComandasWorkspace({
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F6F5F0] text-[#18181B]">
+      <input
+        ref={openTablePdfInputRef}
+        type="file"
+        accept="application/pdf"
+        className="hidden"
+        onChange={(e) => void handleDirectOpenTablePdfChange(e)}
+      />
+
       {/* Vista Mobile-First (< 768px) */}
       <MobileServiceView
         profile={profile}
@@ -1306,7 +1180,7 @@ export function ComandasWorkspace({
         onFechaChange={handleFechaChange}
         onOpenAssistant={() => setAssistantOpen(true)}
         onOpenNewModal={() => setShowNewModal(true)}
-        onOpenPdfModal={() => setShowPdfModal(true)}
+        onOpenPdfModal={() => openTablePdfInputRef.current?.click()}
         onReloadMenuAndAllergies={reloadMenuAndAllergies}
         onReloadEventMenu={() => reloadEventMenuForDate(fecha)}
         onNotify={notify}
@@ -1462,11 +1336,22 @@ export function ComandasWorkspace({
                 <>
                   <button
                     type="button"
-                    onClick={() => setShowPdfModal(true)}
-                    className="rounded-full bg-[#E11D48] hover:bg-[#BE123C] text-white px-4 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer shadow-md shadow-[#E11D48]/20"
+                    disabled={pdfDirectStage !== "idle"}
+                    onClick={() => openTablePdfInputRef.current?.click()}
+                    className="rounded-full bg-[#E11D48] hover:bg-[#BE123C] disabled:opacity-65 text-white px-4 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer shadow-md shadow-[#E11D48]/20"
                   >
-                    <FileUp className="h-3.5 w-3.5" />
-                    <span>+ Subir OpenTable PDF</span>
+                    {pdfDirectStage !== "idle" ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <FileUp className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {pdfDirectStage === "analyzing"
+                        ? "Analizando PDF..."
+                        : pdfDirectStage === "saving"
+                          ? "Guardando turno..."
+                          : "+ Subir OpenTable PDF"}
+                    </span>
                   </button>
 
                   <button
@@ -1798,228 +1683,6 @@ export function ComandasWorkspace({
                   className="rounded-full bg-[#18181B] text-white px-5 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider hover:bg-[#27272A] cursor-pointer"
                 >
                   {submitting ? "Guardando..." : "Guardar Comanda"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Modal: SUBIR PDF */}
-      {fullAccess && showPdfModal && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white text-[#18181B] border border-[#E7E5DE] rounded-3xl shadow-2xl w-full max-w-lg p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-[#E7E5DE] pb-3">
-              <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold text-[#18181B]">
-                OpenTable del Día · Subir PDF con Gemini IA
-              </h2>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowPdfModal(false);
-                  resetPdfModalState();
-                }}
-                className="p-1.5 rounded-full hover:bg-[#F6F5F0] text-[#71717A] cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleUploadPdf} className="space-y-4">
-              <div className="space-y-1">
-                <label className="block font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
-                  Archivo PDF de OpenTable
-                </label>
-                <input
-                  type="file"
-                  accept="application/pdf,.pdf"
-                  required
-                  onChange={(e) =>
-                    void handlePdfFileSelected(e.target.files?.[0] ?? null)
-                  }
-                  className="w-full rounded-xl border border-[#E7E5DE] px-3 py-2 text-xs bg-[#FAF9F5] text-[#52525B] file:mr-3 file:border-0 file:rounded-full file:bg-[#18181B] file:text-white file:px-3.5 file:py-1 file:font-mono file:text-[10px] file:font-semibold file:uppercase"
-                />
-              </div>
-
-              {pdfParsing && (
-                <div className="rounded-2xl border border-[#FDE68A] bg-[#FEF9C3]/60 text-[#92400E] px-3.5 py-2.5 font-mono text-[11px] uppercase tracking-wider">
-                  ANALIZANDO PDF CON GEMINI IA...
-                </div>
-              )}
-
-              {pdfParsePreview !== null && (
-                <div className="space-y-3 rounded-2xl border border-[#E7E5DE] bg-[#FAF9F5] p-3.5">
-                  {pdfServiceDate && (
-                    <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800 flex items-center justify-between">
-                      <span>
-                        Fecha detectada en PDF:{" "}
-                        <strong className="font-semibold">
-                          {formatSpanishDate(pdfServiceDate)}
-                        </strong>
-                      </span>
-                      <span className="font-mono text-xs">{pdfServiceDate}</span>
-                    </div>
-                  )}
-                  {pdfPaxWarning && (
-                    <div className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900 flex items-start gap-2">
-                      <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
-                      <span>{pdfPaxWarning}</span>
-                    </div>
-                  )}
-                  <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
-                    <span>{pdfParsePreview}</span>
-                    <span className="font-semibold text-[#18181B]">
-                      {pdfDetectedList.length} mesas detectadas
-                    </span>
-                  </div>
-
-                  {pdfDetectedList.length > 0 && (
-                    <>
-                      <div className="max-h-56 overflow-y-auto rounded-xl border border-[#E7E5DE] bg-white divide-y divide-[#E7E5DE] text-xs">
-                        {pdfDetectedList.map((item, idx) => (
-                          <div
-                            key={`${item.folio}-${idx}`}
-                            className={`p-2.5 flex items-start justify-between gap-2 ${
-                              item.pax_review_flag
-                                ? "bg-amber-50/70 border-l-4 border-l-amber-400"
-                                : ""
-                            }`}
-                          >
-                            <div className="min-w-0 space-y-1">
-                              <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
-                                <span className="font-semibold text-[#18181B]">
-                                  {item.hora}
-                                </span>
-                                <span className="text-[#71717A]">
-                                  · {item.pax} PAX
-                                </span>
-                                {item.pax_review_flag && (
-                                  <span className="rounded-full bg-amber-100 text-amber-800 border border-amber-300 px-2 py-0.5 font-semibold">
-                                    Revisar PAX / Mesa
-                                  </span>
-                                )}
-                                {item.allergies && (
-                                  <span className="rounded-full bg-[#FFF1EE] text-[#C2410C] border border-[#FED7AA] px-2 py-0.5">
-                                    {item.allergies}
-                                  </span>
-                                )}
-                                {item.celebrations && (
-                                  <span className="rounded-full bg-[#FEF9C3]/60 text-[#92400E] border border-[#FDE68A] px-2 py-0.5">
-                                    {item.celebrations}
-                                  </span>
-                                )}
-                              </div>
-                              <p className="font-semibold text-[#18181B] truncate">
-                                {item.huesped}
-                              </p>
-                            </div>
-                            <span className="rounded-xl bg-[#F6F5F0] border border-[#E7E5DE] text-[#18181B] font-mono text-[10px] px-2.5 py-0.5 shrink-0">
-                              {item.mesa}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-
-                      <button
-                        type="button"
-                        disabled={submitting}
-                        onClick={() => void handleImportAllDetected()}
-                        className="w-full rounded-full bg-[#18181B] text-white hover:bg-[#27272A] disabled:opacity-40 py-2.5 px-4 font-mono text-[11px] uppercase tracking-wider font-semibold cursor-pointer transition-all"
-                      >
-                        {submitting
-                          ? "IMPORTANDO..."
-                          : `IMPORTAR TODAS LAS RESERVAS (${pdfDetectedList.length} MESAS)`}
-                      </button>
-                    </>
-                  )}
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="block font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
-                    Turno
-                  </label>
-                  <select
-                    value={pdfTurno}
-                    onChange={(e) => setPdfTurno(e.target.value as Turno)}
-                    className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3.5 py-2 text-xs text-[#18181B]"
-                  >
-                    {TURNOS.map((t) => (
-                      <option key={t} value={t}>
-                        {TURNO_LABELS[t]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label className="block font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
-                    Mesa
-                  </label>
-                  <input
-                    type="text"
-                    value={pdfMesa}
-                    onChange={(e) => setPdfMesa(e.target.value)}
-                    className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3.5 py-2 text-xs font-mono text-[#18181B]"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="block font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
-                    Huésped
-                  </label>
-                  <input
-                    type="text"
-                    value={pdfHuesped}
-                    onChange={(e) => setPdfHuesped(e.target.value)}
-                    className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3.5 py-2 text-xs text-[#18181B]"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="block font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
-                    PAX
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={pdfPax}
-                    onChange={(e) => setPdfPax(Number(e.target.value))}
-                    className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3.5 py-2 text-xs font-mono text-[#18181B]"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="block font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
-                  Notas
-                </label>
-                <input
-                  type="text"
-                  value={pdfNotas}
-                  onChange={(e) => setPdfNotas(e.target.value)}
-                  className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3.5 py-2 text-xs text-[#18181B]"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowPdfModal(false);
-                    resetPdfModalState();
-                  }}
-                  className="rounded-full border border-[#E7E5DE] px-4 py-2 font-mono text-[11px] uppercase tracking-wider text-[#71717A] hover:text-[#18181B] cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting || !pdfFile}
-                  className="rounded-full border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-4 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-[#EFECE4] disabled:opacity-40 cursor-pointer transition-all"
-                >
-                  {submitting ? "Guardando..." : "Guardar Manualmente"}
                 </button>
               </div>
             </form>
