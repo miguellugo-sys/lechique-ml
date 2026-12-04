@@ -6,6 +6,8 @@ import {
   generateWithFallback,
 } from "@/lib/geminiClient";
 
+export const maxDuration = 60;
+
 export interface ParsedCashBeverageItem {
   category:
     | "MARIDAJE"

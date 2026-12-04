@@ -1,13 +1,13 @@
 import { GoogleGenAI } from "@google/genai";
 
 export const GEMINI_FALLBACK_MODELS = [
-  "gemini-2.5-flash-lite",
   "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
   "gemini-2.0-flash",
 ] as const;
 
 export const FRIENDLY_AI_SATURATED_MESSAGE =
-  "Los servidores de IA están saturados en este momento. Intenta de nuevo en unos segundos.";
+  "Servidores de Gemini saturados temporalmente (503). Intenta de nuevo en unos segundos.";
 
 export class GeminiClientError extends Error {
   status: number;
@@ -28,38 +28,86 @@ function extractStatusAndMessage(err: unknown): {
   status?: number;
   message: string;
 } {
+  let status: number | undefined;
+  let rawMessage = "";
+
   if (err && typeof err === "object") {
     const record = err as Record<string, unknown>;
-    const status =
-      typeof record.status === "number"
-        ? record.status
-        : typeof record.code === "number"
-          ? record.code
-          : undefined;
-    const message =
+    if (typeof record.status === "number") status = record.status;
+    else if (typeof record.code === "number") status = record.code;
+
+    rawMessage =
       typeof record.message === "string"
         ? record.message
         : err instanceof Error
           ? err.message
           : String(err);
-    return { status, message };
+  } else {
+    rawMessage = String(err ?? "");
   }
-  return { message: String(err ?? "") };
+
+  // Si Google devolvió JSON crudo dentro de message, extraer el mensaje limpio
+  const jsonStart = rawMessage.indexOf("{");
+  if (jsonStart >= 0) {
+    try {
+      const parsed = JSON.parse(rawMessage.slice(jsonStart)) as {
+        error?: { code?: number; message?: string; status?: string };
+        code?: number;
+        message?: string;
+      };
+      const inner = parsed.error ?? parsed;
+      if (typeof inner.code === "number" && !status) {
+        status = inner.code;
+      }
+      if (typeof inner.message === "string" && inner.message.trim()) {
+        rawMessage = inner.message.trim();
+      }
+    } catch {
+      // Continuar con el texto sin parsear
+    }
+  }
+
+  if (!status) {
+    const match = rawMessage.match(/\b(400|401|403|404|429|500|503|504)\b/);
+    if (match) status = Number(match[1]);
+  }
+
+  return { status, message: rawMessage.trim() };
 }
 
-function isRateOrDemandError(err: unknown): boolean {
-  const { status, message } = extractStatusAndMessage(err);
-  if (status === 503 || status === 429) return true;
-  return /\b(503|429)\b|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded|rate limit|quota/i.test(
-    message
-  );
-}
+function buildFriendlyGeminiError(err: unknown): GeminiClientError {
+  if (err instanceof GeminiClientError) return err;
 
-function isModelUnavailableError(err: unknown): boolean {
   const { status, message } = extractStatusAndMessage(err);
-  if (status === 404) return true;
-  return /\b404\b|NOT_FOUND|model.*not found|is not found for API version/i.test(
-    message
+  const is429 =
+    status === 429 ||
+    /RESOURCE_EXHAUSTED|rate limit|quota/i.test(message);
+  if (is429) {
+    return new GeminiClientError(
+      "Límite de cuota de Gemini alcanzado (429). Espera 1 minuto o revisa tu cuota en Google AI Studio.",
+      429
+    );
+  }
+
+  const is503 =
+    status === 503 ||
+    /UNAVAILABLE|high demand|overloaded/i.test(message);
+  if (is503) {
+    return new GeminiClientError(
+      "Servidores de Gemini saturados temporalmente (503). Intenta de nuevo en unos segundos.",
+      503
+    );
+  }
+
+  const cleanSummary = message
+    .replace(/\{[\s\S]*\}/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 140);
+  const codeLabel = status ?? "500";
+  return new GeminiClientError(
+    `Error de IA (${codeLabel}): ${cleanSummary || "No se pudo completar la solicitud."}`,
+    status && status >= 400 && status < 600 ? status : 500
   );
 }
 
@@ -67,13 +115,8 @@ export function formatGeminiErrorMessage(
   err: unknown,
   fallback = FRIENDLY_AI_SATURATED_MESSAGE
 ): string {
-  if (err instanceof GeminiClientError) {
-    return err.message;
-  }
-  if (isRateOrDemandError(err)) {
-    return FRIENDLY_AI_SATURATED_MESSAGE;
-  }
-  return fallback;
+  if (!err) return fallback;
+  return buildFriendlyGeminiError(err).message;
 }
 
 export async function generateWithFallback(
@@ -91,7 +134,6 @@ export async function generateWithFallback(
   const { models = GEMINI_FALLBACK_MODELS, ...baseRequest } = request;
 
   let lastError: unknown = null;
-  let sawTransientError = false;
 
   for (const model of models) {
     try {
@@ -102,34 +144,12 @@ export async function generateWithFallback(
     } catch (err) {
       lastError = err;
       const { status, message } = extractStatusAndMessage(err);
-
-      if (isRateOrDemandError(err)) {
-        sawTransientError = true;
-        console.warn(
-          `[geminiClient] Modelo ${model} saturado/no disponible (${status ?? "503/429"}): saltando al siguiente modelo.`,
-          message
-        );
-        continue;
-      }
-
-      if (isModelUnavailableError(err)) {
-        console.warn(
-          `[geminiClient] Modelo ${model} no encontrado (${status ?? "404"}): saltando al siguiente modelo.`,
-          message
-        );
-        continue;
-      }
-
       console.warn(
-        `[geminiClient] Error con modelo ${model}: saltando al siguiente modelo.`,
-        message
+        `[geminiClient] Falló modelo ${model} (${status ?? "error"}): ${message.slice(0, 160)}`
       );
     }
   }
 
   console.error("[geminiClient] Todos los modelos Gemini fallaron:", lastError);
-  throw new GeminiClientError(
-    FRIENDLY_AI_SATURATED_MESSAGE,
-    sawTransientError ? 503 : 500
-  );
+  throw buildFriendlyGeminiError(lastError);
 }
