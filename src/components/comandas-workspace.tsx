@@ -1361,8 +1361,14 @@ export function ComandasWorkspace({
                 <p className="text-xs font-semibold text-white truncate">
                   {profile.nombre || profile.email}
                 </p>
-                <span className="inline-block mt-1 rounded-full bg-white/10 border border-white/10 px-2.5 py-0.5 font-mono text-xs uppercase tracking-wide text-slate-300">
-                  {profile.role}
+                <span
+                  className={`inline-block mt-1 rounded-full border px-2.5 py-0.5 font-mono text-xs uppercase tracking-wide ${
+                    profile.role === "sous_chef"
+                      ? "bg-indigo-500/20 border-indigo-400/30 text-indigo-200"
+                      : "bg-white/10 border-white/10 text-slate-300"
+                  }`}
+                >
+                  {profile.role === "sous_chef" ? "SOUS CHEF" : profile.role}
                 </span>
               </div>
               <button

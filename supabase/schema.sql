@@ -8,7 +8,7 @@ create table if not exists public.profiles (
   nombre text,
   requested_role text,
   role text not null default 'pendiente' check (
-    role in ('admin', 'gerente_capitan', 'hostess', 'cocinero', 'mesero', 'pendiente')
+    role in ('admin', 'gerente_capitan', 'sous_chef', 'hostess', 'cocinero', 'mesero', 'pendiente')
   ),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -101,7 +101,7 @@ create policy "Roles activos leen shift_comandas"
     exists (
       select 1 from public.profiles p
       where p.id = auth.uid()
-        and p.role in ('admin', 'gerente_capitan', 'hostess', 'cocinero', 'mesero')
+        and p.role in ('admin', 'gerente_capitan', 'sous_chef', 'hostess', 'cocinero', 'mesero')
     )
   );
 
@@ -112,7 +112,7 @@ create policy "Roles operativos insertan shift_comandas"
     exists (
       select 1 from public.profiles p
       where p.id = auth.uid()
-        and p.role in ('admin', 'gerente_capitan', 'hostess')
+        and p.role in ('admin', 'gerente_capitan', 'sous_chef', 'hostess')
     )
   );
 
@@ -123,7 +123,7 @@ create policy "Roles operativos actualizan shift_comandas"
     exists (
       select 1 from public.profiles p
       where p.id = auth.uid()
-        and p.role in ('admin', 'gerente_capitan', 'hostess')
+        and p.role in ('admin', 'gerente_capitan', 'sous_chef', 'hostess')
     )
   );
 
@@ -134,7 +134,7 @@ create policy "Admin y gerente_capitan eliminan shift_comandas"
     exists (
       select 1 from public.profiles p
       where p.id = auth.uid()
-        and p.role in ('admin', 'gerente_capitan')
+        and p.role in ('admin', 'gerente_capitan', 'sous_chef')
     )
   );
 
@@ -162,7 +162,7 @@ create policy "Roles operativos leen audit_logs"
     exists (
       select 1 from public.profiles p
       where p.id = auth.uid()
-        and p.role in ('admin', 'gerente_capitan', 'hostess')
+        and p.role in ('admin', 'gerente_capitan', 'sous_chef', 'hostess')
     )
   );
 
@@ -197,7 +197,7 @@ create policy "Roles operativos gestionan menu_items"
     exists (
       select 1 from public.profiles p
       where p.id = auth.uid()
-        and p.role in ('admin', 'gerente_capitan', 'hostess')
+        and p.role in ('admin', 'gerente_capitan', 'sous_chef', 'hostess')
     )
   );
 
@@ -225,7 +225,7 @@ create policy "Roles operativos gestionan allergy_templates"
     exists (
       select 1 from public.profiles p
       where p.id = auth.uid()
-        and p.role in ('admin', 'gerente_capitan', 'hostess')
+        and p.role in ('admin', 'gerente_capitan', 'sous_chef', 'hostess')
     )
   );
 
@@ -253,7 +253,7 @@ create policy "Roles operativos gestionan event_menus"
     exists (
       select 1 from public.profiles p
       where p.id = auth.uid()
-        and p.role in ('admin', 'gerente_capitan', 'hostess')
+        and p.role in ('admin', 'gerente_capitan', 'sous_chef', 'hostess')
     )
   );
 
@@ -281,7 +281,7 @@ create policy "Roles operativos gestionan event_menu_items"
     exists (
       select 1 from public.profiles p
       where p.id = auth.uid()
-        and p.role in ('admin', 'gerente_capitan', 'hostess')
+        and p.role in ('admin', 'gerente_capitan', 'sous_chef', 'hostess')
     )
   );
 
@@ -314,7 +314,7 @@ create policy "Roles operativos gestionan daily_cash_reports"
     exists (
       select 1 from public.profiles p
       where p.id = auth.uid()
-        and p.role in ('admin', 'gerente_capitan', 'hostess')
+        and p.role in ('admin', 'gerente_capitan', 'sous_chef', 'hostess')
     )
   );
 
@@ -347,7 +347,7 @@ create policy "Roles operativos gestionan daily_closures"
     exists (
       select 1 from public.profiles p
       where p.id = auth.uid()
-        and p.role in ('admin', 'gerente_capitan', 'hostess')
+        and p.role in ('admin', 'gerente_capitan', 'sous_chef', 'hostess')
     )
   );
 
@@ -368,7 +368,7 @@ create policy "Roles operativos leen PDFs"
     and exists (
       select 1 from public.profiles p
       where p.id = auth.uid()
-        and p.role in ('admin', 'gerente_capitan', 'hostess')
+        and p.role in ('admin', 'gerente_capitan', 'sous_chef', 'hostess')
     )
   );
 
@@ -380,6 +380,6 @@ create policy "Roles operativos suben PDFs"
     and exists (
       select 1 from public.profiles p
       where p.id = auth.uid()
-        and p.role in ('admin', 'gerente_capitan', 'hostess')
+        and p.role in ('admin', 'gerente_capitan', 'sous_chef', 'hostess')
     )
   );

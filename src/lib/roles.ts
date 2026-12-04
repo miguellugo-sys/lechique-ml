@@ -24,6 +24,11 @@ export const ROLE_META: Record<
     description:
       "Acceso completo a /comandas, edición, PDFs y bitácora operativa.",
   },
+  sous_chef: {
+    label: "Sous Chef",
+    description:
+      "Acceso completo a /comandas, edición, PDFs y bitácora operativa.",
+  },
   hostess: {
     label: "Hostess",
     description:
@@ -72,16 +77,20 @@ export function isAppRole(value: unknown): value is AppRole {
   );
 }
 
+export function isLeadershipRole(role: ActiveRole): boolean {
+  return (
+    role === "admin" || role === "gerente_capitan" || role === "sous_chef"
+  );
+}
+
 export function isRestrictedPaxRole(role: ActiveRole): boolean {
   return role === "cocinero" || role === "mesero";
 }
 
 export function hasFullComandasAccess(role: ActiveRole): boolean {
-  return (
-    role === "admin" || role === "gerente_capitan" || role === "hostess"
-  );
+  return isLeadershipRole(role) || role === "hostess";
 }
 
 export function canDeleteComanda(role: ActiveRole): boolean {
-  return role === "admin" || role === "gerente_capitan";
+  return isLeadershipRole(role);
 }

@@ -172,6 +172,7 @@ export default function AdminPage() {
     let admin = 0;
     let hostess = 0;
     let gerenteCapitan = 0;
+    let sousChef = 0;
     let cocinero = 0;
     let mesero = 0;
 
@@ -179,11 +180,12 @@ export default function AdminPage() {
       if (p.role === "admin") admin += 1;
       else if (p.role === "hostess") hostess += 1;
       else if (p.role === "gerente_capitan") gerenteCapitan += 1;
+      else if (p.role === "sous_chef") sousChef += 1;
       else if (p.role === "cocinero") cocinero += 1;
       else if (p.role === "mesero") mesero += 1;
     }
 
-    return { admin, hostess, gerenteCapitan, cocinero, mesero };
+    return { admin, hostess, gerenteCapitan, sousChef, cocinero, mesero };
   }, [profiles]);
 
   async function handleSaveRole(target: ProfileRow) {
@@ -191,6 +193,28 @@ export default function AdminPage() {
     if (target.role === "admin") return;
     const nextRole = draftRoles[target.id] ?? target.role;
     if (nextRole === "admin" || nextRole === target.role) return;
+
+    if (nextRole === "hostess" && quotaCounts.hostess >= 2) {
+      setFeedback({
+        type: "error",
+        message: "Cupo máximo alcanzado para Hostess (2/2).",
+      });
+      return;
+    }
+    if (nextRole === "gerente_capitan" && quotaCounts.gerenteCapitan >= 3) {
+      setFeedback({
+        type: "error",
+        message: "Cupo máximo alcanzado para Gerentes / Capitanes (3/3).",
+      });
+      return;
+    }
+    if (nextRole === "sous_chef" && quotaCounts.sousChef >= 2) {
+      setFeedback({
+        type: "error",
+        message: "Cupo máximo alcanzado para Sous Chef (2/2).",
+      });
+      return;
+    }
 
     setSavingId(target.id);
     setFeedback(null);
@@ -293,7 +317,7 @@ export default function AdminPage() {
 
       {/* Contadores de cupos */}
       <section className="px-6 pt-6">
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
           <div className="rounded-2xl border border-[#18181B] bg-[#18181B] text-white px-4 py-3.5 flex items-baseline justify-between shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
             <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/70">
               ADMIN
@@ -316,6 +340,14 @@ export default function AdminPage() {
             </span>
             <span className="font-mono text-xl font-semibold tabular-nums text-[#18181B]">
               {quotaCounts.gerenteCapitan}/3
+            </span>
+          </div>
+          <div className="rounded-2xl border border-indigo-200 bg-indigo-50/50 px-4 py-3.5 flex items-baseline justify-between shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
+            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-indigo-700">
+              SOUS CHEF
+            </span>
+            <span className="font-mono text-xl font-semibold tabular-nums text-indigo-900">
+              {quotaCounts.sousChef}/2
             </span>
           </div>
           <div className="rounded-2xl border border-[#E7E5DE] bg-white px-4 py-3.5 flex items-baseline justify-between shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
@@ -481,10 +513,14 @@ export default function AdminPage() {
                           className={`rounded-full font-mono text-[10px] uppercase tracking-wider px-2.5 py-0.5 border ${
                             userRow.role === "pendiente"
                               ? "border-[#FED7AA] bg-[#FFF1EE] text-[#C2410C]"
-                              : "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]"
+                              : userRow.role === "sous_chef"
+                                ? "border-indigo-200 bg-indigo-50 text-indigo-700"
+                                : "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]"
                           }`}
                         >
-                          {userRow.role}
+                          {userRow.role === "sous_chef"
+                            ? "SOUS CHEF"
+                            : userRow.role}
                         </span>
                       </td>
                       <td className="py-3.5 px-4 font-mono text-[11px] text-[#71717A] tabular-nums">

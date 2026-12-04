@@ -1,6 +1,7 @@
 export const ACTIVE_ROLES = [
   "admin",
   "gerente_capitan",
+  "sous_chef",
   "hostess",
   "cocinero",
   "mesero",
@@ -10,6 +11,7 @@ export const REQUESTABLE_ROLES = [
   "hostess",
   "cocinero",
   "gerente_capitan",
+  "sous_chef",
   "mesero",
 ] as const;
 
