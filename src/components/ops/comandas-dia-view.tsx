@@ -23,6 +23,11 @@ import {
 } from "lucide-react";
 import { BrandLogos } from "@/components/brand-logos";
 import {
+  extractTicketSurname,
+  printBlank3PerPage,
+  printComandas3PerPage,
+} from "@/lib/printTickets";
+import {
   resolveDishChangesForReservation,
   sanitizeAllergyList,
   sanitizeAllergyText,
@@ -1776,7 +1781,15 @@ export function ComandasDiaView({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={() =>
+                    printBlank3PerPage({
+                      groupedSections: groupedMenuSections,
+                      headerTitle:
+                        activeEventMenu && useEventMenu
+                          ? activeEventMenu.event_name
+                          : `Le Chique (${formattedShortDate})`,
+                    })
+                  }
                   className="rounded-xl bg-black text-white px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer"
                 >
                   <Printer className="h-3 w-3" />
@@ -1792,53 +1805,60 @@ export function ComandasDiaView({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 print:grid-cols-3 gap-3">
+            <div className="print-sheet grid grid-cols-1 md:grid-cols-3 print:grid-cols-3 gap-3">
               {[1, 2, 3].map((slot) => (
                 <div
                   key={slot}
-                  className="border border-black p-2.5 space-y-2 text-[10px]"
+                  className="border border-black p-2 space-y-1.5 text-[10px] flex flex-col justify-between"
                 >
-                  <div className="border-b border-black pb-1.5 font-mono space-y-1">
-                    <div className="flex justify-between font-bold text-[11px]">
-                      <span>
-                        {activeEventMenu && useEventMenu
-                          ? activeEventMenu.event_name
-                          : `Le Chique (${formattedShortDate})`}
-                      </span>
-                      <span>#{slot}</span>
+                  <div>
+                    <div className="border-b border-black pb-1 font-mono space-y-0.5">
+                      <div className="flex justify-between font-bold text-[10px]">
+                        <span>
+                          {activeEventMenu && useEventMenu
+                            ? activeEventMenu.event_name
+                            : `Le Chique (${formattedShortDate})`}
+                        </span>
+                        <span>#{slot}</span>
+                      </div>
+                      <div className="flex justify-between items-baseline text-[11px]">
+                        <span className="font-bold">________________</span>
+                        <span className="text-[9px]">______</span>
+                      </div>
+                      <div className="flex justify-between text-[8.5px]">
+                        <span>PAX: ___</span>
+                        <span>MESA: ____</span>
+                        <span>MESERO: ________</span>
+                      </div>
                     </div>
-                    <div className="flex justify-between text-[9px]">
-                      <span>SR./SRA.: _________________</span>
-                      <span>________</span>
-                    </div>
-                    <div className="flex justify-between text-[9px]">
-                      <span>PAX: _____</span>
-                      <span>MESERO: __________</span>
-                    </div>
+
+                    <table className="w-full border-collapse text-[7.5pt] leading-[1.15]">
+                      <thead>
+                        <tr className="border-b border-black font-mono uppercase text-[7pt]">
+                          <th className="py-[1.2px] px-[3px] text-left">CURSO</th>
+                          <th className="py-[1.2px] px-[3px] text-left">CAMBIO</th>
+                          <th className="py-[1.2px] px-[3px] text-center w-7">TRAB</th>
+                          <th className="py-[1.2px] px-[3px] text-center w-7">SALE</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {groupedMenuSections.map(([sectionName, dishes]) => (
+                          <FragmentBlock
+                            key={sectionName}
+                            sectionName={sectionName}
+                            dishes={dishes}
+                          />
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
 
-                  <table className="w-full border-collapse text-[9px]">
-                    <thead>
-                      <tr className="border-b border-black font-mono uppercase">
-                        <th className="py-1 text-left">CURSO</th>
-                        <th className="py-1 text-left">CAMBIO</th>
-                        <th className="py-1 text-center w-8">TRAB</th>
-                        <th className="py-1 text-center w-8">SALE</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {groupedMenuSections.map(([sectionName, dishes]) => (
-                        <FragmentBlock
-                          key={sectionName}
-                          sectionName={sectionName}
-                          dishes={dishes}
-                        />
-                      ))}
-                    </tbody>
-                  </table>
-
-                  <div className="border-t border-black pt-1.5 font-mono text-[9px] min-h-[38px]">
-                    <strong>OBSERVACIONES:</strong>
+                  <div className="border-t border-black pt-1.5 font-mono text-[8.5px] min-h-[30mm]">
+                    <p className="font-bold">OBSERVACIONES:</p>
+                    <div className="border-b border-[#E4E4E7] h-[5.5mm]" />
+                    <div className="border-b border-[#E4E4E7] h-[5.5mm]" />
+                    <div className="border-b border-[#E4E4E7] h-[5.5mm]" />
+                    <div className="border-b border-[#E4E4E7] h-[5.5mm]" />
                   </div>
                 </div>
               ))}
@@ -1868,7 +1888,34 @@ export function ComandasDiaView({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={() =>
+                    printComandas3PerPage({
+                      comandas,
+                      groupedSections: groupedMenuSections,
+                      headerTitle:
+                        activeEventMenu && useEventMenu
+                          ? `${activeEventMenu.event_name} (${formattedShortDate})`
+                          : `Le Chique (${formattedShortDate})`,
+                      getDishChangeLabel,
+                      getObservationsText: (c) => {
+                        const gps = (c.guest_profiles ?? []).filter(
+                          (gp) => sanitizeAllergyText(gp.allergy).length > 0
+                        );
+                        const cleanAlList = sanitizeAllergyList(c.alergias_limpias);
+                        const celeb = c.celebraciones?.trim();
+                        const lines: string[] = [];
+                        if (gps.length > 0) {
+                          lines.push(
+                            gps.map((gp) => sanitizeAllergyText(gp.allergy)).join(" / ")
+                          );
+                        } else if (cleanAlList.length > 0) {
+                          lines.push(cleanAlList.join(" / "));
+                        }
+                        if (celeb) lines.push(celeb);
+                        return lines;
+                      },
+                    })
+                  }
                   className="rounded-xl bg-black text-white px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer"
                 >
                   <Printer className="h-3 w-3" />
@@ -1884,10 +1931,12 @@ export function ComandasDiaView({
               </div>
             </div>
 
-            {chunkComandasBy3(comandas).map((pageGroup, pageIdx) => (
+            {chunkComandasBy3(comandas).map((pageGroup, pageIdx, allGroups) => (
               <div
                 key={pageIdx}
-                className="grid grid-cols-1 md:grid-cols-3 print:grid-cols-3 gap-3 break-after-page"
+                className={`print-sheet grid grid-cols-1 md:grid-cols-3 print:grid-cols-3 gap-3 ${
+                  pageIdx < allGroups.length - 1 ? "break-after-page" : ""
+                }`}
               >
                 {pageGroup.map((c) => {
                   const gps = (c.guest_profiles ?? []).filter(
@@ -1895,64 +1944,81 @@ export function ComandasDiaView({
                   );
                   const cleanAlList = sanitizeAllergyList(c.alergias_limpias);
                   const celeb = c.celebraciones?.trim();
+                  const surname = extractTicketSurname(c.huesped);
 
                   return (
                     <div
                       key={c.id}
-                      className="border border-black p-2.5 space-y-2 text-[10px]"
+                      className="border border-black p-2 space-y-1.5 text-[10px] flex flex-col justify-between"
                     >
-                      <div className="border-b border-black pb-1.5 font-mono space-y-0.5">
-                        <div className="flex justify-between font-bold text-[11px]">
-                          <span>
-                            {activeEventMenu && useEventMenu
-                              ? `${activeEventMenu.event_name} (${formattedShortDate})`
-                              : `Le Chique (${formattedShortDate})`}
-                          </span>
+                      <div>
+                        <div className="border-b border-black pb-1 font-mono space-y-0.5">
+                          <div className="flex justify-between font-bold text-[10px]">
+                            <span>
+                              {activeEventMenu && useEventMenu
+                                ? `${activeEventMenu.event_name} (${formattedShortDate})`
+                                : `Le Chique (${formattedShortDate})`}
+                            </span>
+                          </div>
+                          <div className="flex justify-between items-baseline text-[11pt]">
+                            <span className="font-extrabold uppercase truncate pr-2">
+                              {surname}
+                            </span>
+                            <span className="shrink-0 text-[9pt] font-bold">
+                              {c.hora || "20:00"}
+                            </span>
+                          </div>
+                          <div className="flex justify-between text-[8.5px]">
+                            <span>PAX: {c.pax}</span>
+                            <span>MESA: ____</span>
+                            <span>MESERO: {c.mesero || "________"}</span>
+                          </div>
                         </div>
-                        <div className="flex justify-between items-baseline text-[10px]">
-                          <span className="font-bold truncate pr-2">
-                            SR./SRA.: {c.huesped}
-                          </span>
-                          <span className="shrink-0">{c.hora || "20:00"}</span>
-                        </div>
-                        <div className="flex justify-between text-[9px]">
-                          <span>PAX: {c.pax}</span>
-                          <span>MESERO: {c.mesero || "__________"}</span>
-                        </div>
+
+                        <table className="w-full border-collapse text-[7.5pt] leading-[1.15]">
+                          <thead>
+                            <tr className="border-b border-black font-mono uppercase text-[7pt]">
+                              <th className="py-[1.2px] px-[3px] text-left">CURSO</th>
+                              <th className="py-[1.2px] px-[3px] text-left">CAMBIO</th>
+                              <th className="py-[1.2px] px-[3px] text-center w-7">TRAB</th>
+                              <th className="py-[1.2px] px-[3px] text-center w-7">SALE</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {groupedMenuSections.map(([sectionName, dishes]) => (
+                              <FragmentBlock
+                                key={sectionName}
+                                sectionName={sectionName}
+                                dishes={dishes}
+                                comanda={c}
+                                getDishChangeLabel={getDishChangeLabel}
+                              />
+                            ))}
+                          </tbody>
+                        </table>
                       </div>
 
-                      <table className="w-full border-collapse text-[9px]">
-                        <thead>
-                          <tr className="border-b border-black font-mono uppercase">
-                            <th className="py-1 text-left">CURSO</th>
-                            <th className="py-1 text-left">CAMBIO</th>
-                            <th className="py-1 text-center w-7">TRAB</th>
-                            <th className="py-1 text-center w-7">SALE</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {groupedMenuSections.map(([sectionName, dishes]) => (
-                            <FragmentBlock
-                              key={sectionName}
-                              sectionName={sectionName}
-                              dishes={dishes}
-                              comanda={c}
-                              getDishChangeLabel={getDishChangeLabel}
-                            />
-                          ))}
-                        </tbody>
-                      </table>
-
-                      <div className="border-t border-black pt-1.5 font-mono text-[9px] space-y-0.5 min-h-[28px]">
+                      <div className="border-t border-black pt-1.5 font-mono text-[8.5px] space-y-0.5 min-h-[30mm]">
                         <p className="font-bold">OBSERVACIONES:</p>
                         {gps.length > 0 ? (
-                          gps.map((gp, i) => (
-                            <p key={i}>{sanitizeAllergyText(gp.allergy)}</p>
-                          ))
+                          <p className="font-semibold">
+                            {gps
+                              .map((gp) => sanitizeAllergyText(gp.allergy))
+                              .join(" / ")}
+                            {celeb ? ` / ${celeb}` : ""}
+                          </p>
                         ) : cleanAlList.length > 0 ? (
-                          <p>{cleanAlList.join(" / ")}</p>
+                          <p className="font-semibold">
+                            {cleanAlList.join(" / ")}
+                            {celeb ? ` / ${celeb}` : ""}
+                          </p>
+                        ) : celeb ? (
+                          <p className="font-semibold">{celeb}</p>
                         ) : null}
-                        {celeb && <p>{celeb}</p>}
+                        <div className="border-b border-[#E4E4E7] h-[5.5mm]" />
+                        <div className="border-b border-[#E4E4E7] h-[5.5mm]" />
+                        <div className="border-b border-[#E4E4E7] h-[5.5mm]" />
+                        <div className="border-b border-[#E4E4E7] h-[5.5mm]" />
                       </div>
                     </div>
                   );
@@ -1982,7 +2048,7 @@ function FragmentBlock({
       <tr className="bg-neutral-100 border-b border-neutral-300">
         <td
           colSpan={4}
-          className="py-0.5 px-1 font-mono text-[8px] font-bold uppercase tracking-wider"
+          className="py-[1.2px] px-[3px] font-mono text-[7pt] font-bold uppercase tracking-wider"
         >
           {sectionName}
         </td>
@@ -1994,16 +2060,16 @@ function FragmentBlock({
             : null;
         return (
           <tr key={dish.id} className="border-b border-neutral-200">
-            <td className="py-0.5 pr-1">{dish.platillo}</td>
-            <td className="py-0.5 pr-1 font-bold">
+            <td className="py-[1.2px] px-[3px]">{dish.platillo}</td>
+            <td className="py-[1.2px] px-[3px] font-bold">
               {changeLabel
                 ? changeLabel.startsWith("*")
                   ? changeLabel
                   : `* ${changeLabel}`
                 : ""}
             </td>
-            <td className="py-0.5 text-center text-neutral-400">[ ]</td>
-            <td className="py-0.5 text-center text-neutral-400">[ ]</td>
+            <td className="py-[1.2px] px-[3px] text-center text-neutral-400">[ ]</td>
+            <td className="py-[1.2px] px-[3px] text-center text-neutral-400">[ ]</td>
           </tr>
         );
       })}

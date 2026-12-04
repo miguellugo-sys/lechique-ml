@@ -150,10 +150,24 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     margin: 10mm;
   }
 
-  body {
+  html,
+  body,
+  #__next,
+  main,
+  [data-app-shell] {
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    display: block !important;
+    position: static !important;
     background: #ffffff !important;
     color: #000000 !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
+  }
+
+  ::-webkit-scrollbar {
+    display: none !important;
   }
 }
