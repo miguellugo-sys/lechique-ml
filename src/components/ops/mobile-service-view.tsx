@@ -6,7 +6,7 @@ import {
   AlertTriangle,
   BarChart3,
   BookOpen,
-  Calendar,
+  CakeSlice,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -15,11 +15,12 @@ import {
   DollarSign,
   FileUp,
   LogOut,
+  Menu,
   Plus,
   Settings,
   Shield,
-  Sparkles,
   UtensilsCrossed,
+  X,
 } from "lucide-react";
 import { BrandLogos } from "@/components/brand-logos";
 import {
@@ -29,6 +30,7 @@ import {
 import { CapturaCierreView } from "@/components/ops/captura-cierre-view";
 import { DashboardHistoricoView } from "@/components/ops/dashboard-historico-view";
 import { MenuAlergiasView } from "@/components/ops/menu-alergias-view";
+import { PostresView } from "@/components/ops/postres-view";
 import { ReporteCajaView } from "@/components/ops/reporte-caja-view";
 import { hasFullComandasAccess, isRestrictedPaxRole } from "@/lib/roles";
 import type {
@@ -36,10 +38,11 @@ import type {
   EventMenu,
   MenuItem,
   ShiftComanda,
+  Turno,
   UserProfile,
 } from "@/types/ops";
 
-type MobileTab = "servicio" | "historico" | "gestion";
+type MobileTab = "servicio" | "postres" | "caja" | "cierre" | "historico" | "gestion";
 type MobileFilter =
   | "todas"
   | "alergias"
@@ -51,6 +54,7 @@ type GestionSubView = "menu_list" | "caja" | "cierre" | "menu_alergias";
 interface MobileServiceViewProps {
   profile: UserProfile;
   fecha: string;
+  turno: Turno | "todos";
   initialDate: string;
   comandas: ShiftComanda[];
   upcomingComandas: ShiftComanda[];
@@ -58,12 +62,18 @@ interface MobileServiceViewProps {
   allergyTemplates: AllergyTemplate[];
   activeEventMenu: EventMenu | null;
   onFechaChange: (nextFecha: string) => void;
+  onTurnoChange: (nextTurno: Turno | "todos") => void;
   onOpenAssistant: () => void;
   onOpenNewModal: () => void;
   onOpenPdfModal: () => void;
   onReloadMenuAndAllergies: () => Promise<void>;
   onReloadEventMenu: () => Promise<void>;
   onNotify: (type: "info" | "error", message: string) => void;
+  onUpdateComanda: (
+    id: string,
+    patch: Partial<ShiftComanda>,
+    auditAction?: string
+  ) => Promise<void>;
   onAudit: (
     action: string,
     entityId: string | null,
@@ -85,6 +95,7 @@ function addDays(isoDate: string, delta: number): string {
 export function MobileServiceView({
   profile,
   fecha,
+  turno,
   initialDate,
   comandas,
   upcomingComandas,
@@ -92,12 +103,14 @@ export function MobileServiceView({
   allergyTemplates,
   activeEventMenu,
   onFechaChange,
+  onTurnoChange,
   onOpenAssistant,
   onOpenNewModal,
   onOpenPdfModal,
   onReloadMenuAndAllergies,
   onReloadEventMenu,
   onNotify,
+  onUpdateComanda,
   onAudit,
   onSignOut,
 }: MobileServiceViewProps) {
@@ -105,6 +118,7 @@ export function MobileServiceView({
   const fullAccess = hasFullComandasAccess(profile.role);
 
   const [tab, setTab] = useState<MobileTab>("servicio");
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [filter, setFilter] = useState<MobileFilter>("todas");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [gestionView, setGestionView] = useState<GestionSubView>("menu_list");
@@ -177,51 +191,132 @@ export function MobileServiceView({
   }, [initialDate, upcomingComandas]);
 
   return (
-    <div className="flex flex-col min-h-screen bg-[#F6F5F0] text-[#18181B] md:hidden pb-20">
+    <div className="flex flex-col min-h-screen max-w-full overflow-x-hidden bg-[#F6F5F0] text-[#18181B] md:hidden pb-[calc(68px+env(safe-area-inset-bottom))]">
       {/* Cabecera móvil compacta */}
-      <header className="bg-[#FAF9F5]/95 backdrop-blur-xl px-4 py-3 flex items-center justify-between gap-2 sticky top-0 z-30 border-b border-[#E7E5DE]">
-        <div className="flex items-center gap-2 min-w-0">
-          <BrandLogos variant="dark" />
+      <header
+        className="sticky top-0 z-30 bg-[#FAF9F5]/95 backdrop-blur-xl border-b border-[#E7E5DE]"
+        style={{ paddingTop: "env(safe-area-inset-top)" }}
+      >
+        <div className="flex items-center justify-between gap-2 px-3 py-2">
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            className="touch-manipulation flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#E7E5DE] bg-white"
+            aria-label="Abrir menú"
+          >
+            <Menu className="h-5 w-5" />
+          </button>
+          <div className="min-w-0 flex-1">
+            <BrandLogos variant="dark" />
+          </div>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          <div className="flex items-center bg-[#EFECE4] border border-[#E7E5DE] rounded-full px-1.5 py-0.5">
+        <div className="space-y-2 px-3 pb-2">
+          <div className="grid grid-cols-[44px_minmax(0,1fr)_44px] items-center gap-1.5">
             <button
               type="button"
               onClick={() => onFechaChange(addDays(fecha, -1))}
               disabled={restrictedPax && fecha <= initialDate}
-              className="p-1 text-[#71717A] disabled:opacity-30"
+              className="touch-manipulation flex h-10 items-center justify-center rounded-xl border border-[#E7E5DE] bg-white"
               aria-label="Día anterior"
             >
-              <ChevronLeft className="h-3.5 w-3.5" />
+              <ChevronLeft className="h-4 w-4" />
             </button>
-            <button
-              type="button"
-              onClick={() => onFechaChange(initialDate)}
-              className="font-mono text-[10px] px-1.5 text-[#18181B]"
-            >
-              {fecha === initialDate ? "Hoy" : fecha.slice(5)}
-            </button>
+            <input
+              type="date"
+              value={fecha}
+              onChange={(event) => onFechaChange(event.target.value)}
+              className="h-10 w-full min-w-0 rounded-xl border border-[#E7E5DE] bg-white px-2 text-center text-base font-semibold text-[#18181B]"
+              aria-label="Fecha"
+            />
             <button
               type="button"
               onClick={() => onFechaChange(addDays(fecha, 1))}
-              className="p-1 text-[#71717A]"
+              className="touch-manipulation flex h-10 items-center justify-center rounded-xl border border-[#E7E5DE] bg-white"
               aria-label="Día siguiente"
             >
-              <ChevronRight className="h-3.5 w-3.5" />
+              <ChevronRight className="h-4 w-4" />
             </button>
           </div>
-
-          <button
-            type="button"
-            onClick={() => void onSignOut()}
-            className="rounded-full border border-[#E7E5DE] bg-white p-2 text-[#71717A]"
-            aria-label="Salir"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-          </button>
+          <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
+            {(["todos", "comida", "cena", "evento_privado"] as const).map((item) => (
+              <button
+                key={item}
+                type="button"
+                onClick={() => onTurnoChange(item)}
+                className={`touch-manipulation h-9 shrink-0 rounded-full border px-3 font-mono text-[10px] uppercase ${
+                  turno === item
+                    ? "border-[#18181B] bg-[#18181B] text-white"
+                    : "border-[#E7E5DE] bg-white text-[#52525B]"
+                }`}
+              >
+                {item === "todos" ? "TODOS" : item === "evento_privado" ? "EVENTO" : item.toUpperCase()}
+              </button>
+            ))}
+          </div>
+          <div className="no-scrollbar flex gap-2 overflow-x-auto">
+            <button type="button" onClick={onOpenPdfModal} className="touch-manipulation h-9 shrink-0 rounded-full bg-[#18181B] px-3 text-[11px] font-semibold text-white">SUBIR PDF</button>
+            <button type="button" onClick={onOpenNewModal} className="touch-manipulation h-9 shrink-0 rounded-full border border-[#E7E5DE] bg-white px-3 text-[11px] font-semibold">+ RESERVA</button>
+            <button type="button" onClick={onOpenAssistant} className="touch-manipulation h-9 shrink-0 rounded-full border border-[#E7E5DE] bg-white px-3 text-[11px] font-semibold">ASISTENTE</button>
+          </div>
         </div>
       </header>
+
+      {drawerOpen && (
+        <div className="fixed inset-0 z-50 md:hidden">
+          <button
+            type="button"
+            aria-label="Cerrar menú"
+            onClick={() => setDrawerOpen(false)}
+            className="absolute inset-0 bg-black/35"
+          />
+          <aside
+            className="absolute left-0 top-0 h-full w-[82%] max-w-[320px] bg-[#11131A] p-4 text-white"
+            style={{ paddingTop: "calc(env(safe-area-inset-top) + 16px)", paddingBottom: "calc(env(safe-area-inset-bottom) + 16px)" }}
+          >
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <BrandLogos variant="dark" />
+              <button type="button" onClick={() => setDrawerOpen(false)} className="touch-manipulation flex h-10 w-10 items-center justify-center rounded-xl border border-white/10">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <nav className="mt-4 space-y-2">
+              {[
+                { id: "servicio" as MobileTab, label: "Comandas", icon: UtensilsCrossed },
+                { id: "postres" as MobileTab, label: "Postres", icon: CakeSlice },
+                { id: "caja" as MobileTab, label: "Caja", icon: DollarSign },
+                { id: "cierre" as MobileTab, label: "Cierre", icon: ClipboardCheck },
+                { id: "historico" as MobileTab, label: "Histórico", icon: BarChart3 },
+                { id: "gestion" as MobileTab, label: "Más / Gestión", icon: Settings },
+              ].map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setTab(item.id);
+                      setDrawerOpen(false);
+                    }}
+                    className="touch-manipulation flex h-12 w-full items-center gap-3 rounded-xl border border-white/10 bg-white/5 px-3 text-left text-sm font-semibold"
+                  >
+                    <Icon className="h-5 w-5" />
+                    {item.label}
+                  </button>
+                );
+              })}
+              {profile.role === "admin" && (
+                <Link href="/admin" className="touch-manipulation flex h-12 w-full items-center gap-3 rounded-xl border border-white/10 bg-white/5 px-3 text-sm font-semibold">
+                  <Shield className="h-5 w-5" /> Equipo & Accesos
+                </Link>
+              )}
+            </nav>
+            <button type="button" onClick={() => void onSignOut()} className="touch-manipulation absolute bottom-[calc(env(safe-area-inset-bottom)+16px)] left-4 right-4 flex h-12 items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/10 font-mono text-xs uppercase">
+              <LogOut className="h-4 w-4" /> SALIR
+            </button>
+          </aside>
+        </div>
+      )}
 
       {/* Pill de Menú Evento activo */}
       {activeEventMenu && (
@@ -237,6 +332,41 @@ export function MobileServiceView({
 
       {/* Contenido por Tab móvil */}
       <main className="flex-1 p-3.5 space-y-4">
+        {tab === "postres" && (
+          <PostresView
+            fecha={fecha}
+            turno={turno}
+            comandas={comandas}
+            menuItems={menuItems}
+            onOpenPdfUpload={onOpenPdfModal}
+            onUpdateComanda={onUpdateComanda}
+            onNotify={onNotify}
+          />
+        )}
+        {tab === "caja" && (
+          <div className="overflow-hidden rounded-2xl border border-[#E7E5DE] bg-white">
+            <ReporteCajaView
+              profile={profile}
+              fecha={fecha}
+              comandas={comandas}
+              onFechaChange={onFechaChange}
+              onNotify={onNotify}
+              onAudit={onAudit}
+            />
+          </div>
+        )}
+        {tab === "cierre" && (
+          <div className="overflow-hidden rounded-2xl border border-[#E7E5DE] bg-white">
+            <CapturaCierreView
+              profile={profile}
+              initialDate={fecha}
+              comandas={comandas}
+              onFechaChange={onFechaChange}
+              onNotify={onNotify}
+              onAudit={onAudit}
+            />
+          </div>
+        )}
         {tab === "servicio" && (
           <>
             {/* 4 KPIs en cuadrícula 2x2 */}
@@ -655,63 +785,33 @@ export function MobileServiceView({
       </main>
 
       {/* Bottom Tab Bar fija tipo cápsula en móvil */}
-      <nav className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-xl text-[#18181B] border-t border-[#E7E5DE] grid grid-flow-col auto-cols-fr px-2 py-1">
-        <button
-          type="button"
-          onClick={() => setTab("servicio")}
-          className={`py-2 rounded-xl flex flex-col items-center gap-1 font-mono text-[10px] uppercase transition-colors ${
-            tab === "servicio"
-              ? "text-[#18181B] font-semibold"
-              : "text-[#71717A]"
-          }`}
-        >
-          <UtensilsCrossed className="h-4 w-4" />
-          <span>Servicio</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setTab("historico")}
-          className={`py-2 rounded-xl flex flex-col items-center gap-1 font-mono text-[10px] uppercase transition-colors ${
-            tab === "historico"
-              ? "text-[#18181B] font-semibold"
-              : "text-[#71717A]"
-          }`}
-        >
-          {restrictedPax ? (
-            <Calendar className="h-4 w-4" />
-          ) : (
-            <BarChart3 className="h-4 w-4" />
-          )}
-          <span>{restrictedPax ? "PAX Futuros" : "Histórico"}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenAssistant}
-          className="py-2 rounded-xl flex flex-col items-center gap-1 font-mono text-[10px] uppercase text-[#71717A]"
-        >
-          <Sparkles className="h-4 w-4 text-[#18181B]" />
-          <span>Asistente IA</span>
-        </button>
-
-        {fullAccess && (
-          <button
-            type="button"
-            onClick={() => {
-              setTab("gestion");
-              setGestionView("menu_list");
-            }}
-            className={`py-2 rounded-xl flex flex-col items-center gap-1 font-mono text-[10px] uppercase transition-colors ${
-              tab === "gestion"
-                ? "text-[#18181B] font-semibold"
-                : "text-[#71717A]"
-            }`}
-          >
-            <Settings className="h-4 w-4" />
-            <span>Gestión</span>
-          </button>
-        )}
+      <nav
+        className="fixed bottom-0 inset-x-0 z-40 grid grid-cols-5 border-t border-[#E7E5DE] bg-white/95 px-1 backdrop-blur-xl"
+        style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+      >
+        {[
+          { id: "servicio" as MobileTab, label: "Comandas", icon: UtensilsCrossed },
+          { id: "postres" as MobileTab, label: "Postres", icon: CakeSlice },
+          { id: "caja" as MobileTab, label: "Caja", icon: DollarSign },
+          { id: "cierre" as MobileTab, label: "Cierre", icon: ClipboardCheck },
+          { id: "gestion" as MobileTab, label: "Más", icon: Settings },
+        ].map((item) => {
+          const Icon = item.icon;
+          const active = tab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={`touch-manipulation flex h-[58px] min-w-0 flex-col items-center justify-center gap-1 rounded-xl font-mono text-[9px] uppercase ${
+                active ? "font-semibold text-[#18181B]" : "text-[#71717A]"
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              <span className="truncate">{item.label}</span>
+            </button>
+          );
+        })}
       </nav>
     </div>
   );

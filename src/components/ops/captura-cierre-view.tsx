@@ -326,15 +326,6 @@ export function CapturaCierreView({
     return () => { active = false; };
   }, [closure.fecha, supabase]);
 
-  useEffect(() => {
-    if (detectedCancelled.length > 0 && Number(closure.no_shows) === 0) {
-      setClosure((prev) =>
-        Number(prev.no_shows) === 0
-          ? { ...prev, no_shows: detectedCancelled.length }
-          : prev
-      );
-    }
-  }, [detectedCancelled, closure.no_shows]);
 
   useEffect(() => {
     if (skipNextLoadForDateRef.current === closure.fecha) {

@@ -1486,6 +1486,7 @@ export function ComandasWorkspace({
       <MobileServiceView
         profile={profile}
         fecha={fecha}
+        turno={turno}
         initialDate={initialDate}
         comandas={comandas}
         upcomingComandas={upcomingComandas}
@@ -1493,6 +1494,8 @@ export function ComandasWorkspace({
         allergyTemplates={allergyTemplates}
         activeEventMenu={activeEventMenu}
         onFechaChange={handleFechaChange}
+        onTurnoChange={handleTurnoChange}
+        onUpdateComanda={handleUpdateComanda}
         onOpenAssistant={() => setAssistantOpen(true)}
         onOpenNewModal={() => setShowNewModal(true)}
         onOpenPdfModal={() => openTablePdfInputRef.current?.click()}

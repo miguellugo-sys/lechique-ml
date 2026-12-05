@@ -232,24 +232,24 @@ export function ReporteCajaView({
         ) === index
       );
       setDetectedCancelled(merged);
+      if (merged.length > 0) {
+        setReport((prev) =>
+          Number(prev.cargos_extra.cancelaciones ?? 0) === 0
+            ? {
+                ...prev,
+                cargos_extra: {
+                  ...prev.cargos_extra,
+                  cancelaciones: merged.length,
+                },
+              }
+            : prev
+        );
+      }
     }
     void loadCancelled();
     return () => { active = false; };
   }, [fecha, supabase]);
 
-  useEffect(() => {
-    if (detectedCancelled.length === 0) return;
-    setReport((prev) => {
-      if (Number(prev.cargos_extra.cancelaciones ?? 0) !== 0) return prev;
-      return {
-        ...prev,
-        cargos_extra: {
-          ...prev.cargos_extra,
-          cancelaciones: detectedCancelled.length,
-        },
-      };
-    });
-  }, [detectedCancelled]);
 
   function handleRateChange(cat: CashCategoria, value: number) {
     const cleanVal = cat === "CORTESIA" ? 0 : Math.max(0, Number(value) || 0);
@@ -1319,12 +1319,12 @@ export function ReporteCajaView({
 
       {/* Tabla Principal Editable estilo Excel */}
       <section className="rounded-2xl border border-[#E7E5DE] bg-white shadow-xs overflow-hidden print:border-black print:rounded-none print:shadow-none">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+        <div className="no-scrollbar overflow-x-auto">
+          <table className="w-full min-w-[720px] text-left border-collapse">
             <thead>
               <tr className="bg-[#F6F5F0] border-b border-[#E7E5DE] text-xs font-semibold tracking-wide text-slate-600 uppercase print:bg-neutral-100 print:border-black">
-                <th className="py-2.5 px-2.5 w-[150px]">Categoría</th>
-                <th className="py-2.5 px-2.5 min-w-[160px]">Nombre Huésped</th>
+                <th className="sticky left-0 z-20 bg-[#F6F5F0] py-2.5 px-2.5 w-[150px]">Categoría</th>
+                <th className="sticky left-[150px] z-20 bg-[#F6F5F0] py-2.5 px-2.5 min-w-[160px]">Nombre Huésped</th>
                 <th className="py-2.5 px-2 w-[72px]">Hab</th>
                 <th className="py-2.5 px-2 w-[72px]">Mesa</th>
                 <th className="py-2.5 px-2 w-[64px] text-center">PAX</th>
@@ -1366,7 +1366,7 @@ export function ReporteCajaView({
                       key={row.id}
                       className="h-11 hover:bg-[#FAF9F5]/80 transition-colors"
                     >
-                      <td className="py-1.5 px-2">
+                      <td className="sticky left-0 z-10 bg-white py-1.5 px-2">
                         <select
                           value={row.categoria}
                           onChange={(e) =>
@@ -1383,7 +1383,7 @@ export function ReporteCajaView({
                           ))}
                         </select>
                       </td>
-                      <td className="py-1.5 px-2">
+                      <td className="sticky left-[150px] z-10 bg-white py-1.5 px-2">
                         <input
                           type="text"
                           value={row.nombre_huesped}

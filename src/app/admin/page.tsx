@@ -600,9 +600,9 @@ export default function AdminPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F6F5F0] text-[#18181B] flex flex-col">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-[#F6F5F0] text-[#18181B] flex flex-col">
       {/* Header */}
-      <header className="bg-[#FAF9F5] border-b border-[#E7E5DE] px-6 py-3.5 flex items-center justify-between gap-4">
+      <header className="bg-[#FAF9F5] border-b border-[#E7E5DE] px-3 sm:px-6 py-3.5 flex items-center justify-between gap-2" style={{ paddingTop: "calc(env(safe-area-inset-top) + 12px)", paddingBottom: "12px" }}>
         <div className="flex items-center gap-4 min-w-0">
           <div className="bg-[#18181B] rounded-2xl px-3.5 py-2">
             <BrandLogos contextLabel="ADMIN" variant="dark" />
@@ -642,8 +642,8 @@ export default function AdminPage() {
       </header>
 
       {/* Contadores de cupos */}
-      <section className="px-6 pt-6">
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+      <section className="px-3 sm:px-6 pt-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
           <div className="rounded-2xl border border-[#18181B] bg-[#18181B] text-white px-4 py-3.5 flex items-baseline justify-between shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
             <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/70">
               ADMIN
@@ -697,7 +697,7 @@ export default function AdminPage() {
 
       {/* Control de Cupos por Puesto (solo Admin) */}
       {canManageQuotas(adminProfile.role) && (
-        <section className="px-6 pt-4">
+        <section className="px-3 sm:px-6 pt-4">
           <div className="rounded-2xl border border-[#E7E5DE] bg-white p-4 shadow-[0_2px_12px_rgba(20,20,20,0.04)] space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -720,7 +720,7 @@ export default function AdminPage() {
               </button>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-2.5">
               {ACTIVE_ROLES.map((r) => {
                 const currentLimit = draftQuotas[r];
                 const minLimit = r === "admin" ? 1 : 0;
@@ -785,7 +785,7 @@ export default function AdminPage() {
       )}
 
       {/* Filter Bar */}
-      <section className="px-6 pt-5 flex flex-wrap items-center justify-between gap-4">
+      <section className="px-3 sm:px-6 pt-5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-1.5 rounded-full bg-[#EFECE4] p-1 border border-[#E7E5DE]">
           <button
             type="button"
@@ -840,7 +840,7 @@ export default function AdminPage() {
       </section>
 
       {feedback && (
-        <div className="px-6 pt-4">
+        <div className="px-3 sm:px-6 pt-4">
           <div
             className={`rounded-2xl px-4 py-3 border flex items-center justify-between text-xs ${
               feedback.type === "error"
@@ -882,11 +882,11 @@ export default function AdminPage() {
           </span>
         </div>
 
-        <div className="rounded-2xl border border-[#E7E5DE] bg-white shadow-[0_2px_12px_rgba(20,20,20,0.04)] overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+        <div className="no-scrollbar rounded-2xl border border-[#E7E5DE] bg-white shadow-[0_2px_12px_rgba(20,20,20,0.04)] overflow-x-auto">
+          <table className="w-full min-w-[820px] text-left border-collapse">
             <thead>
               <tr className="border-b border-[#E7E5DE] bg-[#FAF9F5] font-mono text-[10px] uppercase tracking-[0.16em] text-[#71717A]">
-                <th className="py-3 px-4">Nombre</th>
+                <th className="sticky left-0 z-10 bg-[#FAF9F5] py-3 px-4">Nombre</th>
                 <th className="py-3 px-4">Correo</th>
                 <th className="py-3 px-4">Puesto solicitado</th>
                 <th className="py-3 px-4">Rol activo</th>
@@ -914,7 +914,7 @@ export default function AdminPage() {
                       key={userRow.id}
                       className="hover:bg-[#FAF9F5] transition-colors"
                     >
-                      <td className="py-3.5 px-4 font-medium text-[#18181B]">
+                      <td className="sticky left-0 z-10 bg-white py-3.5 px-4 font-medium text-[#18181B]">
                         {userRow.nombre || "Sin nombre"}
                       </td>
                       <td className="py-3.5 px-4 font-mono text-[11px] text-[#52525B]">
