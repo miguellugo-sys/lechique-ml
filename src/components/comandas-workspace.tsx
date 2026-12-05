@@ -15,6 +15,7 @@ import {
   AlertTriangle,
   BarChart3,
   BookOpen,
+  CakeSlice,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -53,10 +54,12 @@ import { ComandasDiaView } from "@/components/ops/comandas-dia-view";
 import { DashboardHistoricoView } from "@/components/ops/dashboard-historico-view";
 import { MenuAlergiasView } from "@/components/ops/menu-alergias-view";
 import { MobileServiceView } from "@/components/ops/mobile-service-view";
+import { PostresView } from "@/components/ops/postres-view";
 import { ReporteCajaView } from "@/components/ops/reporte-caja-view";
 import { getSupabaseClient } from "@/lib/supabase";
 import { safeSupabaseWrite } from "@/lib/supabaseSafeWrite";
 import {
+  canAccessPostres,
   canDeleteComanda,
   hasFullComandasAccess,
   isRestrictedPaxRole,
@@ -89,6 +92,7 @@ interface ComandasWorkspaceProps {
 
 const SECTION_LABELS: Record<OpsSection, string> = {
   comandas: "Comandas del Día",
+  postres: "Postres · Repostería",
   caja: "Reporte de Caja",
   cierre: "Captura de Cierre",
   historico: "Dashboard Histórico",
@@ -119,7 +123,11 @@ export function ComandasWorkspace({
   const fullAccess = hasFullComandasAccess(profile.role);
   const allowDelete = canDeleteComanda(profile.role);
 
-  const [activeSection, setActiveSection] = useState<OpsSection>("comandas");
+  const allowPostres = canAccessPostres(profile.role);
+
+  const [activeSection, setActiveSection] = useState<OpsSection>(
+    profile.role === "pasteleria" ? "postres" : "comandas"
+  );
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [fecha, setFecha] = useState(initialDate);
   const [turno, setTurno] = useState<Turno | "todos">("todos");
@@ -182,7 +190,7 @@ export function ComandasWorkspace({
       entityId: string | null,
       details: Record<string, unknown>
     ) => {
-      if (!fullAccess) return;
+      if (!fullAccess && action !== "postres.comanda_edited") return;
       await supabase.from("audit_logs").insert({
         actor_id: profile.id,
         actor_email: profile.email,
@@ -505,7 +513,7 @@ export function ComandasWorkspace({
     patch: Partial<ShiftComanda>,
     auditAction = "shift_comanda.updated"
   ) {
-    if (!fullAccess) return;
+    if (!fullAccess && auditAction !== "postres.comanda_edited") return;
     const dbPatch: Record<string, unknown> = {
       ...patch,
       updated_by: profile.id,
@@ -1118,6 +1126,7 @@ export function ComandasWorkspace({
     icon: typeof UtensilsCrossed;
   }> = [
     { id: "comandas", label: "Pase & Comandas", icon: UtensilsCrossed },
+    { id: "postres", label: "Postres", icon: CakeSlice },
     { id: "menu", label: "Ingeniería de Menú", icon: BookOpen },
     { id: "caja", label: "Caja del Turno", icon: DollarSign },
     { id: "cierre", label: "Cierre Diario", icon: ClipboardCheck },
@@ -1167,7 +1176,12 @@ export function ComandasWorkspace({
 
             <nav className="space-y-1.5">
               {navItems
-                .filter((item) => !restrictedPax || item.id === "comandas")
+                .filter(
+                  (item) =>
+                    !restrictedPax ||
+                    item.id === "comandas" ||
+                    (allowPostres && item.id === "postres")
+                )
                 .map((item) => {
                   const Icon = item.icon;
                   const active = activeSection === item.id;
@@ -1431,7 +1445,7 @@ export function ComandasWorkspace({
               </div>
             )}
 
-            {(activeSection === "comandas" || restrictedPax) && (
+            {activeSection === "comandas" && (
               <ComandasDiaView
                 profile={profile}
                 fecha={fecha}
@@ -1454,6 +1468,18 @@ export function ComandasWorkspace({
                 onOpenPdf={handleOpenPdf}
                 onRecalculateAllergies={handleRecalculateAllergies}
                 onResolveOneWithAI={handleResolveOneWithAI}
+              />
+            )}
+
+            {allowPostres && activeSection === "postres" && (
+              <PostresView
+                fecha={fecha}
+                turno={turno}
+                comandas={comandas}
+                menuItems={effectiveMenuItems}
+                onOpenPdfUpload={() => openTablePdfInputRef.current?.click()}
+                onUpdateComanda={handleUpdateComanda}
+                onNotify={notify}
               />
             )}
 

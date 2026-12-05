@@ -5,6 +5,7 @@ export const ACTIVE_ROLES = [
   "hostess",
   "cocinero",
   "mesero",
+  "pasteleria",
 ] as const;
 
 export const REQUESTABLE_ROLES = [
@@ -13,6 +14,7 @@ export const REQUESTABLE_ROLES = [
   "gerente_capitan",
   "sous_chef",
   "mesero",
+  "pasteleria",
 ] as const;
 
 export const APP_ROLES = [...ACTIVE_ROLES, "pendiente"] as const;
@@ -34,10 +36,27 @@ export type ComandaEstado = (typeof COMANDA_ESTADOS)[number];
 
 export type OpsSection =
   | "comandas"
+  | "postres"
   | "caja"
   | "cierre"
   | "historico"
   | "menu";
+
+export type DessertItemStatus = "pendiente" | "en_preparacion" | "listo";
+
+export interface DessertBoardDish {
+  id: string;
+  nombre: string;
+  estado: DessertItemStatus;
+  listo_hora?: string | null;
+  alergia_nota?: string | null;
+}
+
+export interface DessertBoardState {
+  dishes: DessertBoardDish[];
+  nota_postre?: string | null;
+  updated_at?: string | null;
+}
 
 export interface UserProfile {
   id: string;
@@ -83,6 +102,7 @@ export interface ShiftComanda {
   alergias_limpias?: string[] | null;
   cambios_aplicados?: number | null;
   sustituciones?: Record<string, string> | null;
+  dessert_board?: DessertBoardState | null;
   pax: number;
   estado: ComandaEstado;
   origen: "manual" | "pdf_import";
