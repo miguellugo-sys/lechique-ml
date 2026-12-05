@@ -307,10 +307,34 @@ function to24Hour(rawTime: string): string {
 }
 
 function cleanGuestName(raw: string): string {
-  return raw
-    .replace(/^(?:sr\.?|sra\.?|mr\.?|mrs\.?|ms\.?|dr\.?|dra\.?)\s+/i, "")
+  let clean = raw
+    .replace(/^(?:sr\.?|sra\.?|srta\.?|mr\.?|mrs\.?|ms\.?|dr\.?|dra\.?)\s+/i, "")
     .replace(/\s+/g, " ")
     .trim();
+
+  const cutMarkers = [
+    /\s+(?:Notas\s+generales)\b/i,
+    /\s+(?:Notas\s+de\s+la\s+visita)\b/i,
+    /\s+(?:Solicitudes\s+del\s+cliente)\b/i,
+    /\s+(?:Eventos\s+especiales)\b/i,
+    /\s+(?:Preferencias\s+de\s+comida(?:\s+y\s+bebida)?)\b/i,
+    /\s+(?:Relaci[oó]n\s+especial)\b/i,
+    /\s+\+?[1-9]\d{7,14}\b/,
+    /\s+(?:(?:sr|sra|mr|mrs)\.?)[\s.]/i,
+  ];
+  for (const marker of cutMarkers) {
+    clean = clean.replace(marker, " ");
+  }
+
+  for (const table of [
+    "11", "14", "20", "21", "30", "40", "41", "50", "51", "52", "53",
+    "privado", "priv", "chef", "mesa chef",
+  ]) {
+    const re = new RegExp(`\\s+${table.replace(/\s+/g, "\\s+")}(?=\\s|$)`, "i");
+    clean = clean.replace(re, " ");
+  }
+
+  return clean.replace(/\s+/g, " ").trim();
 }
 
 function isIgnoredEmptyValue(val: string): boolean {
@@ -544,7 +568,10 @@ export function parseOpenTableReservationsDeterministic(
     const roomNumber = habMatch?.[1]?.trim() ?? "";
 
     const waiterMatch = trimmedBody.match(/Mesero\s*:\s*([^\n·|]+)/i);
-    const waiter = waiterMatch?.[1]?.trim() ?? "";
+    let waiter = waiterMatch?.[1]?.trim() ?? "";
+    if (/^(?:bebida|barra|lugar|pago|aut|hab|reserv[oó]|notas\s+generales)\s*:/i.test(waiter)) {
+      waiter = "";
+    }
 
     const bebidaMatch = trimmedBody.match(/Bebidas?\s*:\s*([^\n|]+)/i);
     const bebida =

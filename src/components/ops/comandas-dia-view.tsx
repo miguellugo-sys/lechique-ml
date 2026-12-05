@@ -22,7 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { BrandLogos } from "@/components/brand-logos";
-import { extractTicketSurname } from "@/lib/printTickets";
+import { getSingleSurname } from "@/lib/printTickets";
 import {
   resolveDishChangesForReservation,
   sanitizeAllergyList,
@@ -1946,7 +1946,7 @@ export function ComandasDiaView({
                   );
                   const cleanAlList = sanitizeAllergyList(c.alergias_limpias);
                   const celeb = c.celebraciones?.trim();
-                  const surname = extractTicketSurname(c.huesped);
+                  const surname = getSingleSurname(c.huesped);
 
                   return (
                     <div

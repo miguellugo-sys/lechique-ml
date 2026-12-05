@@ -17,6 +17,8 @@ import {
   X,
 } from "lucide-react";
 import { sanitizeAllergyList, sanitizeAllergyText } from "@/lib/allergyResolver";
+import { analyzeDessertAllergies } from "@/lib/allergyResolver";
+import { getSingleSurname } from "@/lib/printTickets";
 import { TURNO_LABELS } from "@/lib/roles";
 import { getSupabaseClient } from "@/lib/supabase";
 import { safeSupabaseWrite } from "@/lib/supabaseSafeWrite";
@@ -120,10 +122,6 @@ function getComandaAllergies(comanda: ShiftComanda): string[] {
       if (gp.allergy) list.push(gp.allergy);
     }
   }
-  if (comanda.notas) {
-    const clean = sanitizeAllergyText(comanda.notas);
-    if (clean) list.push(clean);
-  }
   return sanitizeAllergyList(list);
 }
 
@@ -182,16 +180,13 @@ export function PostresView({
       if (existing && Array.isArray(existing.dishes) && existing.dishes.length > 0) {
         merged[c.id] = existing;
       } else {
-        const allergies = getComandaAllergies(c);
-        const allergyNote =
-          allergies.length > 0 ? `Adaptar: ${allergies.join(", ")}` : null;
         merged[c.id] = {
           dishes: configuredDesserts.map((nombre, idx) => ({
             id: `${c.id}-d-${idx}`,
             nombre,
             estado: "pendiente",
             listo_hora: null,
-            alergia_nota: allergyNote,
+            alergia_nota: null,
           })),
           nota_postre: existing?.nota_postre ?? null,
           updated_at: existing?.updated_at ?? null,
@@ -235,6 +230,38 @@ export function PostresView({
         "Guardado en respaldo local (sin conexión con Supabase en este momento)."
       );
     }
+  }
+
+  function cycleDishStatus(comandaId: string, dishId: string) {
+    const board = boards[comandaId];
+    if (!board) return;
+    const nextDishes = board.dishes.map((dish) => {
+      if (dish.id !== dishId) return dish;
+      const nextEstado: DessertItemStatus =
+        dish.estado === "pendiente"
+          ? "en_preparacion"
+          : dish.estado === "en_preparacion"
+            ? "listo"
+            : "pendiente";
+      return {
+        ...dish,
+        estado: nextEstado,
+        listo_hora:
+          nextEstado === "listo" ? getCancunTimeNow() : null,
+      };
+    });
+    void persistBoard(comandaId, { ...board, dishes: nextDishes });
+  }
+
+  async function updateInlineField(
+    comanda: ShiftComanda,
+    patch: Partial<ShiftComanda>
+  ) {
+    await onUpdateComanda(comanda.id, {
+      fecha: comanda.fecha || comanda.service_date || fecha,
+      service_date: comanda.fecha || comanda.service_date || fecha,
+      ...patch,
+    }, "postres.inline_edited");
   }
 
   function toggleDishStatus(
@@ -333,7 +360,7 @@ export function PostresView({
         : comandas.filter((c) => c.turno === turno);
 
     return byTurno.filter((c) => {
-      const allergies = getComandaAllergies(c);
+      const allergies = analyzeDessertAllergies(getComandaAllergies(c)).keywords;
       const hasCelebration = Boolean(
         c.celebraciones?.trim() ||
           c.categoria?.toUpperCase().includes("VIP")
@@ -363,7 +390,7 @@ export function PostresView({
     let servidos = 0;
 
     for (const c of byTurno) {
-      if (getComandaAllergies(c).length > 0) alergias++;
+      if (analyzeDessertAllergies(getComandaAllergies(c)).keywords.length > 0) alergias++;
       if (c.celebraciones?.trim() || c.categoria?.toUpperCase().includes("VIP")) {
         celebraciones++;
       }
@@ -471,7 +498,193 @@ export function PostresView({
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <>
+          <div className="overflow-x-auto rounded-2xl border border-[#E7E5DE] bg-white">
+            <div className="min-w-[1040px]">
+              {scopedComandas.map((comanda) => {
+                const board = boards[comanda.id];
+                const dishes = board?.dishes ?? [];
+                const rawAllergies = [
+                  ...(Array.isArray(comanda.alergias_limpias)
+                    ? comanda.alergias_limpias
+                    : []),
+                  ...(Array.isArray(comanda.guest_profiles)
+                    ? comanda.guest_profiles.map((profile) => profile.allergy ?? "")
+                    : []),
+                ].filter(Boolean);
+                const allergyAnalysis = analyzeDessertAllergies(rawAllergies);
+                const celebration = comanda.celebraciones?.trim() ?? "";
+                const celebrationShort = /cumple|birthday/i.test(celebration)
+                  ? "Cumpleaños"
+                  : /anivers|anniversary/i.test(celebration)
+                    ? "Aniversario"
+                    : /luna|honeymoon/i.test(celebration)
+                      ? "Luna de miel"
+                      : celebration
+                        ? celebration.split(/[,.]/)[0].slice(0, 18)
+                        : "";
+                const shortName =
+                  getSingleSurname(comanda.huesped) ||
+                  comanda.huesped?.trim().split(/\s+/)[0] ||
+                  "Mesa";
+                const allServed =
+                  dishes.length > 0 &&
+                  dishes.every((dish) => dish.estado === "listo");
+                const anyWorking = dishes.some(
+                  (dish) => dish.estado === "en_preparacion"
+                );
+
+                return (
+                  <div
+                    key={comanda.id}
+                    className={`grid grid-cols-[minmax(150px,1.15fr)_130px_145px_150px_minmax(410px,2fr)] items-center gap-2 border-b border-[#E7E5DE] px-3 py-2.5 last:border-b-0 ${
+                      allServed
+                        ? "bg-emerald-50/40"
+                        : anyWorking
+                          ? "bg-amber-50/30"
+                          : "bg-white"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-baseline gap-2">
+                        <span className="truncate text-sm font-bold text-[#18181B]">
+                          {shortName}
+                        </span>
+                        {comanda.hora && (
+                          <span className="font-mono text-[10px] text-[#71717A]">
+                            {comanda.hora}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        aria-label={`Mesa de ${shortName}`}
+                        defaultValue={comanda.mesa || ""}
+                        onBlur={(event) =>
+                          void updateInlineField(comanda, {
+                            mesa: event.target.value.trim(),
+                          })
+                        }
+                        className="h-7 w-[68px] rounded-md border border-[#D6D3C9] bg-white px-2 font-mono text-xs font-bold text-[#18181B] focus:border-[#18181B] focus:outline-none"
+                      />
+                      <input
+                        aria-label={`PAX de ${shortName}`}
+                        type="number"
+                        min={1}
+                        defaultValue={comanda.pax || 1}
+                        onBlur={(event) =>
+                          void updateInlineField(comanda, {
+                            pax: Math.max(1, Number(event.target.value) || 1),
+                          })
+                        }
+                        className="h-7 w-10 rounded-md border border-[#D6D3C9] bg-white px-1.5 font-mono text-xs font-bold text-[#18181B] focus:border-[#18181B] focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="min-w-0">
+                      {allergyAnalysis.keywords.length > 0 ? (
+                        <div className="flex flex-wrap gap-1">
+                          {allergyAnalysis.keywords.slice(0, 2).map((keyword) => (
+                            <span
+                              key={keyword}
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                allergyAnalysis.sweetAffected
+                                  ? "border border-rose-200 bg-rose-50 text-rose-700"
+                                  : "border border-slate-200 bg-slate-100 text-slate-600"
+                              }`}
+                            >
+                              {allergyAnalysis.sweetAffected
+                                ? keyword
+                                : `${keyword} (s/cambio)`}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-xs text-[#A1A1AA]">—</span>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = window.prompt(
+                          "Celebración",
+                          celebration
+                        );
+                        if (next !== null) {
+                          void updateInlineField(comanda, {
+                            celebraciones: next.trim() || null,
+                          });
+                        }
+                      }}
+                      className={`h-7 w-fit rounded-full px-2 text-[10px] font-semibold ${
+                        celebrationShort
+                          ? "border border-amber-300 bg-amber-50 text-amber-900"
+                          : "border border-dashed border-[#D6D3C9] text-[#71717A] hover:border-[#18181B]"
+                      }`}
+                    >
+                      {celebrationShort
+                        ? /cumple/i.test(celebrationShort)
+                          ? "🎂 Cumpleaños"
+                          : /anivers/i.test(celebrationShort)
+                            ? "🥂 Aniversario"
+                            : /luna/i.test(celebrationShort)
+                              ? "🍯 Luna de miel"
+                              : celebrationShort
+                        : "+ Celeb"}
+                    </button>
+
+                    <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
+                      {dishes.slice(0, 7).map((dish) => {
+                        const working = dish.estado === "en_preparacion";
+                        const ready = dish.estado === "listo";
+                        const needsAdjustment =
+                          allergyAnalysis.sweetAffected &&
+                          /buñuelo|marquesita|pastel|donita|citrico|platano|tonka|trufa/i.test(
+                            dish.nombre
+                          );
+                        const needsCelebration =
+                          /pastel|celebr/i.test(dish.nombre) &&
+                          !celebrationShort;
+                        return (
+                          <button
+                            key={dish.id}
+                            type="button"
+                            title={dish.nombre}
+                            onClick={() =>
+                              cycleDishStatus(comanda.id, dish.id)
+                            }
+                            className={`relative h-8 shrink-0 rounded-lg border px-2 text-[10px] font-semibold transition ${
+                              ready
+                                ? "border-emerald-500 bg-emerald-500 text-white"
+                                : working
+                                  ? "border-amber-400 bg-amber-100 text-amber-900"
+                                  : needsAdjustment
+                                    ? "border-rose-300 bg-rose-50 text-rose-700"
+                                    : needsCelebration
+                                      ? "border-[#E7E5DE] bg-[#F4F4F5] text-[#A1A1AA]"
+                                    : "border-[#E7E5DE] bg-[#FAF9F5] text-[#3F3F46]"
+                            }`}
+                          >
+                            {ready ? "✓ " : ""}
+                            {dish.nombre.length > 14
+                              ? `${dish.nombre.slice(0, 13)}…`
+                              : dish.nombre}
+                            {needsAdjustment && !ready && (
+                              <span className="absolute right-0 top-0 h-1.5 w-1.5 -translate-y-1/4 translate-x-1/4 rounded-full bg-rose-600" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        <div className="hidden">
           {scopedComandas.map((comanda) => {
             const board = boards[comanda.id];
             const dishes = board?.dishes ?? [];
@@ -776,6 +989,7 @@ export function PostresView({
             );
           })}
         </div>
+        </>
       )}
     </div>
   );

@@ -11,7 +11,7 @@ export interface BuiltinAllergyTemplate {
 }
 
 const ADMIN_NOISE_REGEX =
-  /\b(pms\s*:|celebraci[oó]n\s*:|celebrations?\s*:|eventos?\s+especiales|ligas?\s+de\s+pago|excepci[oó]n\s+de\s+que\s+pague|excepcion\s+de\s+pago|waiver|lp\.?\s*aut|sin\s+alergias|sin\s+cambios|no\s+menciona|ninguna\s+alergia|no\s+allergies)\b/i;
+  /\b(pms\s*:|celebraci[oó]n\s*:|celebrations?\s*:|eventos?\s+especiales|notas\s+generales|hab(?:itaci[oó]n)?\.?\s*:|reserv[oó]\s*:|mdc\s*25\s*%|bebida\s*:|barra\s*:|lugar\s*:|pago|aut\s*|waiver|ligas?\s+de\s+pago|excepci[oó]n\s+de\s+que\s+pague|excepcion\s+de\s+pago|lp\.?\s*aut|ok(?:\s+.*)?|sin\s+alergias|sin\s+cambios|no\s+menciona|ninguna\s+alergia|no\s+allergies)\b/i;
 
 /**
  * Limpia frases de celebración ("luna de miel" / "honeymoon") y bloques administrativos
@@ -72,6 +72,76 @@ export function sanitizeAllergyList(items?: string[] | null): string[] {
     }
   }
   return out;
+}
+
+export interface DessertAllergyAnalysis {
+  keywords: string[];
+  sweetAffected: boolean;
+  savoryOnly: boolean;
+}
+
+/**
+ * Clasificación exclusiva para el tablero de Postres. Filtra basura administrativa
+ * y devuelve solo restricciones que deben verse en la lista compacta.
+ */
+export function analyzeDessertAllergies(raw?: string | string[] | null): DessertAllergyAnalysis {
+  const source = Array.isArray(raw) ? raw.join(" // ") : (raw ?? "");
+  const clean = sanitizeAllergyText(source);
+  if (!clean) return { keywords: [], sweetAffected: false, savoryOnly: false };
+
+  const norm = normalizeText(clean);
+  const sweetRules: Array<[RegExp, string]> = [
+    [/\b(gluten|celiac[oa]|trigo|harina)\b|sin gluten/i, "SIN GLUTEN"],
+    [/\b(lacte[oa]s?|lactosa|leche|crema|mantequilla|queso)\b/i, "SIN LÁCTEOS"],
+    [/\bhuevo\b|sin huevo/i, "SIN HUEVO"],
+    [/\b(frutos? secos?|nueces?|almendra|avellana|pistache|cacahuate)\b/i, "FRUTOS SECOS"],
+    [/\b(chocolate|cacao)\b/i, "CHOCOLATE"],
+    [/\b(canela)\b/i, "CANELA"],
+    [/\b(citricos?|naranja|limon|mandarina)\b/i, "CÍTRICOS"],
+    [/\bplatano\b/i, "PLÁTANO"],
+    [/\btrufa\b/i, "TRUFA"],
+    [/\btonka\b/i, "TONKA"],
+    [/\bmiel\b/i, "MIEL"],
+    [/\b(azucar|diabetico|diabetica)\b/i, "SIN AZÚCAR"],
+    [/\bvegano\b|vegan[oa]/i, "VEGANO"],
+    [/\b(fresa|frutos?\s+rojos)\b/i, "FRESA"],
+    [/\bsoya\b|soja/i, "SOYA"],
+    [/\balcohol\b/i, "SIN ALCOHOL"],
+  ];
+  const savoryRules: Array<[RegExp, string]> = [
+    [/\b(mariscos?|crustaceos?|camarones?|langosta|ostion|ostiones|almejas?|mejillones?)\b/i, "Mariscos"],
+    [/\bpescado\b/i, "Pescado"],
+    [/\b(cerdo|puerco)\b/i, "Cerdo"],
+    [/\bres\b/i, "Res"],
+    [/\bcilantro\b/i, "Cilantro"],
+    [/\bcebolla\b/i, "Cebolla"],
+    [/\bajo\b/i, "Ajo"],
+    [/\bcatsup\b/i, "Catsup"],
+    [/\bmayonesa\b/i, "Mayonesa"],
+    [/\baceite\s+de\s+semillas\b/i, "Aceite de semillas"],
+  ];
+
+  const keywords: string[] = [];
+  let sweetAffected = false;
+  for (const [rule, label] of sweetRules) {
+    if (rule.test(norm)) {
+      keywords.push(label);
+      sweetAffected = true;
+    }
+  }
+  const savoryOnlyParts: string[] = [];
+  for (const [rule, label] of savoryRules) {
+    if (rule.test(norm) && !keywords.includes(label)) savoryOnlyParts.push(label);
+  }
+  if (savoryOnlyParts.length > 0) {
+    for (const label of savoryOnlyParts) keywords.push(label);
+  }
+
+  return {
+    keywords: [...new Set(keywords)],
+    sweetAffected,
+    savoryOnly: keywords.length > 0 && !sweetAffected,
+  };
 }
 
 export const DEFAULT_ALLERGY_TEMPLATES: BuiltinAllergyTemplate[] = [

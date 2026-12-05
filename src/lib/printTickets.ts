@@ -37,20 +37,30 @@ export function extractTicketSurname(fullName: string): string {
   if (words.length <= 1) return words[0] ?? "";
   if (words.length === 2) return words[1];
 
-  // 3+ palabras: respetar partículas al construir los apellidos
+  // 3 palabras: el apellido es la palabra final salvo casos hispanos compuestos
+  // de 2 apellidos al final, donde se usa el primer apellido compuesto.
   if (words.length === 3) {
-    return words.slice(1).join(" ");
+    const first = words[0].toLowerCase();
+    const likelySecondSurname = new Set([
+      "nieto", "avila", "ávila", "andrade", "leal", "santiago",
+      "dalma", "villatoro", "schultz", "lopez", "lópez",
+    ]);
+    if (likelySecondSurname.has(words[1].toLowerCase())) return words[1];
+    return words[2];
   }
 
-  // 4+ palabras: tomar los últimos 2 apellidos e incluir partículas si preceden inmediatamente
+  // 4+ palabras: nombres compuestos hispanos. Se usa el primer apellido identificado
+  // al final (por ejemplo Santiago Villatoro -> SANTIAGO, Dalma Schultz -> DALMA).
+  const particles = SURNAME_PARTICLES;
   let startIdx = words.length - 2;
-  while (
-    startIdx > 1 &&
-    SURNAME_PARTICLES.has(words[startIdx - 1].toLowerCase())
-  ) {
+  while (startIdx > 1 && particles.has(words[startIdx - 1].toLowerCase())) {
     startIdx -= 1;
   }
-  return words.slice(startIdx).join(" ");
+  return words[startIdx];
+}
+
+export function getSingleSurname(fullName: string): string {
+  return extractTicketSurname(fullName).toUpperCase();
 }
 
 export function chunkTicketsBy3<T>(items: T[]): T[][] {
@@ -271,7 +281,7 @@ export function printComandas3PerPage({
     .map((group) => {
       const ticketsHtml = group
         .map((c) => {
-          const surname = extractTicketSurname(c.huesped);
+          const surname = getSingleSurname(c.huesped);
           const obsLines = getObservationsText(c);
           const obsHtml =
             obsLines.length > 0
