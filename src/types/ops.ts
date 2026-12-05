@@ -89,6 +89,7 @@ export interface GuestProfile {
 export interface ShiftComanda {
   id: string;
   fecha: string;
+  service_date?: string | null;
   turno: Turno;
   folio: string;
   mesa: string;

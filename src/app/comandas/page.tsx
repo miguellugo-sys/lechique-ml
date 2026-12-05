@@ -99,8 +99,6 @@ export default function ComandasPage() {
         const upcomingRes = await supabase
           .from("shift_comandas")
           .select("*")
-          .gte("fecha", today)
-          .order("fecha", { ascending: true })
           .order("created_at", { ascending: false });
 
         if (!active) return;
@@ -111,9 +109,18 @@ export default function ComandasPage() {
           setSchemaWarning(null);
         }
 
-        const allUpcoming = (upcomingRes.data as ShiftComanda[]) ?? [];
+        const allRows = ((upcomingRes.data as ShiftComanda[]) ?? []).map((c) => ({
+          ...c,
+          fecha: c.fecha || c.service_date || today,
+        }));
+        const allUpcoming = allRows
+          .filter((c) => (c.fecha || c.service_date || "") >= today)
+          .sort((a, b) => (a.fecha || "").localeCompare(b.fecha || ""));
+
         setInitialDate(today);
-        setInitialComandas(allUpcoming.filter((c) => c.fecha === today));
+        setInitialComandas(
+          allUpcoming.filter((c) => (c.fecha || c.service_date) === today)
+        );
         setUpcomingComandas(allUpcoming);
         setInitialAuditLogs([]);
         setProfile(verifiedProfile);
@@ -125,7 +132,6 @@ export default function ComandasPage() {
         supabase
           .from("shift_comandas")
           .select("*")
-          .eq("fecha", today)
           .order("created_at", { ascending: false }),
         supabase
           .from("audit_logs")
@@ -149,8 +155,14 @@ export default function ComandasPage() {
         setSchemaWarning(null);
       }
 
+      const initialRows = ((comandasRes.data as ShiftComanda[]) ?? [])
+        .map((c) => ({
+          ...c,
+          fecha: c.fecha || c.service_date || "",
+        }))
+        .filter((c) => (c.fecha || c.service_date) === today);
       setInitialDate(today);
-      setInitialComandas((comandasRes.data as ShiftComanda[]) ?? []);
+      setInitialComandas(initialRows);
       setUpcomingComandas([]);
       setInitialAuditLogs((auditRes.data as AuditLog[]) ?? []);
       setInitialMenuItems((menuRes.data as MenuItem[]) ?? []);

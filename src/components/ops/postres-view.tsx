@@ -209,10 +209,17 @@ export function PostresView({
     setBoards((prev) => ({ ...prev, [comandaId]: stamped }));
     writeLocalBoard(fecha, comandaId, stamped);
 
+    const dateVal =
+      comandas.find((c) => c.id === comandaId)?.fecha ||
+      comandas.find((c) => c.id === comandaId)?.service_date ||
+      fecha;
+
     const res = await safeSupabaseWrite(supabase, {
       table: "shift_comandas",
       operation: "update",
       payload: {
+        fecha: dateVal,
+        service_date: dateVal,
         dessert_board: stamped,
         updated_at: stamped.updated_at,
       },
@@ -298,9 +305,12 @@ export function PostresView({
   async function saveComandaEdit(comanda: ShiftComanda) {
     setSavingEdit(true);
     try {
+      const dateVal = comanda.fecha || comanda.service_date || fecha;
       await onUpdateComanda(
         comanda.id,
         {
+          fecha: dateVal,
+          service_date: dateVal,
           mesa: draftMesa.trim() || comanda.mesa,
           pax: Math.max(1, Number(draftPax) || 1),
           celebraciones: draftCelebraciones.trim() || null,

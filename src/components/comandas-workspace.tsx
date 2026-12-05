@@ -212,7 +212,6 @@ export function ComandasWorkspace({
       let query = supabase
         .from("shift_comandas")
         .select("*")
-        .eq("fecha", safeFecha)
         .order("created_at", { ascending: false });
 
       if (targetTurno !== "todos") {
@@ -224,17 +223,32 @@ export function ComandasWorkspace({
         setFeedback({ type: "error", message: error.message });
         return;
       }
-      setComandas((data as ShiftComanda[]) ?? []);
+
+      const normalized = ((data as ShiftComanda[]) ?? []).map((c) => ({
+        ...c,
+        fecha: c.fecha || c.service_date || safeFecha,
+      }));
+      const filteredForDate = normalized.filter(
+        (c) => (c.fecha || c.service_date) === safeFecha
+      );
+
+      setComandas(filteredForDate);
       setFeedback((prev) => (prev?.type === "error" ? null : prev));
 
       if (restrictedPax) {
         const { data: futureData } = await supabase
           .from("shift_comandas")
           .select("*")
-          .gte("fecha", initialDate)
-          .order("fecha", { ascending: true });
+          .order("created_at", { ascending: false });
         if (futureData) {
-          setUpcomingComandas(futureData as ShiftComanda[]);
+          const upcoming = ((futureData as ShiftComanda[]) ?? [])
+            .map((c) => ({
+              ...c,
+              fecha: c.fecha || c.service_date || initialDate,
+            }))
+            .filter((c) => (c.fecha || c.service_date || "") >= initialDate)
+            .sort((a, b) => (a.fecha || "").localeCompare(b.fecha || ""));
+          setUpcomingComandas(upcoming);
         }
       }
     },
@@ -417,10 +431,21 @@ export function ComandasWorkspace({
   async function resilientInsertComandas(
     rows: Array<Record<string, unknown>>
   ): Promise<{ count: number; error: string | null }> {
+    const syncedRows = rows.map((row) => {
+      const dateVal =
+        (typeof row.fecha === "string" && row.fecha) ||
+        (typeof row.service_date === "string" && row.service_date) ||
+        fecha;
+      return {
+        ...row,
+        fecha: dateVal,
+        service_date: dateVal,
+      };
+    });
     const { count, error } = await safeSupabaseWrite(supabase, {
       table: "shift_comandas",
       operation: "insert",
-      payload: rows,
+      payload: syncedRows,
       select: "id",
     });
     return { count, error };
@@ -430,10 +455,17 @@ export function ComandasWorkspace({
     id: string,
     patch: Record<string, unknown>
   ): Promise<{ error: string | null }> {
+    const dateVal =
+      (typeof patch.fecha === "string" && patch.fecha) ||
+      (typeof patch.service_date === "string" && patch.service_date) ||
+      undefined;
+    const syncedPatch = dateVal
+      ? { ...patch, fecha: dateVal, service_date: dateVal }
+      : patch;
     const { error } = await safeSupabaseWrite(supabase, {
       table: "shift_comandas",
       operation: "update",
-      payload: patch,
+      payload: syncedPatch,
       matchColumn: "id",
       matchValue: id,
     });
