@@ -323,10 +323,38 @@ export function normalizeComandaRow(
 }
 
 function cleanGuestPrefix(name: string): string {
+  const statusAndNoise =
+    /\b(?:Con\s*fi\s*r?\s*ma\s*do|Con\s*fi|Confir\w*|Confirmad[oa]|Re\s*ser\s*va\s*do|Reser\w*|Fi\s*na\s*li\s*za\s*da|Finali\w*|Pa\s*ga\s*do|Sen\s*ta\s*do|rmado|rvado|Notas\s+generales|Notas\s+de\s+la\s+visita|Solicitudes\s+del\s+cliente)\b.*$/gi;
   return name
     .replace(/^(?:sr\.?|sra\.?|mr\.?|mrs\.?|ms\.?)\s+/i, "")
+    .replace(statusAndNoise, "")
+    .replace(/\b(?:CON|FI|RMADO|RVADO|HAB|RESERVO)\b/gi, "")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function slugReservationName(value: string): string {
+  return (value ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "") || "mesa";
+}
+
+function normalizeReservationHour(value: string): string {
+  const match = (value ?? "").match(/^(\d{1,2}):(\d{2})/);
+  if (!match) return "1800";
+  return `${String(Number(match[1])).padStart(2, "0")}${match[2]}`;
+}
+
+function makeDeterministicReservationId(
+  date: string,
+  hour: string,
+  name: string,
+  index: number
+): string {
+  return `res_${date}_${normalizeReservationHour(hour)}_${slugReservationName(name)}_${Math.max(0, index)}`;
 }
 
 function parsePaxNumber(raw: unknown): number {
@@ -543,8 +571,18 @@ export function normalizeComandaItem(
         ? (p.dessert_board as DessertBoardState)
         : null;
 
+  const explicitId = str(row.reservation_id, row.rowKey, row.res_id, row.id, p?.reservation_id, p?.rowKey);
+  const reservationIndex =
+    typeof row.rowIndex === "number"
+      ? Math.max(0, Math.round(row.rowIndex))
+      : typeof row.reservation_index === "number"
+        ? Math.max(0, Math.round(row.reservation_index))
+        : 0;
+  const deterministicId = explicitId ||
+    makeDeterministicReservationId(dateVal, hora, finalHuesped, reservationIndex);
+
   return {
-    id: String(row.id ?? `${dateVal}-${huesped}-${hora}-${mesa}`),
+    id: deterministicId,
     fecha: dateVal,
     service_date: dateVal,
     turno,
@@ -643,7 +681,7 @@ export function unpackShiftComandasRows(
   const out: ShiftComanda[] = [];
   const seen = new Set<string>();
 
-  for (const row of rows) {
+  for (const [idx, row] of rows.entries()) {
     const rowDate =
       firstIsoDate(row.fecha, row.service_date, row.shift_date) ||
       fallbackDate;
@@ -667,7 +705,15 @@ export function unpackShiftComandasRows(
               (entry as Record<string, unknown>).service_date || rowDate,
             id:
               (entry as Record<string, unknown>).id ||
-              (row.id ? `${row.id}-${idx}` : undefined),
+              (entry as Record<string, unknown>).reservation_id ||
+              (entry as Record<string, unknown>).rowKey ||
+              makeDeterministicReservationId(
+                rowDate,
+                String((entry as Record<string, unknown>).hora ?? (entry as Record<string, unknown>).reservation_time ?? "18:00"),
+                String((entry as Record<string, unknown>).huesped ?? (entry as Record<string, unknown>).guest_name ?? (entry as Record<string, unknown>).nombre ?? "Mesa"),
+                idx
+              ),
+            rowIndex: idx,
           },
           rowDate
         );
@@ -681,7 +727,7 @@ export function unpackShiftComandasRows(
       continue;
     }
 
-    const single = normalizeComandaItem(row, fallbackDate);
+    const single = normalizeComandaItem({ ...row, rowIndex: idx }, fallbackDate);
     if (!single) continue;
     const dedupeKey = `${single.fecha}|${single.huesped.toLowerCase()}|${single.hora}|${single.mesa}`;
     if (!seen.has(dedupeKey)) {

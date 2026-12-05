@@ -313,8 +313,8 @@ function cleanGuestName(raw: string): string {
     .trim();
 
   clean = clean
-    .replace(/\s+(?:Confirmad[oa]|rmado|Reservad[oa]|rvado|Pagad[oa]|Finalizada|lizada|Sentad[oa]|tado|Cancelad[oa])(?:\b.*)$/i, "")
-    .replace(/(?:Confirmad[oa]|rmado|Reservad[oa]|rvado|Pagad[oa]|Finalizada|lizada|Sentad[oa]|tado|Cancelad[oa])$/i, "")
+    .replace(/\b(?:Con\s*fi\s*r?\s*ma\s*do|Con\s*fi|Confir\w*|Confirmad[oa]|Re\s*ser\s*va\s*do|Reser\w*|Fi\s*na\s*li\s*za\s*da|Finali\w*|Pa\s*ga\s*do|Sen\s*ta\s*do|rmado|rvado|Notas\s+generales|Notas\s+de\s+la\s+visita|Solicitudes\s+del\s+cliente)\b.*$/gi, "")
+    .replace(/\b(?:CON|FI|RMADO|RVADO|HAB|RESERVO)\b/gi, "")
     .trim();
 
   const cutMarkers = [
@@ -472,7 +472,7 @@ export function parseOpenTableReservationsDeterministic(
     let rawStatus = "Reservado";
 
     const statusMatch = headerWork.match(
-      /\b(Reservad[oa]|rvado|Confirmad[oa]|rmado|Pagad[oa]|Finalizada|lizada|Sentad[oa]|tado|Cancelad[oa]|Cancelled|No[\s-]?Show|Ausente)\b.*$/i
+      /\b(Con\s*fi\s*r?\s*ma\s*do|Con\s*fi|Confir\w*|Reservad[oa]|rvado|Confirmad[oa]|rmado|Pagad[oa]|Finalizada|lizada|Sentad[oa]|tado|Cancelad[oa]|Cancelled|No[\s-]?Show|Ausente)\b.*$/i
     );
     if (statusMatch && statusMatch.index !== undefined) {
       rawStatus = statusMatch[1];

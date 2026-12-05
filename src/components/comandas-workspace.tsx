@@ -131,21 +131,10 @@ function findExistingReservation(
   existing: ShiftComanda[]
 ): ShiftComanda | undefined {
   const incomingName = normalizeReservationName(incoming.huesped);
-  const incomingSurname = incomingName.split(/\s+/).at(-1) ?? "";
   return existing.find((item) => {
     const existingName = normalizeReservationName(item.huesped);
     if (existingName === incomingName) return true;
-    if (
-      incoming.hora &&
-      item.hora &&
-      incoming.hora === item.hora &&
-      normalizeReservationName(item.huesped).split(/\s+/).at(-1) === incomingSurname
-    ) return true;
-    return (
-      incoming.habitacion &&
-      item.habitacion &&
-      incoming.habitacion.trim().toLowerCase() === item.habitacion.trim().toLowerCase()
-    );
+    return false;
   });
 }
 
@@ -1280,18 +1269,7 @@ export function ComandasWorkspace({
         const incomingName = normalizeReservationName(incoming.huesped);
         cancelledComandas = cancelledComandas.filter((cancelled) => {
           const cancelledName = normalizeReservationName(cancelled.nombre);
-          return !(
-            cancelledName === incomingName ||
-            (
-              cancelled.hora === incoming.hora &&
-              cancelledName.split(/\s+/).at(-1) === incomingName.split(/\s+/).at(-1)
-            ) ||
-            (
-              cancelled.habitacion &&
-              incoming.habitacion &&
-              cancelled.habitacion.trim().toLowerCase() === incoming.habitacion.trim().toLowerCase()
-            )
-          );
+          return !(cancelledName === incomingName);
         });
       }
 
@@ -1327,10 +1305,13 @@ export function ComandasWorkspace({
         mergedRows.push({
           ...incoming,
           id: existing.id,
-          mesa: existingMesa,
-          pax: existing.pax || incoming.pax,
-          celebraciones: existing.celebraciones || incoming.celebraciones,
-          notas: existing.notas || incoming.notas,
+          mesa:
+            incoming.mesa && !["", "S/M", "S/N", "SN"].includes(incoming.mesa.trim().toUpperCase())
+              ? incoming.mesa
+              : existingMesa,
+          pax: incoming.pax > 0 ? incoming.pax : existing.pax,
+          celebraciones: incoming.celebraciones || existing.celebraciones,
+          notas: incoming.notas || existing.notas,
           estado: existing.estado,
           dessert_board: existing.dessert_board,
           isManual: existing.isManual,

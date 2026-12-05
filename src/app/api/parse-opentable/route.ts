@@ -673,7 +673,9 @@ ${cleanedTextPromptSection}`;
       }
 
       return {
-        id: `reserva-${serviceDate}-${idx + 1}-${nowTs}`,
+        id: `res_${serviceDate}_${String(horaClean.match(/\d{1,2}:\d{2}/)?.[0] ?? "18:00").replace(":", "")}_${guestClean.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "mesa"}_${idx}`,
+        rowKey: `res_${serviceDate}_${String(horaClean.match(/\d{1,2}:\d{2}/)?.[0] ?? "18:00").replace(":", "")}_${guestClean.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "mesa"}_${idx}`,
+        rowIndex: idx,
         folio: r.folio || `OT-${serviceDate.replaceAll("-", "").slice(2)}-${String(idx + 1).padStart(2, "0")}`,
         fecha: serviceDate,
         service_date: serviceDate,

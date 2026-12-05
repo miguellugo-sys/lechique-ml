@@ -27,8 +27,13 @@ const SURNAME_PARTICLES = new Set([
  * - "Ana Maria de la Cruz" -> "de la Cruz"
  */
 export function extractTicketSurname(fullName: string): string {
-  const withoutParens = (fullName ?? "")
+  let withoutParens = (fullName ?? "")
     .replace(/\([^)]*\)/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  withoutParens = withoutParens
+    .replace(/\b(?:Con\s*fi\s*r?\s*ma\s*do|Con\s*fi|Confir\w*|Confirmad[oa]|Re\s*ser\s*va\s*do|Reser\w*|Fi\s*na\s*li\s*za\s*da|Finali\w*|Pa\s*ga\s*do|Sen\s*ta\s*do|rmado|rvado|Notas\s+generales|Notas\s+de\s+la\s+visita|Solicitudes\s+del\s+cliente)\b.*$/gi, "")
+    .replace(/\b(?:CON|FI|RMADO|RVADO|HAB|RESERVO)\b/gi, "")
     .replace(/\s+/g, " ")
     .trim();
   if (!withoutParens) return "";
