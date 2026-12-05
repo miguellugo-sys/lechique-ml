@@ -98,6 +98,11 @@ export interface ShiftComanda {
   categoria?: string | null;
   habitacion?: string | null;
   mesero?: string | null;
+  descuento?: number | null;
+  bebida?: string | null;
+  bebida_monto?: number | null;
+  barra?: string | null;
+  vip_tags?: string[] | null;
   celebraciones?: string | null;
   guest_profiles?: GuestProfile[] | null;
   alergias_limpias?: string[] | null;
@@ -179,6 +184,7 @@ export type CashCategoria =
   | "HUESPED XCARET"
   | "PREFERENTE"
   | "EXTERNO"
+  | "CASA DE LA PLAYA"
   | "CORTESIA"
   | "EVENTO";
 

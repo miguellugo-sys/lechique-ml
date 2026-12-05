@@ -65,6 +65,7 @@ create trigger on_auth_user_created
 create table if not exists public.shift_comandas (
   id uuid primary key default gen_random_uuid(),
   fecha date not null default current_date,
+  service_date date,
   turno text not null check (turno in ('comida', 'cena', 'evento_privado')),
   folio text not null,
   mesa text not null,
@@ -73,6 +74,12 @@ create table if not exists public.shift_comandas (
   categoria text default 'HUÉSPED XCARET',
   habitacion text,
   mesero text,
+  descuento integer,
+  bebida text,
+  bebida_monto numeric(12, 2),
+  barra text,
+  vip_tags jsonb not null default '[]'::jsonb,
+  payload jsonb not null default '{}'::jsonb,
   celebraciones text,
   guest_profiles jsonb not null default '[]'::jsonb,
   alergias_limpias text[] default '{}',
@@ -91,6 +98,7 @@ create table if not exists public.shift_comandas (
 );
 
 create index if not exists shift_comandas_fecha_turno_idx on public.shift_comandas (fecha, turno);
+create index if not exists shift_comandas_service_date_turno_idx on public.shift_comandas (service_date, turno);
 
 alter table public.shift_comandas enable row level security;
 

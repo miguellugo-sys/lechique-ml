@@ -5,13 +5,29 @@ import {
   GeminiClientError,
   generateWithFallback,
 } from "@/lib/geminiClient";
+import { extractOpenTablePdfData } from "@/lib/openTableParser";
 import {
   DEFAULT_TIMEZONE,
-  extractDateFromFilename,
   getTodayInTimeZone,
 } from "@/lib/timezone";
 
 export const maxDuration = 60;
+
+interface ParsedDailyClosure {
+  service_date?: string;
+  alimentos?: unknown;
+  bebidas?: unknown;
+  total_general?: unknown;
+  pax_totales?: unknown;
+  cancelaciones?: unknown;
+  privado?: unknown;
+  notas?: string;
+  waiter_assignments?: Array<{
+    table_number?: string;
+    guest_name?: string;
+    waiter?: string;
+  }>;
+}
 
 function normalizeMoneyAmount(raw: unknown): number {
   if (typeof raw === "number" && Number.isFinite(raw)) {
@@ -34,24 +50,7 @@ export async function POST(req: NextRequest) {
   try {
     const formData = await req.formData();
     const file = formData.get("file");
-    const rawFileName = formData.get("fileName");
-    const rawTz = formData.get("clientTimeZone");
-    const rawLocalDate = formData.get("clientLocalDate");
-    const clientTimeZone =
-      typeof rawTz === "string" && rawTz.trim()
-        ? rawTz.trim()
-        : DEFAULT_TIMEZONE;
-    const fallbackLocalDate =
-      typeof rawLocalDate === "string" &&
-      /^\d{4}-\d{2}-\d{2}$/.test(rawLocalDate.trim())
-        ? rawLocalDate.trim()
-        : getTodayInTimeZone(clientTimeZone);
-    const fileName =
-      typeof rawFileName === "string" && rawFileName.trim()
-        ? rawFileName.trim()
-        : file instanceof File
-          ? file.name
-          : "cierre.pdf";
+    const fallbackLocalDate = getTodayInTimeZone(DEFAULT_TIMEZONE);
 
     if (!(file instanceof File)) {
       return NextResponse.json(
@@ -63,13 +62,50 @@ export async function POST(req: NextRequest) {
     const arrayBuf = await file.arrayBuffer();
     const base64 = Buffer.from(arrayBuf).toString("base64");
     const currentYear = Number(fallbackLocalDate.slice(0, 4)) || 2026;
+    let extractedOt: Awaited<ReturnType<typeof extractOpenTablePdfData>> | null =
+      null;
+    try {
+      extractedOt = await extractOpenTablePdfData(
+        new Uint8Array(arrayBuf),
+        currentYear
+      );
+    } catch (pdfError) {
+      console.warn("[parse-daily-closure] Falló extracción OpenTable:", pdfError);
+    }
+
+    if (!process.env.GEMINI_API_KEY) {
+      if (!extractedOt?.header.isOpenTableReport) {
+        return NextResponse.json(
+          { error: "Falta configurar GEMINI_API_KEY en el servidor." },
+          { status: 500 }
+        );
+      }
+      return NextResponse.json({
+        service_date: extractedOt.header.serviceDate || fallbackLocalDate,
+        alimentos: 0,
+        bebidas: 0,
+        total_general: 0,
+        pax_totales: extractedOt.header.headerTotalPax ?? 0,
+        cancelaciones: 0,
+        privado: 0,
+        notas: "",
+        waiter_assignments: extractedOt.deterministicReservations
+          .filter((reservation) => reservation.waiter)
+          .map((reservation) => ({
+            table_number: reservation.table_number,
+            guest_name: reservation.guest_name,
+            waiter: reservation.waiter,
+          })),
+        is_opentable: true,
+      });
+    }
 
     const prompt = `
 Eres el sistema de auditoría y cierre de caja de LE CHIQUE (Guía Michelin, Riviera Maya).
-Analiza VISUALMENTE este PDF (hoja de cierre exportada desde Excel por las hostess, archivo: "${fileName}") y extrae los totales exactos.
+Analiza VISUALMENTE este PDF (hoja de cierre exportada por las hostess) y extrae los totales exactos.
 
 REGLAS ESTRICTAS DE LECTURA VISUAL:
-1. "service_date": formato ISO "YYYY-MM-DD". Lee ÚNICAMENTE la celda superior FECHA: del documento e IGNORA fechas dentro de comentarios de huéspedes. Si no aparece el año, asume ${currentYear}. Si no es legible en la hoja, infiérela del nombre del archivo "${fileName}" (ej. "03 DICIEMBRE.pdf" -> "${currentYear}-12-03").
+1. "service_date": formato ISO "YYYY-MM-DD". Si es un reporte OpenTable, lee ÚNICAMENTE el encabezado superior de la Página 1 e IGNORA fechas dentro de comentarios de huéspedes. Si no aparece el año, asume ${currentYear}.
 2. "alimentos": monto numérico total de ALIMENTO / ALIMENTOS.
 3. "bebidas": monto numérico total de BEBIDAS.
 4. "total_general": monto numérico de TOTAL GENERAL / TOTAL.
@@ -80,10 +116,12 @@ REGLAS ESTRICTAS DE LECTURA VISUAL:
 6. "cancelaciones": entero exacto que corresponde ÚNICAMENTE a la celda específica de "Cancelaciones" o "No Shows". Si no hay un número explícito escrito junto a "Cancelaciones" / "No Shows", devuelve SIEMPRE 0. NUNCA pongas el valor de PAX TOTALES (ej. 25) en "cancelaciones".
 7. "privado": monto o conteo de PRIVADO ($500 c/u si aplica). Si no aparece, 0.
 8. "notas": cualquier observación, desglose adicional de maridajes/botellas/cortesías o mesero visible en la hoja. Si no hay, "".
-9. "waiter_assignments": arreglo opcional con cada mesa del reporte donde aparezca mesero: { table_number, guest_name, waiter }.
+9. "waiter_assignments": arreglo opcional con cada mesa del reporte donde aparezca mesero: { table_number, guest_name, waiter }.${extractedOt?.cleanedTextForAI ? `\nTEXTO OPENTABLE PREPROCESADO SIN HISTORIALES:\n${extractedOt.cleanedTextForAI.slice(0, 26000)}` : ""}
 `;
 
-    const response = await generateWithFallback({
+    let parsed: ParsedDailyClosure = {};
+    try {
+      const response = await generateWithFallback({
       contents: [
         {
           inlineData: {
@@ -131,36 +169,33 @@ REGLAS ESTRICTAS DE LECTURA VISUAL:
           ],
         },
       },
-    });
+      });
 
-    const parsed = JSON.parse(response.text || "{}") as {
-      service_date?: string;
-      alimentos?: unknown;
-      bebidas?: unknown;
-      total_general?: unknown;
-      pax_totales?: unknown;
-      cancelaciones?: unknown;
-      privado?: unknown;
-      notas?: string;
-      waiter_assignments?: Array<{
-        table_number?: string;
-        guest_name?: string;
-        waiter?: string;
-      }>;
-    };
+      parsed = JSON.parse(response.text || "{}") as ParsedDailyClosure;
+    } catch (aiError) {
+      if (!extractedOt?.header.isOpenTableReport) throw aiError;
+      console.warn(
+        "[parse-daily-closure] Gemini falló; usando encabezado OpenTable:",
+        aiError
+      );
+    }
 
     const rawDate = (parsed.service_date ?? "").trim();
-    const fileNameDate = extractDateFromFilename(fileName, clientTimeZone);
-    // Prioridad absoluta a la fecha explícita en el nombre del archivo (ej. 03 DICIEMBRE.pdf)
-    const serviceDate =
-      fileNameDate ||
-      (/^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : fallbackLocalDate);
+    const serviceDate = extractedOt?.header.isOpenTableReport
+      ? extractedOt.header.serviceDate || fallbackLocalDate
+      : /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+        ? rawDate
+        : fallbackLocalDate;
 
     const alimentos = normalizeMoneyAmount(parsed.alimentos);
     const bebidas = normalizeMoneyAmount(parsed.bebidas);
     const parsedTotal = normalizeMoneyAmount(parsed.total_general);
     const totalGeneral = parsedTotal > 0 ? parsedTotal : alimentos + bebidas;
-    const paxTotales = Math.max(0, Math.round(Number(parsed.pax_totales) || 0));
+    const paxTotales =
+      extractedOt?.header.isOpenTableReport &&
+      extractedOt.header.headerTotalPax !== null
+        ? extractedOt.header.headerTotalPax
+        : Math.max(0, Math.round(Number(parsed.pax_totales) || 0));
     let cancelaciones = Math.max(
       0,
       Math.round(Number(parsed.cancelaciones) || 0)
@@ -181,7 +216,17 @@ REGLAS ESTRICTAS DE LECTURA VISUAL:
       cancelaciones,
       privado,
       notas,
-      waiter_assignments: parsed.waiter_assignments ?? [],
+      waiter_assignments:
+        parsed.waiter_assignments?.length
+          ? parsed.waiter_assignments
+          : extractedOt?.deterministicReservations
+              .filter((reservation) => reservation.waiter)
+              .map((reservation) => ({
+                table_number: reservation.table_number,
+                guest_name: reservation.guest_name,
+                waiter: reservation.waiter,
+              })) ?? [],
+      is_opentable: Boolean(extractedOt?.header.isOpenTableReport),
     });
   } catch (err) {
     console.error("Error en POST /api/ai/parse-daily-closure:", err);

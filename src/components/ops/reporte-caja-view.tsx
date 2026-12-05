@@ -31,7 +31,6 @@ import {
 import { getSupabaseClient } from "@/lib/supabase";
 import { safeSupabaseWrite } from "@/lib/supabaseSafeWrite";
 import {
-  extractDateFromFilename,
   formatSafeDateEs,
   getClientTimeZone,
   getTodayInTimeZone,
@@ -70,6 +69,7 @@ const CASH_CATEGORIAS: Array<{ value: CashCategoria; label: string }> = [
   { value: "HUESPED XCARET", label: "HUÉSPED XCARET" },
   { value: "PREFERENTE", label: "PREFERENTE" },
   { value: "EXTERNO", label: "EXTERNO" },
+  { value: "CASA DE LA PLAYA", label: "CASA DE LA PLAYA" },
   { value: "CORTESIA", label: "CORTESÍA" },
   { value: "EVENTO", label: "EVENTO" },
 ];
@@ -80,6 +80,7 @@ const DEFAULT_CATEGORY_RATES: Record<CashCategoria, number> = {
   "HUESPED XCARET": 3900,
   PREFERENTE: 3900,
   EXTERNO: 3900,
+  "CASA DE LA PLAYA": 3900,
   EVENTO: 3900,
   CORTESIA: 0,
 };
@@ -104,6 +105,9 @@ function mapApiCategoria(raw: string): CashCategoria {
     .trim();
   if (norm.includes("CORTESIA")) return "CORTESIA";
   if (norm.includes("EVENTO")) return "EVENTO";
+  if (norm.includes("CASA DE LA PLAYA") || norm.includes("CDLP")) {
+    return "CASA DE LA PLAYA";
+  }
   if (norm.includes("EXTERNO")) return "EXTERNO";
   if (norm.includes("PREFERENTE")) return "PREFERENTE";
   return "HUESPED XCARET";
@@ -182,6 +186,7 @@ export function ReporteCajaView({
     reviewCount: number;
     cancelaciones: number;
     noShows: number;
+    mismatchWarning: string | null;
   } | null>(null);
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
   const loadedRef = useRef(false);
@@ -502,6 +507,7 @@ export function ReporteCajaView({
     reviewCount: number;
     cancelaciones: number;
     noShows: number;
+    mismatchWarning: string | null;
   }) {
     const {
       targetDate,
@@ -510,6 +516,7 @@ export function ReporteCajaView({
       reviewCount,
       cancelaciones,
       noShows,
+      mismatchWarning,
     } = payload;
 
     if (targetDate !== fecha) {
@@ -532,7 +539,9 @@ export function ReporteCajaView({
 
     const bannerText = `Cierre pre-llenado para ${formatFechaEs(
       targetDate
-    )} desde ${fileName}. Revisa celdas en ámbar y guarda en la nube.`;
+    )} desde ${fileName}. Revisa celdas en ámbar y guarda en la nube.${
+      mismatchWarning ? ` ${mismatchWarning}` : ""
+    }`;
     setPdfBanner(bannerText);
 
     await onAudit("daily_cash_report.pdf_loaded", null, {
@@ -563,7 +572,6 @@ export function ReporteCajaView({
       const clientDate = getTodayInTimeZone(clientTz);
       const formData = new FormData();
       formData.append("file", file);
-      formData.append("fileName", file.name);
       formData.append("categoryRates", JSON.stringify(categoryRates));
       formData.append("clientTimeZone", clientTz);
       formData.append("clientLocalDate", clientDate);
@@ -575,6 +583,7 @@ export function ReporteCajaView({
       const json = (await res.json()) as {
         error?: string;
         service_date?: string;
+        pax_mismatch_warning?: string | null;
         cancelaciones_count?: number;
         no_show_count?: number;
         reservations?: Array<{
@@ -691,9 +700,7 @@ export function ReporteCajaView({
 
       const cancelaciones = Number(json.cancelaciones_count ?? 0);
       const noShows = Number(json.no_show_count ?? 0);
-      const fileDate = extractDateFromFilename(file.name, clientTz);
       const targetDate =
-        fileDate ||
         (json.service_date && /^\d{4}-\d{2}-\d{2}$/.test(json.service_date.trim())
           ? json.service_date.trim()
           : fecha);
@@ -734,6 +741,7 @@ export function ReporteCajaView({
         reviewCount,
         cancelaciones,
         noShows,
+        mismatchWarning: json.pax_mismatch_warning ?? null,
       };
 
       if (existingSaved?.id) {
@@ -752,9 +760,7 @@ export function ReporteCajaView({
   }
 
   async function handlePreloadFromComandas() {
-    let source = comandas.filter(
-      (c) => (c.fecha || c.service_date) === fecha && (turno === c.turno || comandas.length > 0)
-    );
+    let source = comandas.filter((c) => (c.fecha || c.service_date) === fecha);
     if (source.length === 0) {
       const { data: rowsData } = await supabase
         .from("shift_comandas")
@@ -770,9 +776,18 @@ export function ReporteCajaView({
       return;
     }
 
+    let privadoCount = 0;
+    let mesaChefCount = 0;
     const mapped: CashMesaRow[] = source.map((c) => {
-      const cat: CashCategoria =
-        c.categoria === "PREFERENTE" ? "PREFERENTE" : "HUESPED XCARET";
+      const cat = mapApiCategoria(c.categoria ?? "");
+      const table = c.mesa.trim();
+      if (table.toUpperCase() === "PRIV" || table.toUpperCase() === "PRIVADO") {
+        privadoCount += 1;
+      }
+      if (table.toUpperCase() === "CHEF" || table.toUpperCase() === "MESA CHEF") {
+        mesaChefCount += 1;
+      }
+      const discount = Number(c.descuento) || 0;
       return {
         id: c.id,
         categoria: cat,
@@ -780,19 +795,28 @@ export function ReporteCajaView({
         hab: c.habitacion ?? "",
         mesa: c.mesa,
         pax: c.pax,
-        discount_percent: 0,
-        precio_manual: calculateFoodAmount(c.pax, cat, 0, categoryRates),
-        total_vino: 0,
-        concepto_bebida: "",
-        mesero: "",
-        needs_review: false,
+        discount_percent: discount,
+        precio_manual: calculateFoodAmount(c.pax, cat, discount, categoryRates),
+        total_vino: Number(c.bebida_monto) || 0,
+        concepto_bebida: [c.bebida, c.barra].filter(Boolean).join(" + "),
+        mesero: c.mesero ?? "",
+        needs_review:
+          Boolean(c.bebida || c.barra) && !(Number(c.bebida_monto) > 0),
       };
     });
 
-    setReport((prev) => ({ ...prev, mesas_data: mapped }));
+    setReport((prev) => ({
+      ...prev,
+      mesas_data: mapped,
+      cargos_extra: {
+        ...prev.cargos_extra,
+        privado: privadoCount,
+        mesa_chef: mesaChefCount,
+      },
+    }));
     onNotify(
       "info",
-      `Se sincronizaron ${mapped.length} mesas desde las comandas del turno.`
+      `Se sincronizaron ${mapped.length} mesas de ${formatFechaEs(fecha)} desde las comandas del turno.`
     );
   }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   AlertTriangle,
   CakeSlice,
@@ -138,7 +138,9 @@ export function PostresView({
 }: PostresViewProps) {
   const supabase = useMemo(() => getSupabaseClient(), []);
   const [filter, setFilter] = useState<PostresFilter>("todas");
-  const [boards, setBoards] = useState<Record<string, DessertBoardState>>({});
+  const [boardOverrides, setBoardOverrides] = useState<
+    Record<string, DessertBoardState>
+  >({});
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftMesa, setDraftMesa] = useState("");
   const [draftPax, setDraftPax] = useState(2);
@@ -170,13 +172,13 @@ export function PostresView({
     return sweetItems.length > 0 ? sweetItems : DEFAULT_HOUSE_DESSERTS;
   }, [menuItems]);
 
-  // Sincronizar boards desde shift_comandas + respaldo local
-  useEffect(() => {
+  const boards = useMemo(() => {
     const local = readLocalBoards(fecha);
     const merged: Record<string, DessertBoardState> = {};
 
     for (const c of comandas) {
-      const existing = c.dessert_board ?? local[c.id];
+      const existing =
+        boardOverrides[c.id] ?? c.dessert_board ?? local[c.id];
       if (existing && Array.isArray(existing.dishes) && existing.dishes.length > 0) {
         merged[c.id] = existing;
       } else {
@@ -197,8 +199,8 @@ export function PostresView({
       }
     }
 
-    setBoards(merged);
-  }, [comandas, configuredDesserts, fecha]);
+    return merged;
+  }, [boardOverrides, comandas, configuredDesserts, fecha]);
 
   async function persistBoard(comandaId: string, nextBoard: DessertBoardState) {
     const stamped: DessertBoardState = {
@@ -206,7 +208,7 @@ export function PostresView({
       updated_at: new Date().toISOString(),
     };
 
-    setBoards((prev) => ({ ...prev, [comandaId]: stamped }));
+    setBoardOverrides((prev) => ({ ...prev, [comandaId]: stamped }));
     writeLocalBoard(fecha, comandaId, stamped);
 
     const dateVal =

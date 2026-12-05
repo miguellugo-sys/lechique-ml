@@ -34,11 +34,13 @@ import {
 import { BrandLogos } from "@/components/brand-logos";
 import { EditorialFooter } from "@/components/editorial-footer";
 import {
+  clearLocalComandasForDate,
   normalizeComandaItem,
+  readLocalComandasForDate,
+  saveLocalComandasForDate,
   unpackShiftComandasRows,
 } from "@/lib/closureNormalizer";
 import {
-  extractDateFromFilename,
   formatSafeDateEs,
   formatTimeZoneLabel,
   getClientTimeZone,
@@ -186,7 +188,7 @@ export function ComandasWorkspace({
 
   const notify = useCallback((type: "info" | "error", message: string) => {
     setFeedback({ type, message });
-  }, []);
+  }, [setFeedback]);
 
   const recordAudit = useCallback(
     async (
@@ -219,6 +221,11 @@ export function ComandasWorkspace({
         .order("created_at", { ascending: false });
 
       if (error) {
+        const cached = readLocalComandasForDate(safeFecha).filter(
+          (comanda) =>
+            targetTurno === "todos" || comanda.turno === targetTurno
+        );
+        if (cached.length > 0) setComandas(cached);
         setFeedback({ type: "error", message: error.message });
         return;
       }
@@ -234,7 +241,22 @@ export function ComandasWorkspace({
           (targetTurno === "todos" || c.turno === targetTurno)
       );
 
-      setComandas(filteredForDate);
+      if (filteredForDate.length > 0) {
+        saveLocalComandasForDate(safeFecha, filteredForDate);
+        setComandas(filteredForDate);
+      } else {
+        const cached = readLocalComandasForDate(safeFecha).filter(
+          (comanda) =>
+            targetTurno === "todos" || comanda.turno === targetTurno
+        );
+        setComandas(cached);
+        if (cached.length > 0) {
+          setFeedback({
+            type: "info",
+            message: `Mostrando ${cached.length} comanda(s) del respaldo local para ${safeFecha}.`,
+          });
+        }
+      }
       setFeedback((prev) => (prev?.type === "error" ? null : prev));
 
       if (restrictedPax) {
@@ -244,7 +266,7 @@ export function ComandasWorkspace({
         setUpcomingComandas(upcoming);
       }
     },
-    [initialDate, restrictedPax, supabase]
+    [initialDate, restrictedPax, setComandas, setFeedback, supabase, setUpcomingComandas]
   );
 
   const reloadMenuAndAllergies = useCallback(async () => {
@@ -585,19 +607,25 @@ export function ComandasWorkspace({
   }
 
   async function handleClearAll() {
-    if (!allowDelete || comandas.length === 0) return;
-    const ids = comandas.map((c) => c.id);
+    if (!allowDelete) return;
     const { error } = await supabase
       .from("shift_comandas")
       .delete()
-      .in("id", ids);
+      .eq("fecha", fecha);
 
     if (error) {
       setFeedback({ type: "error", message: error.message });
       return;
     }
 
+    clearLocalComandasForDate(fecha);
+    try {
+      localStorage.removeItem(`lechique_dessert_board_${fecha}`);
+    } catch (storageError) {
+      console.warn("No se pudo limpiar el respaldo local de postres.", storageError);
+    }
     setSelectedComandaId(null);
+    setComandas([]);
     await recordAudit("shift_comanda.cleared_day", null, {
       fecha,
       count: comandas.length,
@@ -914,6 +942,8 @@ export function ComandasWorkspace({
         error?: string;
         service_date?: string;
         service_summary?: string;
+        header_total_groups?: number | null;
+        pdf_reported_total_pax?: number | null;
         pax_mismatch_warning?: string | null;
         reservations?: Array<{
           folio?: string;
@@ -924,6 +954,13 @@ export function ComandasWorkspace({
           table_number?: string;
           category?: string;
           room_number?: string;
+          waiter?: string;
+          discount_percent?: number;
+          bebida?: string;
+          bebida_monto?: number;
+          barra?: string;
+          vip_tags?: string[];
+          turno?: Turno;
           allergies?: string;
           celebrations?: string;
           notes?: string;
@@ -950,14 +987,12 @@ export function ComandasWorkspace({
       if (reservations.length === 0) {
         setFeedback({
           type: "error",
-          message: `No se detectaron reservaciones en "${file.name}".`,
+          message: "No se detectaron reservaciones válidas en el PDF.",
         });
         return;
       }
 
-      const fileDate = extractDateFromFilename(file.name, clientTz);
       const targetDate =
-        fileDate ||
         (geminiJson.service_date &&
         /^\d{4}-\d{2}-\d{2}$/.test(geminiJson.service_date.trim())
           ? geminiJson.service_date.trim()
@@ -974,7 +1009,6 @@ export function ComandasWorkspace({
       ).filter(
         (r) =>
           (r.fecha || r.service_date) === targetDate &&
-          r.turno === turno &&
           (r.origen === "pdf_import" ||
             r.folio.toUpperCase().startsWith("OT-") ||
             Boolean(r.pdf_nombre))
@@ -1090,16 +1124,21 @@ export function ComandasWorkspace({
         return {
           fecha: targetDate,
           service_date: targetDate,
-          turno,
+          turno: r.turno ?? norm.turno,
           folio:
             r.folio || `OT-${baseCode}-${String(idx + 1).padStart(2, "0")}`,
           mesa: mesaVal,
           table_number: mesaVal,
           hora: horaVal,
           reservation_time: horaVal,
-          categoria:
-            r.category === "PREFERENTE" ? "PREFERENTE" : "HUÉSPED XCARET",
+          categoria: r.category || "HUÉSPED XCARET",
           habitacion: roomNumber || null,
+          mesero: r.waiter || null,
+          descuento: Number(r.discount_percent) || 0,
+          bebida: r.bebida || null,
+          bebida_monto: Number(r.bebida_monto) || 0,
+          barra: r.barra || null,
+          vip_tags: r.vip_tags ?? [],
           room_number: roomNumber || null,
           celebraciones: celebrations || null,
           guest_profiles: guestProfiles,
@@ -1133,6 +1172,17 @@ export function ComandasWorkspace({
         setFeedback({ type: "error", message: error });
         return;
       }
+      const importedRows = rowsToInsert
+        .map((row) =>
+          normalizeComandaItem(row as Record<string, unknown>, targetDate)
+        )
+        .filter((row): row is ShiftComanda => row !== null);
+      const retainedRows = comandas.filter(
+        (comanda) =>
+          (comanda.fecha || comanda.service_date) === targetDate &&
+          comanda.origen !== "pdf_import"
+      );
+      saveLocalComandasForDate(targetDate, [...retainedRows, ...importedRows]);
 
       await recordAudit("shift_comanda.pdf_batch_imported", null, {
         pdf_nombre: file.name,
@@ -1147,7 +1197,8 @@ export function ComandasWorkspace({
       );
 
       setFecha(targetDate);
-      await fetchComandas(targetDate, turno);
+      setTurno("todos");
+      await fetchComandas(targetDate, "todos");
       setFeedback({
         type: "info",
         message: `Se cargaron ${count} mesas (${totalImportedPax} PAX) en ${formatSpanishDate(targetDate)} desde "${file.name}".${
@@ -1475,14 +1526,14 @@ export function ComandasWorkspace({
                 </div>
               )}
 
-              {canDeleteComanda(profile.role) && comandas.length > 0 && (
+              {canDeleteComanda(profile.role) && (
                 <button
                   type="button"
                   onClick={() => void handleClearAll()}
                   className="rounded-full border border-transparent px-3 py-2 font-mono text-[10px] uppercase tracking-wider text-slate-500 hover:text-rose-700 hover:bg-rose-50 transition-all flex items-center gap-1 cursor-pointer"
                 >
                   <Trash2 className="h-3 w-3" />
-                  <span>Limpiar turno</span>
+                  <span>LIMPIAR TURNO</span>
                 </button>
               )}
             </div>

@@ -6,8 +6,11 @@ import {
   generateWithFallback,
 } from "@/lib/geminiClient";
 import {
+  extractOpenTablePdfData,
+  matchesOpenTableHeaderTotals,
+} from "@/lib/openTableParser";
+import {
   DEFAULT_TIMEZONE,
-  extractDateFromFilename,
   getTodayInTimeZone,
 } from "@/lib/timezone";
 
@@ -33,6 +36,7 @@ export interface ParsedCashReservation {
     | "HUÉSPED XCARET"
     | "PREFERENTE"
     | "EXTERNO"
+    | "CASA DE LA PLAYA"
     | "CORTESÍA"
     | "EVENTO";
   guest_name: string;
@@ -48,10 +52,21 @@ export interface ParsedCashReservation {
   needs_review: boolean;
 }
 
+interface ParsedCashResponse {
+  service_date?: string;
+  cancelaciones_count?: number;
+  no_show_count?: number;
+  pdf_alimentos_total?: number;
+  pdf_bebidas_total?: number;
+  pdf_total_general?: number;
+  reservations?: ParsedCashReservation[];
+}
+
 const DEFAULT_CATEGORY_RATES: Record<string, number> = {
   "HUÉSPED XCARET": 3900,
   "HUESPED XCARET": 3900,
   EXTERNO: 3900,
+  "CASA DE LA PLAYA": 3900,
   PREFERENTE: 3900,
   EVENTO: 3900,
   "CORTESÍA": 0,
@@ -94,7 +109,7 @@ function normalizeEstado(raw?: string): "SENTADA" | "CANCELADA" | "NO_SHOW" {
 
 function normalizeCategoria(
   raw?: string
-): "HUÉSPED XCARET" | "PREFERENTE" | "EXTERNO" | "CORTESÍA" | "EVENTO" {
+): "HUÉSPED XCARET" | "PREFERENTE" | "EXTERNO" | "CASA DE LA PLAYA" | "CORTESÍA" | "EVENTO" {
   const v = (raw ?? "")
     .toUpperCase()
     .normalize("NFD")
@@ -102,6 +117,7 @@ function normalizeCategoria(
     .trim();
   if (v.includes("CORTESIA")) return "CORTESÍA";
   if (v.includes("EVENTO")) return "EVENTO";
+  if (v.includes("CASA DE LA PLAYA") || v.includes("CDLP")) return "CASA DE LA PLAYA";
   if (v.includes("EXTERNO")) return "EXTERNO";
   if (v.includes("PREFERENTE") || v.includes("MDC")) return "PREFERENTE";
   return "HUÉSPED XCARET";
@@ -109,39 +125,14 @@ function normalizeCategoria(
 
 export async function POST(req: NextRequest) {
   try {
-    if (!process.env.GEMINI_API_KEY) {
-      return NextResponse.json(
-        { error: "Falta configurar GEMINI_API_KEY en el servidor." },
-        { status: 500 }
-      );
-    }
-
     let pdfBase64 = "";
     let categoryRates: Record<string, number> | undefined;
-    let fileName = "";
-    let clientTimeZone = DEFAULT_TIMEZONE;
-    let clientLocalDate = "";
 
     const contentType = req.headers.get("content-type") ?? "";
     if (contentType.includes("multipart/form-data")) {
       const formData = await req.formData();
       const file = formData.get("file");
-      const rawFileName = formData.get("fileName");
       const rawRates = formData.get("categoryRates");
-      const rawTz = formData.get("clientTimeZone");
-      const rawLocalDate = formData.get("clientLocalDate");
-      if (typeof rawTz === "string" && rawTz.trim()) {
-        clientTimeZone = rawTz.trim();
-      }
-      if (typeof rawLocalDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(rawLocalDate.trim())) {
-        clientLocalDate = rawLocalDate.trim();
-      }
-      fileName =
-        typeof rawFileName === "string" && rawFileName.trim()
-          ? rawFileName.trim()
-          : file instanceof File
-            ? file.name
-            : "";
       if (typeof rawRates === "string" && rawRates.trim()) {
         try {
           categoryRates = JSON.parse(rawRates) as Record<string, number>;
@@ -157,21 +148,11 @@ export async function POST(req: NextRequest) {
       const body = (await req.json()) as {
         pdfBase64?: string;
         categoryRates?: Record<string, number>;
-        fileName?: string;
-        clientTimeZone?: string;
-        clientLocalDate?: string;
       };
       pdfBase64 = body.pdfBase64 ?? "";
       categoryRates = body.categoryRates;
-      fileName = body.fileName ?? "";
-      if (body.clientTimeZone?.trim()) {
-        clientTimeZone = body.clientTimeZone.trim();
-      }
-      if (body.clientLocalDate && /^\d{4}-\d{2}-\d{2}$/.test(body.clientLocalDate.trim())) {
-        clientLocalDate = body.clientLocalDate.trim();
-      }
     }
-    const fallbackLocalDate = clientLocalDate || getTodayInTimeZone(clientTimeZone);
+    const fallbackLocalDate = getTodayInTimeZone(DEFAULT_TIMEZONE);
 
     if (!pdfBase64) {
       return NextResponse.json(
@@ -189,13 +170,29 @@ export async function POST(req: NextRequest) {
             .join("\n")}`
         : "";
 
-    const currentYear = Number(fallbackLocalDate.slice(0, 4)) || 2026;
+    const cancunDate = getTodayInTimeZone(DEFAULT_TIMEZONE);
+    const currentYear = Number(cancunDate.slice(0, 4)) || 2026;
+    const pdfBytes = new Uint8Array(Buffer.from(pdfBase64, "base64"));
+    let extractedOt: Awaited<ReturnType<typeof extractOpenTablePdfData>> | null =
+      null;
+    try {
+      extractedOt = await extractOpenTablePdfData(pdfBytes, currentYear);
+    } catch (pdfError) {
+      console.warn("[parse-cash-opentable] Falló extracción determinista:", pdfError);
+      extractedOt = null;
+    }
+
+    const cleanedTextHint =
+      extractedOt?.header.isOpenTableReport && extractedOt.cleanedTextForAI
+        ? `\nTEXTO PRE-PROCESADO DEL PDF OPENTABLE (SIN HISTORIALES DE VISITAS PASADAS):\n${extractedOt.cleanedTextForAI.slice(0, 26000)}\n`
+        : "";
+
     const prompt = `
 Eres el sistema de auditoría y cierre de caja de Le Chique (Guía Michelin, Riviera Maya).
 Analiza este reporte PDF de cierre de OpenTable al final del servicio y extrae la fecha exacta del servicio y TODAS las reservaciones con FIDELIDAD PUNTUAL AL PDF (CERO DATOS INVENTADOS).
 
 REGLAS ESTRICTAS:
-0. "service_date": OBLIGATORIO en formato ISO "YYYY-MM-DD" (ej. "2026-12-04"). Lee ÚNICAMENTE la fecha exacta de la celda/encabezado superior FECHA: del reporte e IGNORA fechas dentro de comentarios de huéspedes. Si el PDF no especifica el año, asume ${currentYear}.
+0. "service_date": OBLIGATORIO en formato ISO "YYYY-MM-DD" (ej. "2026-12-04"). Lee ÚNICAMENTE la fecha exacta del encabezado superior de Página 1 (ej. "viernes, 4 de diciembre") o celda FECHA: del reporte e IGNORA fechas dentro de comentarios históricos de huéspedes. Si el PDF no especifica el año, asume ${currentYear}.
 1. FIDELIDAD ABSOLUTA: Si un monto, mesero, habitación o precio de bebida NO aparece en el PDF, NO lo inventes ni lo estimes. Déjalo en 0 o "" y marca "needs_review": true.
 2. "estado": clasifica cada reservación del reporte como:
    - "SENTADA" (sentada, finalizada, pagada, confirmada o activa en el servicio)
@@ -229,10 +226,13 @@ REGLAS ESTRICTAS:
    - "pdf_alimentos_total": monto total de ALIMENTO / ALIMENTOS al pie (0 si no aparece).
    - "pdf_bebidas_total": monto total de BEBIDAS al pie (0 si no aparece).
    - "pdf_total_general": monto de TOTAL GENERAL al pie (0 si no aparece).
-   - Respeta los montos exactos de cada fila sin inventar descuentos ni duplicar botellas/maridajes.${ratesText}
+   - Respeta los montos exactos de cada fila sin inventar descuentos ni duplicar botellas/maridajes.${ratesText}${cleanedTextHint}
 `;
 
-    const response = await generateWithFallback({
+    let parsed: ParsedCashResponse = { reservations: [] };
+    if (process.env.GEMINI_API_KEY) {
+      try {
+        const response = await generateWithFallback({
       contents: [
         {
           inlineData: {
@@ -310,34 +310,105 @@ REGLAS ESTRICTAS:
           ],
         },
       },
-    });
+        });
 
-    const parsed = JSON.parse(
-      response.text ||
-        '{"service_date":"","cancelaciones_count":0,"no_show_count":0,"reservations":[]}'
-    ) as {
-      service_date?: string;
-      cancelaciones_count?: number;
-      no_show_count?: number;
-      pdf_alimentos_total?: number;
-      pdf_bebidas_total?: number;
-      pdf_total_general?: number;
-      reservations?: ParsedCashReservation[];
-    };
+        parsed = JSON.parse(
+          response.text ||
+            '{"service_date":"","cancelaciones_count":0,"no_show_count":0,"reservations":[]}'
+        ) as ParsedCashResponse;
+      } catch (aiError) {
+        if (!extractedOt?.header.isOpenTableReport) throw aiError;
+        console.warn(
+          "[parse-cash-opentable] Gemini falló; usando parser determinista:",
+          aiError
+        );
+      }
+    } else if (!extractedOt?.header.isOpenTableReport) {
+      return NextResponse.json(
+        { error: "Falta configurar GEMINI_API_KEY en el servidor." },
+        { status: 500 }
+      );
+    }
 
     const rawServiceDate = (parsed.service_date ?? "").trim();
-    const fileNameDate = extractDateFromFilename(fileName, clientTimeZone);
-    const serviceDate =
-      fileNameDate ||
-      (/^\d{4}-\d{2}-\d{2}$/.test(rawServiceDate)
-        ? rawServiceDate
-        : fallbackLocalDate);
+    const isOtReport = Boolean(extractedOt?.header.isOpenTableReport);
+    const serviceDate = isOtReport
+      ? extractedOt?.header.serviceDate || fallbackLocalDate
+      : (/^\d{4}-\d{2}-\d{2}$/.test(rawServiceDate)
+          ? rawServiceDate
+          : fallbackLocalDate);
 
-    const reservations: ParsedCashReservation[] = (
-      parsed.reservations ?? []
-    ).map((r) => {
+    const detList = extractedOt?.deterministicReservations ?? [];
+    const deterministicReservations: ParsedCashReservation[] = detList.map(
+      (d) => {
+        const bevParts = [d.bebida, d.barra].filter(Boolean);
+        const items: ParsedCashBeverageItem[] = [];
+        if (d.table_number.toUpperCase() === "PRIV") {
+          items.push({
+            category: "PRIVADO",
+            description: "Privado",
+            quantity: 1,
+            amount: 500,
+          });
+        } else if (d.table_number.toUpperCase() === "CHEF") {
+          items.push({
+            category: "MESA_CHEF",
+            description: "Mesa Chef",
+            quantity: 1,
+            amount: 0,
+          });
+        }
+        if (bevParts.length > 0) {
+          items.push({
+            category: "OTRO",
+            description: bevParts.join(" + "),
+            quantity: 1,
+            amount: d.explicit_beverage_amount,
+          });
+        }
+        return {
+          estado: d.status,
+          categoria: normalizeCategoria(d.category),
+          guest_name: d.guest_name,
+          room_number: d.room_number,
+          table_number: d.table_number,
+          pax: d.pax,
+          waiter: d.waiter,
+          discount_percent: d.discount_percent,
+          food_amount: 0,
+          beverage_items: items,
+          beverage_total: d.explicit_beverage_amount,
+          beverage_concept: bevParts.join(" + "),
+          needs_review: bevParts.length > 0 && d.explicit_beverage_amount === 0,
+        };
+      }
+    );
+    const deterministicMatchesHeader =
+      extractedOt !== null &&
+      matchesOpenTableHeaderTotals(extractedOt.header, detList);
+    const parsedReservationCount = (parsed.reservations ?? []).filter(
+      (reservation) =>
+        Boolean(reservation.guest_name?.trim()) &&
+        Number(reservation.pax) > 0
+    ).length;
+    const sourceReservations: ParsedCashReservation[] =
+      deterministicMatchesHeader ||
+      parsedReservationCount === 0 ||
+      detList.length >= parsedReservationCount
+        ? deterministicReservations
+        : (parsed.reservations ?? []);
+
+    const reservations: ParsedCashReservation[] = sourceReservations
+      .map((r) => {
+      const detMatch = detList.find(
+        (d) =>
+          d.guest_name.toLowerCase() === (r.guest_name ?? "").trim().toLowerCase() ||
+          (d.table_number &&
+            d.table_number.toLowerCase() === (r.table_number ?? "").trim().toLowerCase())
+      );
       const estado = normalizeEstado(r.estado);
-      const categoria = normalizeCategoria(r.categoria);
+      const categoria = normalizeCategoria(r.categoria || detMatch?.category);
+      const tableNum = (r.table_number || detMatch?.table_number || "").trim();
       const items = (r.beverage_items ?? []).map((bi) => ({
         category: (
           [
@@ -357,13 +428,47 @@ REGLAS ESTRICTAS:
         amount: Math.max(0, Number(bi.amount) || 0),
       }));
 
+      if (
+        tableNum.toUpperCase() === "PRIV" &&
+        !items.some((i) => i.category === "PRIVADO")
+      ) {
+        items.push({
+          category: "PRIVADO",
+          description: "Privado",
+          quantity: 1,
+          amount: 500,
+        });
+      }
+      if (
+        tableNum.toUpperCase() === "CHEF" &&
+        !items.some((i) => i.category === "MESA_CHEF")
+      ) {
+        items.push({
+          category: "MESA_CHEF",
+          description: "Mesa Chef",
+          quantity: 1,
+          amount: 0,
+        });
+      }
+
       const itemsSum = items.reduce((s, i) => s + i.amount, 0);
-      const beverageTotal = Math.max(0, Number(r.beverage_total) || itemsSum);
-      const paxNum = Math.max(0, Math.round(Number(r.pax) || 0));
+      const beverageTotal = Math.max(
+        0,
+        Number(r.beverage_total) || itemsSum || detMatch?.explicit_beverage_amount || 0
+      );
+      const paxNum = Math.max(0, Math.round(Number(r.pax || detMatch?.pax) || 0));
       const discountPercent =
         categoria === "CORTESÍA"
           ? 100
-          : Math.max(0, Math.min(100, Math.round(Number(r.discount_percent) || 0)));
+          : Math.max(
+              0,
+              Math.min(
+                100,
+                Math.round(
+                  Number(r.discount_percent || detMatch?.discount_percent) || 0
+                )
+              )
+            );
       const explicitFood = Math.max(0, Number(r.food_amount) || 0);
       const rate = getRateForCategoria(categoria, categoryRates);
       const foodAmount =
@@ -373,19 +478,22 @@ REGLAS ESTRICTAS:
             ? explicitFood
             : Math.round(paxNum * rate * (1 - discountPercent / 100));
 
-      const beverageConcept = (r.beverage_concept ?? "").trim();
+      const detBevConcept = [detMatch?.bebida, detMatch?.barra]
+        .filter(Boolean)
+        .join(" + ");
+      const beverageConcept = (r.beverage_concept || detBevConcept || "").trim();
       const hasUnpricedBeverage =
-        items.some((i) => i.amount === 0) ||
+        items.some((i) => i.amount === 0 && i.category !== "MESA_CHEF") ||
         (Boolean(beverageConcept) && beverageTotal === 0);
 
       return {
         estado,
         categoria,
-        guest_name: (r.guest_name ?? "").trim(),
-        room_number: (r.room_number ?? "").trim(),
-        table_number: (r.table_number ?? "").trim(),
+        guest_name: (r.guest_name || detMatch?.guest_name || "").trim(),
+        room_number: (r.room_number || detMatch?.room_number || "").trim(),
+        table_number: tableNum,
         pax: paxNum,
-        waiter: (r.waiter ?? "").trim(),
+        waiter: (r.waiter || detMatch?.waiter || "").trim(),
         discount_percent: discountPercent,
         food_amount: foodAmount,
         beverage_items: items,
@@ -393,7 +501,30 @@ REGLAS ESTRICTAS:
         beverage_concept: beverageConcept,
         needs_review: estado === "SENTADA" && hasUnpricedBeverage,
       };
-    });
+      })
+      .filter(
+        (reservation) =>
+          reservation.guest_name.length > 0 && reservation.pax > 0
+      );
+
+    const totalPax = reservations.reduce(
+      (sum, reservation) => sum + reservation.pax,
+      0
+    );
+    const expectedGroups = extractedOt?.header.headerTotalGroups ?? null;
+    const expectedPax = extractedOt?.header.headerTotalPax ?? null;
+    const totalsMatch =
+      expectedGroups !== null &&
+      expectedPax !== null &&
+      reservations.length === expectedGroups &&
+      totalPax === expectedPax;
+    const paxMismatchWarning =
+      extractedOt?.header.isOpenTableReport &&
+      expectedGroups !== null &&
+      expectedPax !== null &&
+      !totalsMatch
+        ? `Revisa grupos/PAX: OpenTable reporta ${expectedGroups} grupos y ${expectedPax} PAX; se procesaron ${reservations.length} mesas y ${totalPax} PAX.`
+        : null;
 
     const detectedCancelled = reservations.filter(
       (r) => r.estado === "CANCELADA"
@@ -413,6 +544,10 @@ REGLAS ESTRICTAS:
 
     return NextResponse.json({
       service_date: serviceDate,
+      header_total_groups: expectedGroups,
+      pdf_reported_total_pax: expectedPax,
+      calculated_total_pax: totalPax,
+      pax_mismatch_warning: paxMismatchWarning,
       cancelaciones_count: cancelacionesCount,
       no_show_count: noShowCount,
       pdf_alimentos_total: Math.max(0, Number(parsed.pdf_alimentos_total) || 0),

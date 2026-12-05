@@ -2,51 +2,61 @@ import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import { sanitizeAllergyText } from "@/lib/allergyResolver";
 import {
-  DEFAULT_TIMEZONE,
-  extractDateFromFilename,
-  getTodayInTimeZone,
-} from "@/lib/timezone";
-import {
   formatGeminiErrorMessage,
   GeminiClientError,
   generateWithFallback,
 } from "@/lib/geminiClient";
 import {
+  extractOpenTablePdfData,
+  matchesOpenTableHeaderTotals,
+  type DeterministicOpenTableReservation,
+} from "@/lib/openTableParser";
+import {
   resolveMenuChangesWithAI,
   type ResolverAllergyTemplate,
   type ResolverMenuItem,
 } from "@/lib/resolve-menu-changes";
+import { DEFAULT_TIMEZONE, getTodayInTimeZone } from "@/lib/timezone";
 
 interface IncomingAllergyTemplate {
   keyword: string;
   changes_map: Record<string, string>;
 }
 
-interface ParsedReservation {
+interface GeminiParsedReservation {
   folio?: string;
   reservation_time: string;
   guest_name: string;
   pax: number;
   table_number?: string;
   category?: string;
+  discount_percent?: number;
   room_number?: string;
+  waiter?: string;
+  bebida?: string;
+  barra?: string;
   allergies?: string;
   celebrations?: string;
   notes?: string;
-  menu_changes?: Array<{
-    original_dish: string;
-    replacement_dish: string;
-    sort_order?: number;
-  }>;
-  guest_profiles?: Array<{
-    guest_label: string;
-    allergy: string;
-    changes: Array<{
-      sort_order: number;
-      original_dish: string;
-      replacement_dish: string;
-    }>;
-  }>;
+}
+
+interface MergedOpenTableReservation {
+  folio?: string;
+  reservation_time: string;
+  guest_name: string;
+  pax: number;
+  table_number: string;
+  category: string;
+  discount_percent: number;
+  vip_tags: string[];
+  room_number: string;
+  waiter: string;
+  bebida: string;
+  barra: string;
+  allergies: string;
+  celebrations: string;
+  notes: string;
+  explicit_beverage_amount: number;
 }
 
 function normalizeText(value: string): string {
@@ -102,37 +112,40 @@ function matchAllergiesToTemplates(
       const kw = normalizeText(t.keyword.trim());
       if (!kw) return false;
       if (normSeg.includes(kw)) return true;
-      // Coincidencia semántica básica para variantes comunes
-      if (kw === "no cerdo" && (normSeg.includes("cerdo") || normSeg.includes("pork"))) {
-        return true;
-      }
       if (
-        kw === "camaron" &&
-        (normSeg.includes("camaron") || normSeg.includes("shrimp"))
-      ) {
-        return true;
-      }
-      if (
-        kw === "no gluten" &&
+        (kw.includes("gluten") || kw.includes("celiac")) &&
         (normSeg.includes("gluten") || normSeg.includes("celiac"))
-      ) {
+      )
         return true;
-      }
       if (
-        kw === "vegetariano" &&
-        (normSeg.includes("vegetarian") || normSeg.includes("vegan"))
-      ) {
+        (kw.includes("lacteo") || kw.includes("lactosa")) &&
+        (normSeg.includes("lacteo") ||
+          normSeg.includes("lactosa") ||
+          normSeg.includes("leche") ||
+          normSeg.includes("dairy"))
+      )
         return true;
-      }
       if (
-        kw === "nada de mar" &&
+        (kw.includes("marisco") || kw.includes("crustaceo")) &&
         (normSeg.includes("marisco") ||
-          normSeg.includes("pescado") ||
-          normSeg.includes("shellfish") ||
-          normSeg.includes("seafood"))
-      ) {
+          normSeg.includes("crustaceo") ||
+          normSeg.includes("camaron") ||
+          normSeg.includes("shellfish"))
+      )
         return true;
-      }
+      if (
+        kw.includes("cerdo") &&
+        (normSeg.includes("cerdo") || normSeg.includes("pork"))
+      )
+        return true;
+      if (
+        kw.includes("nueces") &&
+        (normSeg.includes("nuez") ||
+          normSeg.includes("nueces") ||
+          normSeg.includes("frutos secos") ||
+          normSeg.includes("nuts"))
+      )
+        return true;
       return false;
     });
 
@@ -145,104 +158,80 @@ function matchAllergiesToTemplates(
     return { menu_changes: [], guest_profiles: [] };
   }
 
-  const dishChangesMap = new Map<string, string[]>();
-  const guestProfiles: Array<{
-    guest_label: string;
-    allergy: string;
-    changes: Array<{
-      sort_order: number;
-      original_dish: string;
-      replacement_dish: string;
-    }>;
-  }> = [];
+  const combinedMap = new Map<string, string>();
+  const guestProfiles = matchedTemplates.map(({ segment, tpl }, idx) => {
+    const changes = Object.entries(tpl.changes_map || {}).map(
+      ([dish, rep], cIdx) => {
+        const formattedRep = withAsteriskPrefix(rep);
+        const existing = combinedMap.get(dish);
+        if (!existing) {
+          combinedMap.set(dish, formattedRep);
+        } else if (!existing.includes(formattedRep)) {
+          combinedMap.set(dish, `${existing} / ${formattedRep}`);
+        }
+        return {
+          sort_order: cIdx + 1,
+          original_dish: dish,
+          replacement_dish: formattedRep,
+        };
+      }
+    );
 
-  matchedTemplates.forEach(({ segment, tpl }, idx) => {
-    const gpChanges: Array<{
-      sort_order: number;
-      original_dish: string;
-      replacement_dish: string;
-    }> = [];
-
-    let dishIdx = 1;
-    for (const [dishName, rep] of Object.entries(tpl.changes_map ?? {})) {
-      const cleanRep = withAsteriskPrefix(rep);
-      if (!cleanRep) continue;
-      gpChanges.push({
-        sort_order: dishIdx,
-        original_dish: dishName,
-        replacement_dish: cleanRep,
-      });
-
-      const list = dishChangesMap.get(dishName) ?? [];
-      list.push(
-        matchedTemplates.length > 1
-          ? `${cleanRep.replace(/^\*\s*/, "")} (${tpl.keyword})`
-          : cleanRep
-      );
-      dishChangesMap.set(dishName, list);
-      dishIdx += 1;
-    }
-
-    guestProfiles.push({
-      guest_label: `Comensal ${idx + 1}`,
+    return {
+      guest_label: `Huésped ${idx + 1}`,
       allergy: segment,
-      changes: gpChanges,
-    });
+      changes,
+    };
   });
 
-  const menuChanges = Array.from(dishChangesMap.entries()).map(
-    ([dishName, reps], idx) => ({
+  const menuChanges = Array.from(combinedMap.entries()).map(
+    ([original_dish, replacement_dish], idx) => ({
       sort_order: idx + 1,
-      original_dish: dishName,
-      replacement_dish:
-        reps.length > 1 ? `* ${reps.join(" / ")}` : withAsteriskPrefix(reps[0]),
+      original_dish,
+      replacement_dish,
     })
   );
 
   return { menu_changes: menuChanges, guest_profiles: guestProfiles };
 }
 
+function cleanGuestName(raw: string): string {
+  return raw
+    .replace(/^(?:sr\.?|sra\.?|mr\.?|mrs\.?|ms\.?|dr\.?|dra\.?)\s+/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function normalizeTime24(raw?: string): string {
+  const s = (raw ?? "").trim();
+  if (!s) return "18:00";
+  const ampm = s.match(/(\d{1,2}):(\d{2})\s*(a\.?\s*m\.?|p\.?\s*m\.?)/i);
+  if (ampm) {
+    let h = Number(ampm[1]);
+    const m = ampm[2];
+    const isPm = /p/i.test(ampm[3]);
+    if (isPm && h < 12) h += 12;
+    if (!isPm && h === 12) h = 0;
+    return `${String(h).padStart(2, "0")}:${m}`;
+  }
+  const hhmm = s.match(/^(\d{1,2}):(\d{2})/);
+  if (hhmm) return `${String(Number(hhmm[1])).padStart(2, "0")}:${hhmm[2]}`;
+  return "18:00";
+}
+
 export async function POST(req: NextRequest) {
   try {
-    if (!process.env.GEMINI_API_KEY) {
-      return NextResponse.json(
-        { error: "Falta configurar GEMINI_API_KEY en el servidor." },
-        { status: 500 }
-      );
-    }
-
+    let pdfBytes: Uint8Array | null = null;
     let pdfBase64 = "";
     let allergyTemplates: IncomingAllergyTemplate[] = [];
     let menuItems: ResolverMenuItem[] = [];
-    let fileName = "";
-    let clientTimeZone = DEFAULT_TIMEZONE;
-    let clientLocalDate = "";
 
     const contentType = req.headers.get("content-type") ?? "";
     if (contentType.includes("multipart/form-data")) {
       const formData = await req.formData();
       const file = formData.get("file");
-      const rawFileName = formData.get("fileName");
       const rawTemplates = formData.get("allergyTemplates");
       const rawMenu = formData.get("menuItems");
-      const rawTz = formData.get("clientTimeZone");
-      const rawLocalDate = formData.get("clientLocalDate");
-
-      if (typeof rawTz === "string" && rawTz.trim()) {
-        clientTimeZone = rawTz.trim();
-      }
-      if (
-        typeof rawLocalDate === "string" &&
-        /^\d{4}-\d{2}-\d{2}$/.test(rawLocalDate.trim())
-      ) {
-        clientLocalDate = rawLocalDate.trim();
-      }
-      fileName =
-        typeof rawFileName === "string" && rawFileName.trim()
-          ? rawFileName.trim()
-          : file instanceof File
-            ? file.name
-            : "";
       if (typeof rawTemplates === "string" && rawTemplates.trim()) {
         try {
           allergyTemplates = JSON.parse(
@@ -261,6 +250,7 @@ export async function POST(req: NextRequest) {
       }
       if (file instanceof File) {
         const arrayBuf = await file.arrayBuffer();
+        pdfBytes = new Uint8Array(arrayBuf);
         pdfBase64 = Buffer.from(arrayBuf).toString("base64");
       }
     } else {
@@ -268,33 +258,37 @@ export async function POST(req: NextRequest) {
         pdfBase64?: string;
         allergyTemplates?: IncomingAllergyTemplate[];
         menuItems?: ResolverMenuItem[];
-        fileName?: string;
-        clientTimeZone?: string;
-        clientLocalDate?: string;
       };
       pdfBase64 = body.pdfBase64 ?? "";
+      if (pdfBase64) {
+        pdfBytes = new Uint8Array(Buffer.from(pdfBase64, "base64"));
+      }
       allergyTemplates = body.allergyTemplates ?? [];
       menuItems = body.menuItems ?? [];
-      fileName = body.fileName ?? "";
-      if (body.clientTimeZone?.trim()) {
-        clientTimeZone = body.clientTimeZone.trim();
-      }
-      if (
-        body.clientLocalDate &&
-        /^\d{4}-\d{2}-\d{2}$/.test(body.clientLocalDate.trim())
-      ) {
-        clientLocalDate = body.clientLocalDate.trim();
-      }
     }
-    const fallbackLocalDate =
-      clientLocalDate || getTodayInTimeZone(clientTimeZone);
 
-    if (!pdfBase64) {
+    const fallbackLocalDate = getTodayInTimeZone(DEFAULT_TIMEZONE);
+    const currentYear = Number(fallbackLocalDate.slice(0, 4)) || 2026;
+
+    if (!pdfBase64 || !pdfBytes) {
       return NextResponse.json(
         { error: "No se recibió el archivo PDF." },
         { status: 400 }
       );
     }
+
+    // 1. Extracción determinista sobre el texto real del PDF (ignorando 100% file.name)
+    let extracted: Awaited<ReturnType<typeof extractOpenTablePdfData>> | null =
+      null;
+    try {
+      extracted = await extractOpenTablePdfData(pdfBytes, currentYear);
+    } catch (pdfErr) {
+      console.warn("[parse-opentable] Falló extracción pdfjs:", pdfErr);
+    }
+
+    const deterministicActive: DeterministicOpenTableReservation[] = (
+      extracted?.deterministicReservations ?? []
+    ).filter((r) => r.status === "SENTADA");
 
     const catalogText =
       allergyTemplates.length > 0
@@ -303,101 +297,134 @@ export async function POST(req: NextRequest) {
             .join("\n")}`
         : "";
 
-    const currentYear = Number(fallbackLocalDate.slice(0, 4)) || 2026;
-    const prompt = `
+    const headerHint = extracted?.header.serviceDate
+      ? `Fecha detectada en encabezado Página 1: ${extracted.header.serviceDate} (${extracted.header.headerTotalGroups ?? "?"} grupos, ${extracted.header.headerTotalPax ?? "?"} comensales).`
+      : `Año de referencia en Cancún: ${currentYear}.`;
+
+    const cleanedTextPromptSection = extracted?.cleanedTextForAI
+      ? `\nTEXTO PRE-PROCESADO DEL PDF (SIN HISTORIALES DE VISITAS PASADAS):\n${extracted.cleanedTextForAI.slice(0, 28000)}\n`
+      : "";
+
+    let geminiServiceDate = "";
+    let geminiSummary = "";
+    let geminiReportedTotalPax: number | null = null;
+    let geminiReservations: GeminiParsedReservation[] = [];
+
+    if (process.env.GEMINI_API_KEY) {
+      try {
+        const prompt = `
 Eres el sistema operativo de alta gastronomía de Le Chique (Guía Michelin, Riviera Maya).
-Analiza este reporte PDF real de OpenTable de Le Chique y extrae la fecha exacta del servicio y TODAS las reservaciones con precisión absoluta.
+Analiza este reporte de OpenTable de Le Chique y extrae la fecha oficial del encabezado de Página 1 y TODAS las reservaciones activas del turno.
 
-REGLAS ESTRICTAS PARA EL REPORTE OPENTABLE DE LE CHIQUE:
-0. "service_date": OBLIGATORIO en formato ISO "YYYY-MM-DD" (ej. "2026-12-04"). Lee la fecha exacta del encabezado o portada del reporte de OpenTable (ej. "Viernes, 4 de diciembre de 2026" -> "2026-12-04"). Si el PDF no especifica el año, asume ${currentYear}.
-1. Cada reserva real empieza con Hora + PAX (ej. "6:00 p.m. 2", "7:00 p.m. 2", "7:30 p.m. 4", "8:00 p.m. 2"), seguido del nombre completo del titular de la reserva y el número de mesa que aparece justo debajo/al lado (ej. "50", "51", "20", "40", "11", "14", "12", "30", "41", "21").
-   - NUNCA crees una reserva a partir de textos dentro de las notas como "*Hora:* 6:00 hrs.", fechas de creación o códigos PMS, y NUNCA dupliques reservas.
-2. "reservation_time": hora exacta (ej. "6:00 p.m.", "7:00 p.m.", "7:30 p.m.", "8:00 p.m.").
-3. "guest_name": nombre completo del titular de la reserva.
-4. "pax": SIEMPRE el número entero de comensales/personas de la reserva (generalmente entre 1 y 12, rara vez mayor).
-   - ESTRUCTURA DE COLUMNAS OPENTABLE: En el reporte PDF aparecen la hora, el número de PAX (comensales) y el número de mesa ("table_number").
-   - "table_number" es el identificador de la mesa en el plano de Le Chique (números de dos dígitos como "10", "11", "12", "14", "20", "21", "30", "40", "41", "50", "51", "52", "53", o etiquetas como "Chef", "Priv").
-   - NUNCA tomes un número de mesa ("10", "20", "30", "40", "50", etc.) como "pax", ni pongas "1" como número de mesa si en el PDF aparece "10" junto a "1" comensal ("1 PAX en Mesa 10" -> pax: 1, table_number: "10").
-5. "table_number": número o etiqueta exacta de la mesa en el plano de Le Chique (ej. "10", "11", "14", "20", "30", "40", "50", "Chef", "Priv"). Si no aparece, "".
-5b. "pdf_reported_total_pax": entero opcional si el encabezado o resumen del reporte de OpenTable indica el total de comensales/PAX del turno (ej. 32). Si no aparece explícito, omítelo o pon 0.
-6. "allergies": ÚNICAMENTE restricciones alimentarias o alergias reales que vengan bajo "Preferencias de comida y bebida" (ej. "1 no come cerdo", "1 alergia a camaron crudo", "sin gluten", "vegetariano").
-   - PROHIBIDO incluir en "allergies" notas de "PMS:", "Celebración:", "Luna de miel", "Eventos especiales", "ligas de pago", "excepción de que pague", "Waiver", "LP. AUT", "SIN ALERGIAS", "NO MENCIONA" o "N/A".
-   - Si no hay restricción alimentaria real, deja "allergies" completamente vacío ("").
-   - JAMÁS inventes ni calcules textos como "24 comensales" o "38 comensales".
-7. "celebrations": ÚNICAMENTE lo que venga bajo "Eventos especiales" o "CELEBRACIONES:" (ej. "Aniversario", "Luna de miel", "Cumpleaños"). "Luna de miel" SIEMPRE va aquí y NUNCA en "allergies". Si no hay evento especial, deja "celebrations" vacío ("").
-8. "category": "HUÉSPED XCARET" si menciona habitación ("Hab 4460", "Hab 3611") o PMS/huésped, o "PREFERENTE" si es externo/MDC.
-9. "room_number": número de habitación si aparece ("4460", "3611"), o "".
-10. "notes": ÚNICAMENTE notas administrativas ("PMS: ...", "ligas de pago", "excepción de que pague", "MDC 25%", "LP. AUT", "Waiver ok", "Pendiente waiver", etc.), NUNCA en "allergies".${catalogText}
-`;
+CONTEXTO DEL ENCABEZADO:
+${headerHint}
 
-    const response = await generateWithFallback({
-      contents: [
-        {
-          inlineData: {
-            mimeType: "application/pdf",
-            data: pdfBase64,
-          },
-        },
-        prompt,
-      ],
-      config: {
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            service_date: { type: Type.STRING },
-            service_summary: { type: Type.STRING },
-            pdf_reported_total_pax: { type: Type.INTEGER },
-            reservations: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  folio: { type: Type.STRING },
-                  reservation_time: { type: Type.STRING },
-                  guest_name: { type: Type.STRING },
-                  pax: { type: Type.INTEGER },
-                  table_number: { type: Type.STRING },
-                  category: { type: Type.STRING },
-                  room_number: { type: Type.STRING },
-                  allergies: { type: Type.STRING },
-                  celebrations: { type: Type.STRING },
-                  notes: { type: Type.STRING },
-                },
-                required: [
-                  "reservation_time",
-                  "guest_name",
-                  "pax",
-                  "table_number",
-                  "allergies",
-                  "celebrations",
-                  "category",
-                  "room_number",
-                ],
+REGLAS ESTRICTAS DE OPENTABLE LE CHIQUE:
+1. "service_date": OBLIGATORIO en formato ISO "YYYY-MM-DD". Léelo ÚNICAMENTE del encabezado superior de la Página 1 ("OpenTable <día_semana>, <día> de <mes>" y "Le Chique <día> <d> de <mes_corto>"). IGNORA cualquier "Fecha:" escrita dentro de las notas individuales de los huéspedes. Obtén el año de las fechas cortas de estatus ("Reservado DD/MM/YY", ej. "26" -> "2026", fallback ${currentYear}).
+2. CORTAR HISTORIALES ANTIGUOS: En "Notas generales", ignora cualquier bitácora de años o meses pasados ("04 mayo 26", "20/05/25", "18 Mayo 24", "2da visita", etc.). Usa SOLO el primer bloque superior correspondiente a la visita de hoy.
+3. Extrae TODAS las reservaciones activas (no canceladas ni no-show). Verifica que el conteo coincida con los grupos y comensales del encabezado:
+   - "reservation_time": hora de la reserva (ej. "5:56 p.m.", "6:00 p.m.", "7:30 p.m.").
+   - "pax": entero exacto > 0 de comensales de la mesa (NUNCA confundir con número de mesa "10", "20", "30", "40", "50").
+   - "guest_name": nombre limpio del huésped sin "Sr."/"Sra.".
+   - "table_number": mesa exacta ("10", "11", "12", "14", "20", "21", "30", "40", "41", "50", "51", "52", "53", "Priv", "Chef") o "".
+   - "allergies": desde "Preferencias de comida y bebida" + campo "Alergias:" de "Notas de la visita" (ignora "No mencionan", "Sin alergias", "N/A").
+   - "celebrations": desde "Eventos especiales", "Solicitudes del cliente" (Celebrating Anniversary/Birthday) y campo "Celebración:" (ignora "ninguna", "No mencionan").
+   - "category": "CASA DE LA PLAYA" si dice CDLP/Casa de la Playa, "EXTERNO" si Habitación dice externos, "PREFERENTE" si dice MDC 25%, o "HUÉSPED XCARET".
+   - "discount_percent": 25 si dice "MDC 25%", o 0.
+   - "room_number": número de habitación (ej. "5603", "2422", "externos") o "".
+   - "waiter": mesero de la visita actual si aparece (ej. "Ruben", "Alexis", "Antonio", "Azuri", "Martin", "Paul", "Allan", "Kike") o "".
+   - "bebida": consumo en campo "Bebida:" de la visita actual o "".
+   - "barra": consumo en campo "Barra:" de la visita actual o "".
+   - "notes": etiquetas VIP ("BLUE DIAMOND", "APAPAXOA", "SOCIOS PLATA", "DIAMANTE AZUL", "Alert the Manager", "MDC 25%"), prepagos "AUT ... $monto" y notas administrativas.${catalogText}
+${cleanedTextPromptSection}`;
+
+        const response = await generateWithFallback({
+          contents: [
+            {
+              inlineData: {
+                mimeType: "application/pdf",
+                data: pdfBase64,
               },
             },
+            prompt,
+          ],
+          config: {
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                service_date: { type: Type.STRING },
+                service_summary: { type: Type.STRING },
+                pdf_reported_total_pax: { type: Type.INTEGER },
+                reservations: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      folio: { type: Type.STRING },
+                      reservation_time: { type: Type.STRING },
+                      guest_name: { type: Type.STRING },
+                      pax: { type: Type.INTEGER },
+                      table_number: { type: Type.STRING },
+                      category: { type: Type.STRING },
+                      discount_percent: { type: Type.INTEGER },
+                      room_number: { type: Type.STRING },
+                      waiter: { type: Type.STRING },
+                      bebida: { type: Type.STRING },
+                      barra: { type: Type.STRING },
+                      allergies: { type: Type.STRING },
+                      celebrations: { type: Type.STRING },
+                      notes: { type: Type.STRING },
+                    },
+                    required: [
+                      "reservation_time",
+                      "guest_name",
+                      "pax",
+                      "table_number",
+                      "allergies",
+                      "celebrations",
+                      "category",
+                      "room_number",
+                    ],
+                  },
+                },
+              },
+              required: ["service_date", "reservations"],
+            },
           },
-          required: ["service_date", "reservations"],
-        },
-      },
-    });
+        });
 
-    const parsed = JSON.parse(
-      response.text || '{"service_date":"","reservations":[]}'
-    ) as {
-      service_date?: string;
-      service_summary?: string;
-      pdf_reported_total_pax?: number;
-      reservations?: ParsedReservation[];
-    };
+        const parsed = JSON.parse(
+          response.text || '{"service_date":"","reservations":[]}'
+        ) as {
+          service_date?: string;
+          service_summary?: string;
+          pdf_reported_total_pax?: number;
+          reservations?: GeminiParsedReservation[];
+        };
 
-    const rawServiceDate = (parsed.service_date ?? "").trim();
-    const fileNameDate = extractDateFromFilename(fileName, clientTimeZone);
-    const serviceDate =
-      fileNameDate ||
-      (/^\d{4}-\d{2}-\d{2}$/.test(rawServiceDate)
-        ? rawServiceDate
-        : fallbackLocalDate);
+        geminiServiceDate = (parsed.service_date ?? "").trim();
+        geminiSummary = parsed.service_summary ?? "";
+        geminiReportedTotalPax = Number(parsed.pdf_reported_total_pax || 0) || null;
+        geminiReservations = parsed.reservations ?? [];
+      } catch (aiErr) {
+        if (deterministicActive.length === 0) {
+          throw aiErr;
+        }
+        console.warn(
+          "[parse-opentable] Gemini falló; usando parser determinista OpenTable:",
+          aiErr
+        );
+      }
+    }
+
+    // Prioridad absoluta: Fecha del encabezado Página 1 -> Fecha Gemini -> Fecha local Cancún
+    // PROHIBIDO usar file.name
+    const serviceDate = extracted?.header.isOpenTableReport
+      ? extracted.header.serviceDate || fallbackLocalDate
+      : /^\d{4}-\d{2}-\d{2}$/.test(geminiServiceDate)
+        ? geminiServiceDate
+        : fallbackLocalDate;
 
     const VALID_LE_CHIQUE_TABLES = new Set([
       "10",
@@ -415,48 +442,164 @@ REGLAS ESTRICTAS PARA EL REPORTE OPENTABLE DE LE CHIQUE:
       "53",
     ]);
 
-    const seenRawKeys = new Set<string>();
-    const rawReservations = (parsed.reservations ?? [])
-      .map((r) => {
-        const extra = r as unknown as Record<string, unknown>;
-        let tableStr = String(
-          r.table_number ?? extra.table ?? extra.mesa ?? ""
-        ).trim();
-        let paxNum = Number(
-          r.pax ?? extra.party_size ?? extra.guests ?? extra.comensales ?? 0
+    // Decidir si la espina dorsal determinista coincide mejor con el encabezado
+    const expectedGroups = extracted?.header.headerTotalGroups ?? null;
+    const deterministicMatchesHeader =
+      extracted !== null &&
+      matchesOpenTableHeaderTotals(extracted.header, deterministicActive);
+    const geminiValidReservations = geminiReservations.filter(
+      (reservation) =>
+        cleanGuestName(reservation.guest_name ?? "").length > 0 &&
+        Number(reservation.pax) > 0
+    );
+    const geminiMatchesHeader =
+      extracted !== null &&
+      extracted.header.headerTotalGroups !== null &&
+      extracted.header.headerTotalPax !== null &&
+      geminiValidReservations.length === extracted.header.headerTotalGroups &&
+      geminiValidReservations.reduce(
+        (sum, reservation) => sum + Number(reservation.pax),
+        0
+      ) === extracted.header.headerTotalPax;
+    const useDeterministicSpine =
+      deterministicMatchesHeader ||
+      (!geminiMatchesHeader &&
+        (geminiReservations.length === 0 ||
+          deterministicActive.length >= geminiValidReservations.length));
+
+    const findDetMatch = (gName: string, table: string) => {
+      const normG = normalizeText(cleanGuestName(gName));
+      const normT = table.trim().toLowerCase();
+      return deterministicActive.find((d) => {
+        const dG = normalizeText(d.guest_name);
+        const dT = d.table_number.trim().toLowerCase();
+        return (
+          (normG && dG && (dG.includes(normG) || normG.includes(dG))) ||
+          (normT && dT && normT === dT)
         );
-
-        if (
-          /^[1-9]$/.test(tableStr) &&
-          VALID_LE_CHIQUE_TABLES.has(String(paxNum))
-        ) {
-          const swappedPax = Number(tableStr);
-          tableStr = String(paxNum);
-          paxNum = swappedPax;
-        }
-
-        const cleanName = String(
-          r.guest_name ?? extra.nombre ?? extra.huesped ?? extra.name ?? ""
-        )
-          .replace(/^(?:sr\.?|sra\.?|mr\.?|mrs\.?|ms\.?)\s+/i, "")
-          .replace(/\s+/g, " ")
-          .trim();
-
-        return {
-          ...r,
-          guest_name: cleanName,
-          pax: Number.isFinite(paxNum) ? Math.max(0, Math.round(paxNum)) : 0,
-          table_number: tableStr,
-          allergies: sanitizeAllergyText(r.allergies ?? ""),
-        };
-      })
-      .filter((r) => {
-        if (!r.guest_name && r.pax === 0) return false;
-        const key = `${r.guest_name.toLowerCase()}|${r.reservation_time}|${r.table_number}`;
-        if (seenRawKeys.has(key)) return false;
-        seenRawKeys.add(key);
-        return true;
       });
+    };
+
+    const findGeminiMatch = (det: DeterministicOpenTableReservation) => {
+      const dG = normalizeText(det.guest_name);
+      const dT = det.table_number.trim().toLowerCase();
+      return geminiReservations.find((g) => {
+        const gG = normalizeText(cleanGuestName(g.guest_name ?? ""));
+        const gT = (g.table_number ?? "").trim().toLowerCase();
+        return (
+          (dG && gG && (dG.includes(gG) || gG.includes(dG))) ||
+          (dT && gT && dT === gT)
+        );
+      });
+    };
+
+    const mergedFromSource: MergedOpenTableReservation[] = useDeterministicSpine
+      ? deterministicActive.map((det) => {
+          const gm = findGeminiMatch(det);
+          return {
+            folio: gm?.folio,
+            reservation_time: det.reservation_time || gm?.reservation_time || "18:00",
+            guest_name: det.guest_name || cleanGuestName(gm?.guest_name ?? ""),
+            pax: det.pax || Number(gm?.pax) || 2,
+            table_number: det.table_number || gm?.table_number || "",
+            category: det.category !== "HUÉSPED XCARET" ? det.category : gm?.category || det.category,
+            discount_percent: det.discount_percent || Number(gm?.discount_percent) || 0,
+            vip_tags: det.vip_tags,
+            room_number: det.room_number || gm?.room_number || "",
+            waiter: det.waiter || gm?.waiter || "",
+            bebida: det.bebida || gm?.bebida || "",
+            barra: det.barra || gm?.barra || "",
+            allergies: sanitizeAllergyText(gm?.allergies || det.allergies || ""),
+            celebrations: (gm?.celebrations || det.celebrations || "").trim(),
+            notes: [det.notes, gm?.notes ?? ""]
+              .filter(Boolean)
+              .filter((v, i, arr) => arr.indexOf(v) === i)
+              .join(" · "),
+            explicit_beverage_amount: det.explicit_beverage_amount,
+          };
+        })
+      : geminiValidReservations.map((gm) => {
+          let tableStr = String(gm.table_number ?? "").trim();
+          let paxNum =
+            parseInt(String(gm.pax ?? "").replace(/\D/g, ""), 10) || 0;
+          if (
+            /^[1-9]$/.test(tableStr) &&
+            VALID_LE_CHIQUE_TABLES.has(String(paxNum))
+          ) {
+            const swapped = Number(tableStr);
+            tableStr = String(paxNum);
+            paxNum = swapped;
+          }
+          const gClean = cleanGuestName(gm.guest_name ?? "");
+          const det = findDetMatch(gClean, tableStr);
+          return {
+            folio: gm.folio,
+            reservation_time: gm.reservation_time || det?.reservation_time || "18:00",
+            guest_name: gClean || det?.guest_name || "Mesa Reservada",
+            pax: paxNum > 0 ? paxNum : det?.pax || 2,
+            table_number: tableStr || det?.table_number || "",
+            category:
+              det?.category && det.category !== "HUÉSPED XCARET"
+                ? det.category
+                : gm.category || det?.category || "HUÉSPED XCARET",
+            discount_percent:
+              Number(gm.discount_percent) || det?.discount_percent || 0,
+            vip_tags: det?.vip_tags ?? [],
+            room_number: (gm.room_number || det?.room_number || "").trim(),
+            waiter: (gm.waiter || det?.waiter || "").trim(),
+            bebida: (gm.bebida || det?.bebida || "").trim(),
+            barra: (gm.barra || det?.barra || "").trim(),
+            allergies: sanitizeAllergyText(gm.allergies || det?.allergies || ""),
+            celebrations: (gm.celebrations || det?.celebrations || "").trim(),
+            notes: (gm.notes || det?.notes || "").trim(),
+            explicit_beverage_amount: det?.explicit_beverage_amount ?? 0,
+          };
+        });
+
+    const mergedBase: MergedOpenTableReservation[] = useDeterministicSpine
+      ? mergedFromSource
+      : [
+          ...mergedFromSource,
+          ...deterministicActive
+            .filter(
+              (det) =>
+                !mergedFromSource.some(
+                  (reservation) =>
+                    normalizeText(reservation.guest_name) ===
+                      normalizeText(det.guest_name) ||
+                    (det.table_number &&
+                      reservation.table_number.toLowerCase() ===
+                        det.table_number.toLowerCase())
+                )
+            )
+            .map((det) => ({
+              reservation_time: det.reservation_time,
+              guest_name: det.guest_name,
+              pax: det.pax,
+              table_number: det.table_number,
+              category: det.category,
+              discount_percent: det.discount_percent,
+              vip_tags: det.vip_tags,
+              room_number: det.room_number,
+              waiter: det.waiter,
+              bebida: det.bebida,
+              barra: det.barra,
+              allergies: det.allergies,
+              celebrations: det.celebrations,
+              notes: det.notes,
+              explicit_beverage_amount: det.explicit_beverage_amount,
+            })),
+        ];
+
+    const seenKeys = new Set<string>();
+    const rawReservations = mergedBase.filter((r) => {
+      if (!r.guest_name.trim() || Number(r.pax) <= 0) return false;
+      const k = `${normalizeText(r.guest_name)}|${normalizeTime24(r.reservation_time)}|${r.table_number.toLowerCase()}`;
+      if (seenKeys.has(k)) return false;
+      seenKeys.add(k);
+      return true;
+    });
+
     const resolverTemplates: ResolverAllergyTemplate[] = allergyTemplates.map(
       (t) => ({
         keyword: t.keyword,
@@ -476,41 +619,106 @@ REGLAS ESTRICTAS PARA EL REPORTE OPENTABLE DE LE CHIQUE:
       menuItems,
     });
 
+    const nowTs = Date.now();
     const enrichedReservations = rawReservations.map((r, idx) => {
-      const paxVal = Number(r.pax) || 0;
+      const paxVal = Math.max(1, Math.round(Number(r.pax) || 2));
       const tableVal = (r.table_number ?? "").trim();
       const paxReviewFlag = paxVal >= 10 && /^\d$/.test(tableVal);
+      const guestClean = r.guest_name.trim() || "Mesa Reservada";
+      const horaClean = normalizeTime24(r.reservation_time);
+      const [hh, mm] = horaClean.split(":").map(Number);
+      const turnoLower: "comida" | "cena" =
+        (hh || 18) * 60 + (mm || 0) < 17 * 60 + 30 ? "comida" : "cena";
+      const shiftUpper = turnoLower === "comida" ? "COMIDA" : "CENA";
 
-      if (!r.allergies) {
-        return {
-          ...r,
-          pax_review_flag: paxReviewFlag,
-          allergies: "",
-          menu_changes: [],
-          guest_profiles: [],
-        };
+      const allergyClean = (r.allergies ?? "").trim();
+      const allergyArray = allergyClean
+        ? allergyClean
+            .split(/\/\/|,/)
+            .map((x) => sanitizeAllergyText(x))
+            .filter(Boolean)
+        : [];
+
+      let menuChanges: Array<{
+        original_dish: string;
+        replacement_dish: string;
+        sort_order?: number;
+      }> = [];
+      let guestProfiles: Array<{
+        guest_label: string;
+        allergy: string;
+        changes: Array<{
+          sort_order: number;
+          original_dish: string;
+          replacement_dish: string;
+        }>;
+      }> = [];
+
+      if (allergyClean) {
+        const resMatch = resolvedList[idx];
+        if (
+          resMatch &&
+          (resMatch.menu_changes.length > 0 || resMatch.guest_profiles.length > 0)
+        ) {
+          menuChanges = resMatch.menu_changes;
+          guestProfiles = resMatch.guest_profiles;
+        } else {
+          const fallbackMatched = matchAllergiesToTemplates(
+            allergyClean,
+            allergyTemplates
+          );
+          menuChanges = fallbackMatched.menu_changes;
+          guestProfiles = fallbackMatched.guest_profiles;
+        }
       }
-      const resMatch = resolvedList[idx];
-      if (
-        resMatch &&
-        (resMatch.menu_changes.length > 0 || resMatch.guest_profiles.length > 0)
-      ) {
-        return {
-          ...r,
-          pax_review_flag: paxReviewFlag,
-          menu_changes: resMatch.menu_changes,
-          guest_profiles: resMatch.guest_profiles,
-        };
-      }
-      const fallbackMatched = matchAllergiesToTemplates(
-        r.allergies ?? "",
-        allergyTemplates
-      );
+
       return {
-        ...r,
+        id: `reserva-${serviceDate}-${idx + 1}-${nowTs}`,
+        folio: r.folio || `OT-${serviceDate.replaceAll("-", "").slice(2)}-${String(idx + 1).padStart(2, "0")}`,
+        fecha: serviceDate,
+        service_date: serviceDate,
+        nombre: guestClean,
+        huesped: guestClean,
+        guest_name: guestClean,
+        guestName: guestClean,
+        pax: paxVal,
+        party_size: paxVal,
+        partySize: paxVal,
+        covers: paxVal,
+        hora: horaClean,
+        time: horaClean,
+        reservation_time: horaClean,
+        turno: turnoLower,
+        shift: shiftUpper,
+        mesa: tableVal,
+        table: tableVal,
+        table_number: tableVal,
+        habitacion: r.room_number,
+        room: r.room_number,
+        room_number: r.room_number,
+        mesero: r.waiter,
+        waiter: r.waiter,
+        descuento: r.discount_percent,
+        discount_percent: r.discount_percent,
+        bebida: r.bebida,
+        bebida_monto: r.explicit_beverage_amount,
+        explicit_beverage_amount: r.explicit_beverage_amount,
+        barra: r.barra,
+        vip_tags: r.vip_tags,
+        categoria: r.category,
+        category: r.category,
+        alergias: allergyClean,
+        allergies: allergyClean,
+        alergias_limpias: allergyArray,
+        celebracion: r.celebrations,
+        celebraciones: r.celebrations,
+        celebration: r.celebrations,
+        celebrations: r.celebrations,
+        notas: r.notes,
+        notes: r.notes,
         pax_review_flag: paxReviewFlag,
-        menu_changes: fallbackMatched.menu_changes,
-        guest_profiles: fallbackMatched.guest_profiles,
+        menu_changes: menuChanges,
+        guest_profiles: guestProfiles,
       };
     });
 
@@ -518,23 +726,30 @@ REGLAS ESTRICTAS PARA EL REPORTE OPENTABLE DE LE CHIQUE:
       (acc, r) => acc + Number(r.pax || 0),
       0
     );
-    const pdfReportedTotalPax = Number(parsed.pdf_reported_total_pax || 0) || null;
+    const pdfReportedTotalPax =
+      extracted?.header.headerTotalPax ?? geminiReportedTotalPax;
     const paxMismatchWarning =
-      pdfReportedTotalPax !== null &&
-      calculatedTotalPax !== pdfReportedTotalPax
-        ? `Revisa PAX: OpenTable reporta ${pdfReportedTotalPax} PAX y se sumaron ${calculatedTotalPax}; verifica mesas con números altos.`
+      (expectedGroups !== null &&
+        enrichedReservations.length !== expectedGroups) ||
+      (pdfReportedTotalPax !== null &&
+        calculatedTotalPax !== pdfReportedTotalPax)
+        ? `Revisa grupos/PAX: OpenTable reporta ${expectedGroups ?? "?"} grupos y ${pdfReportedTotalPax ?? "?"} PAX; se procesaron ${enrichedReservations.length} mesas y ${calculatedTotalPax} PAX.`
         : null;
 
     return NextResponse.json({
       service_date: serviceDate,
-      service_summary: parsed.service_summary,
+      service_summary: geminiSummary,
+      header_total_groups: extracted?.header.headerTotalGroups ?? null,
       pdf_reported_total_pax: pdfReportedTotalPax,
       calculated_total_pax: calculatedTotalPax,
       pax_mismatch_warning: paxMismatchWarning,
+      comandas: enrichedReservations,
+      comandas_data: enrichedReservations,
+      reservas: enrichedReservations,
       reservations: enrichedReservations,
     });
   } catch (error) {
-    console.error("Error en parse-opentable con Gemini:", error);
+    console.error("Error en parse-opentable:", error);
     const status = error instanceof GeminiClientError ? error.status : 500;
     return NextResponse.json(
       {

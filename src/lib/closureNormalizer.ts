@@ -431,6 +431,7 @@ export function normalizeComandaItem(
   if (!huesped && pax === 0) {
     return null;
   }
+  const finalHuesped = huesped || "Mesa Reservada";
 
   const hora = normalizeReservationTime(
     str(
@@ -467,10 +468,20 @@ export function normalizeComandaItem(
     ) || null;
 
   const turno = inferTurnoFromTime(hora, str(row.turno, p?.turno));
+  const discountRaw =
+    row.descuento ?? row.discount_percent ?? p?.descuento ?? p?.discount_percent;
+  const descuento =
+    discountRaw === null || discountRaw === undefined || discountRaw === ""
+      ? null
+      : Math.max(0, Math.min(100, Math.round(Number(discountRaw) || 0)));
+  const vipTagsRaw = row.vip_tags ?? p?.vip_tags;
+  const vip_tags = Array.isArray(vipTagsRaw)
+    ? vipTagsRaw.filter((tag): tag is string => typeof tag === "string")
+    : [];
 
   const catRaw = str(row.categoria, row.category, p?.categoria).toUpperCase();
   const categoria: ShiftComanda["categoria"] =
-    catRaw === "PREFERENTE" ? "PREFERENTE" : "HUÉSPED XCARET";
+    catRaw || "HUÉSPED XCARET";
 
   const estadoRaw = str(row.estado, p?.estado);
   const estado: ComandaEstado =
@@ -542,6 +553,15 @@ export function normalizeComandaItem(
     hora,
     categoria,
     habitacion,
+    mesero: str(row.mesero, row.waiter, p?.mesero, p?.waiter) || null,
+    descuento,
+    bebida: str(row.bebida, p?.bebida) || null,
+    bebida_monto: Math.max(
+      0,
+      Number(row.bebida_monto ?? p?.bebida_monto ?? p?.explicit_beverage_amount) || 0
+    ),
+    barra: str(row.barra, p?.barra) || null,
+    vip_tags,
     celebraciones:
       str(
         row.celebration,
@@ -559,9 +579,8 @@ export function normalizeComandaItem(
       firstPositiveOrZero(row.cambios_aplicados, p?.cambios_aplicados)
     ),
     sustituciones: { ...menuChanges, ...sustituciones },
-    huesped,
-    pax,
-    mesero: str(row.mesero, row.waiter, p?.mesero) || null,
+    huesped: finalHuesped,
+    pax: pax > 0 ? pax : 2,
     estado,
     origen,
     pdf_url: str(row.pdf_url, p?.pdf_url) || null,
@@ -668,4 +687,43 @@ export function unpackShiftComandasRows(
   }
 
   return out;
+}
+
+const LOCAL_COMANDAS_PREFIX = "lechique_comandas_v2_";
+
+export function saveLocalComandasForDate(
+  date: string,
+  rows: ShiftComanda[]
+): void {
+  if (typeof window === "undefined" || !date) return;
+  try {
+    localStorage.setItem(`${LOCAL_COMANDAS_PREFIX}${date}`, JSON.stringify(rows));
+  } catch {
+    // Ignorar errores de almacenamiento
+  }
+}
+
+export function readLocalComandasForDate(date: string): ShiftComanda[] {
+  if (typeof window === "undefined" || !date) return [];
+  try {
+    const raw = localStorage.getItem(`${LOCAL_COMANDAS_PREFIX}${date}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return unpackShiftComandasRows(
+      parsed as Array<Record<string, unknown>>,
+      date
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function clearLocalComandasForDate(date: string): void {
+  if (typeof window === "undefined" || !date) return;
+  try {
+    localStorage.removeItem(`${LOCAL_COMANDAS_PREFIX}${date}`);
+  } catch {
+    // Ignorar errores de almacenamiento
+  }
 }

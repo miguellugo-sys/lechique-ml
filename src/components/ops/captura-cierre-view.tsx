@@ -10,6 +10,7 @@ import {
   Minus,
   Plus,
   Printer,
+  RefreshCw,
   Save,
   Trash2,
   X,
@@ -23,7 +24,6 @@ import {
 } from "@/lib/closureNormalizer";
 import { compressEvidenceImage } from "@/lib/imageCompression";
 import {
-  extractDateFromFilename,
   formatShortDateEs,
   getClientTimeZone,
   getTodayInTimeZone,
@@ -254,9 +254,17 @@ export function CapturaCierreView({
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [preparingPrint, setPreparingPrint] = useState(false);
   const [logoDataUrl, setLogoDataUrl] = useState<string>("/logos/lechique.png");
-  const [printComandas, setPrintComandas] = useState<
-    Array<ShiftComanda & { resolvedWaiter?: string }>
-  >(comandas);
+  const [syncedPrintComandas, setPrintComandas] = useState<ShiftComanda[]>([]);
+  const printComandas = useMemo(() => {
+    const syncedForDate = syncedPrintComandas.filter(
+      (comanda) => (comanda.fecha || comanda.service_date) === closure.fecha
+    );
+    return syncedForDate.length > 0
+      ? syncedForDate
+      : comandas.filter(
+          (comanda) => (comanda.fecha || comanda.service_date) === closure.fecha
+        );
+  }, [comandas, closure.fecha, syncedPrintComandas]);
   const printSectionRef = useRef<HTMLDivElement | null>(null);
   const skipNextLoadForDateRef = useRef<string | null>(null);
   const draftHydratedForDateRef = useRef<string | null>(null);
@@ -457,6 +465,166 @@ export function CapturaCierreView({
     return { alimentosNeto, bebidasNeto, ventaTotal, ticketPromedio };
   }, [closure, privadoExtra, totalGeneralOverride]);
 
+  async function handleSyncComandas() {
+    let rows = comandas.filter(
+      (comanda) => (comanda.fecha || comanda.service_date) === closure.fecha
+    );
+    if (rows.length === 0) {
+      const { data, error } = await supabase
+        .from("shift_comandas")
+        .select("*")
+        .limit(500);
+      if (error) {
+        onNotify("error", error.message);
+        return;
+      }
+      rows = unpackShiftComandasRows(
+        (data as Array<Record<string, unknown>>) ?? [],
+        closure.fecha
+      ).filter(
+        (comanda) => (comanda.fecha || comanda.service_date) === closure.fecha
+      );
+    }
+
+    setPrintComandas(rows);
+    const pax = rows.reduce((total, comanda) => total + (Number(comanda.pax) || 0), 0);
+    setClosure((prev) => ({ ...prev, comensales_pax: pax }));
+    onNotify(
+      rows.length > 0 ? "info" : "error",
+      rows.length > 0
+        ? `Se sincronizaron ${rows.length} mesas (${pax} PAX) para ${closure.fecha}.`
+        : `No hay mesas guardadas para ${closure.fecha}.`
+    );
+  }
+
+  async function importOpenTableReservations(file: File, targetDate: string) {
+    const formData = new FormData();
+    formData.append("file", file);
+    const response = await fetch("/api/ai/parse-opentable", {
+      method: "POST",
+      body: formData,
+    });
+    const parsed = (await response.json()) as {
+      error?: string;
+      service_date?: string;
+      reservations?: Array<{
+        folio?: string;
+        guest_name?: string;
+        pax?: number;
+        table_number?: string;
+        reservation_time?: string;
+        turno?: ShiftComanda["turno"];
+        category?: string;
+        room_number?: string;
+        waiter?: string;
+        discount_percent?: number;
+        bebida?: string;
+        bebida_monto?: number;
+        barra?: string;
+        vip_tags?: string[];
+        allergies?: string;
+        alergias_limpias?: string[];
+        celebrations?: string;
+        notes?: string;
+      }>;
+    };
+    if (!response.ok) {
+      throw new Error(parsed.error ?? "No se pudo analizar el PDF OpenTable.");
+    }
+
+    const reservations = (parsed.reservations ?? []).filter(
+      (reservation) =>
+        Boolean(reservation.guest_name?.trim()) &&
+        Number(reservation.pax) > 0
+    );
+    if (reservations.length === 0) return 0;
+
+    const { data: existingRows, error: existingError } = await supabase
+      .from("shift_comandas")
+      .select("*")
+      .limit(500);
+    if (existingError) throw new Error(existingError.message);
+
+    const previousImports = unpackShiftComandasRows(
+      (existingRows as Array<Record<string, unknown>>) ?? [],
+      targetDate
+    ).filter(
+      (reservation) =>
+        reservation.fecha === targetDate && reservation.origen === "pdf_import"
+    );
+    if (
+      previousImports.length > 0 &&
+      !window.confirm(
+        `Ya existen ${previousImports.length} reservas OpenTable para ${targetDate}. ¿Deseas reemplazarlas?`
+      )
+    ) {
+      return 0;
+    }
+    if (previousImports.length > 0) {
+      const { error } = await supabase
+        .from("shift_comandas")
+        .delete()
+        .in(
+          "id",
+          previousImports.map((reservation) => reservation.id)
+        );
+      if (error) throw new Error(error.message);
+    }
+
+    const rows = reservations.map((reservation, index) => {
+      const hora = reservation.reservation_time || "18:00";
+      const turno =
+        reservation.turno ??
+        (Number(hora.slice(0, 2)) < 17 || hora.startsWith("16")
+          ? "comida"
+          : "cena");
+      const row = {
+        fecha: targetDate,
+        service_date: targetDate,
+        turno,
+        folio: reservation.folio || `OT-${targetDate.replaceAll("-", "").slice(2)}-${String(index + 1).padStart(2, "0")}`,
+        mesa: reservation.table_number || "S/M",
+        huesped: reservation.guest_name!.trim(),
+        hora,
+        categoria: reservation.category || "HUÉSPED XCARET",
+        habitacion: reservation.room_number || null,
+        mesero: reservation.waiter || null,
+        descuento: Number(reservation.discount_percent) || 0,
+        bebida: reservation.bebida || null,
+        bebida_monto: Number(reservation.bebida_monto) || 0,
+        barra: reservation.barra || null,
+        vip_tags: reservation.vip_tags ?? [],
+        celebraciones: reservation.celebrations || null,
+        alergias_limpias:
+          reservation.alergias_limpias ??
+          (reservation.allergies ? [reservation.allergies] : []),
+        pax: Math.round(Number(reservation.pax)),
+        estado: "pendiente",
+        origen: "pdf_import",
+        pdf_nombre: file.name,
+        notas: reservation.notes || null,
+        created_by: profile.id,
+        updated_by: profile.id,
+      };
+      return { ...row, payload: row };
+    });
+    const { error } = await safeSupabaseWrite(supabase, {
+      table: "shift_comandas",
+      operation: "insert",
+      payload: rows,
+      select: "id",
+    });
+    if (error) throw new Error(error);
+
+    setPrintComandas(
+      unpackShiftComandasRows(
+        rows as unknown as Array<Record<string, unknown>>,
+        targetDate
+      )
+    );
+    return rows.length;
+  }
+
   async function handlePdfAutocomplete(file: File | null) {
     if (!file) return;
     setUploadingPdf(true);
@@ -467,7 +635,6 @@ export function CapturaCierreView({
       const clientDate = getTodayInTimeZone(clientTz);
       const formData = new FormData();
       formData.append("file", file);
-      formData.append("fileName", file.name);
       formData.append("clientTimeZone", clientTz);
       formData.append("clientLocalDate", clientDate);
       const res = await fetch("/api/ai/parse-daily-closure", {
@@ -484,6 +651,7 @@ export function CapturaCierreView({
         cancelaciones?: number;
         privado?: number;
         notas?: string;
+        is_opentable?: boolean;
         waiter_assignments?: WaiterAssignment[];
       };
 
@@ -494,12 +662,14 @@ export function CapturaCierreView({
         return;
       }
 
-      const fileDate = extractDateFromFilename(file.name, clientTz);
       const targetDate =
-        fileDate ||
         (json.service_date && /^\d{4}-\d{2}-\d{2}$/.test(json.service_date)
           ? json.service_date
           : closure.fecha);
+
+      if (json.is_opentable) {
+        await importOpenTableReservations(file, targetDate);
+      }
 
       if (targetDate !== closure.fecha) {
         skipNextLoadForDateRef.current = targetDate;
@@ -541,7 +711,7 @@ export function CapturaCierreView({
           .join(" · ") || prev.bitacora,
       }));
 
-      const okMsg = `Cierre cargado desde "${file.name}" para ${targetDate} (PAX: ${paxTotales}, Alimentos: $${alimentos.toLocaleString(
+      const okMsg = `Cierre cargado para ${targetDate} (PAX: ${paxTotales}, Alimentos: $${alimentos.toLocaleString(
         "es-MX"
       )}, Bebidas: $${bebidas.toLocaleString(
         "es-MX"
@@ -942,6 +1112,14 @@ export function CapturaCierreView({
               }}
             />
           </label>
+          <button
+            type="button"
+            onClick={() => void handleSyncComandas()}
+            className="rounded-full border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-4 py-1.5 font-mono text-xs font-semibold uppercase tracking-wide hover:bg-[#EFECE4] transition-all inline-flex items-center gap-2 cursor-pointer"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            <span>Sincronizar mesas</span>
+          </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -1478,17 +1656,29 @@ export function CapturaCierreView({
               <th className="border border-[#18181B] px-2 py-1.5 text-left w-[13%]">
                 MESA / HORA
               </th>
-              <th className="border border-[#18181B] px-2 py-1.5 text-left w-[22%]">
+              <th className="border border-[#18181B] px-2 py-1.5 text-left w-[15%]">
                 HUÉSPED
               </th>
-              <th className="border border-[#18181B] px-2 py-1.5 text-center w-[7%]">
+              <th className="border border-[#18181B] px-2 py-1.5 text-center w-[8%]">
+                HAB.
+              </th>
+              <th className="border border-[#18181B] px-2 py-1.5 text-center w-[5%]">
                 PAX
               </th>
-              <th className="border border-[#18181B] px-2 py-1.5 text-left w-[22%]">
-                OPERACIÓN
+              <th className="border border-[#18181B] px-2 py-1.5 text-center w-[6%]">
+                DESC.
               </th>
-              <th className="border border-[#18181B] px-2 py-1.5 text-left w-[36%]">
-                CELEBRACIONES Y COMENTARIOS
+              <th className="border border-[#18181B] px-2 py-1.5 text-right w-[10%]">
+                ALIMENTOS
+              </th>
+              <th className="border border-[#18181B] px-2 py-1.5 text-left w-[15%]">
+                CONCEPTO BEBIDA
+              </th>
+              <th className="border border-[#18181B] px-2 py-1.5 text-left w-[9%]">
+                MESERO
+              </th>
+              <th className="border border-[#18181B] px-2 py-1.5 text-left w-[19%]">
+                CELEBRACIONES / COMENTARIOS
               </th>
             </tr>
           </thead>
@@ -1496,7 +1686,7 @@ export function CapturaCierreView({
             {printComandas.length === 0 ? (
               <tr>
                 <td
-                  colSpan={5}
+                  colSpan={9}
                   className="border border-[#E4E4E7] px-2 py-3 text-center text-neutral-500"
                 >
                   Sin mesas registradas para {formatDmy(closure.fecha)}.
@@ -1529,6 +1719,19 @@ export function CapturaCierreView({
                 const waiterName = capitalizeWaiterName(
                   rawExtra.resolvedWaiter || c.mesero || ""
                 );
+                const discountPercent = Math.max(
+                  0,
+                  Math.min(100, Number(c.descuento) || 0)
+                );
+                const foodAmount =
+                  c.categoria?.toUpperCase() === "CORTESÍA"
+                    ? 0
+                    : Math.round(
+                        c.pax * 3900 * (1 - discountPercent / 100)
+                      );
+                const beverageConcept = [c.bebida, c.barra]
+                  .filter(Boolean)
+                  .join(" + ");
 
                 return (
                   <tr
@@ -1544,21 +1747,38 @@ export function CapturaCierreView({
                     <td className="border border-[#E4E4E7] px-2 py-1.5 align-top font-bold text-[9.5pt] text-[#18181B]">
                       {c.huesped}
                     </td>
+                    <td className="border border-[#E4E4E7] px-2 py-1.5 align-top text-center font-mono">
+                      {c.habitacion || ""}
+                    </td>
                     <td className="border border-[#E4E4E7] px-2 py-1.5 align-top text-center font-mono font-bold text-[#18181B]">
                       {c.pax}
                     </td>
-                    <td className="border border-[#E4E4E7] px-2 py-1.5 align-top space-y-0.5">
-                      <p>Mesero: {waiterName}</p>
-                      {obsText && (
-                        <p className="text-[#B91C1C] font-bold">
-                          Obs: {obsText}
-                        </p>
+                    <td className="border border-[#E4E4E7] px-2 py-1.5 align-top text-center font-mono">
+                      {discountPercent}%
+                    </td>
+                    <td className="border border-[#E4E4E7] px-2 py-1.5 align-top text-right font-mono">
+                      {formatMoney(foodAmount)}
+                    </td>
+                    <td className="border border-[#E4E4E7] px-2 py-1.5 align-top">
+                      {beverageConcept}
+                      {Number(c.bebida_monto) > 0 && (
+                        <span className="block font-mono">
+                          {formatMoney(Number(c.bebida_monto))}
+                        </span>
                       )}
+                    </td>
+                    <td className="border border-[#E4E4E7] px-2 py-1.5 align-top">
+                      {waiterName}
                     </td>
                     <td className="border border-[#E4E4E7] px-2 py-1.5 align-top space-y-0.5">
                       {celeb && (
                         <p className="text-[#92400E] font-bold">
                           Celeb: {celeb}
+                        </p>
+                      )}
+                      {obsText && (
+                        <p className="text-[#B91C1C] font-bold">
+                          Obs: {obsText}
                         </p>
                       )}
                       {comentarios && <p>Comentarios: {comentarios}</p>}
