@@ -415,26 +415,48 @@ REGLAS ESTRICTAS PARA EL REPORTE OPENTABLE DE LE CHIQUE:
       "53",
     ]);
 
-    const rawReservations = (parsed.reservations ?? []).map((r) => {
-      let tableStr = String(r.table_number ?? "").trim();
-      let paxNum = Number(r.pax ?? 0);
+    const seenRawKeys = new Set<string>();
+    const rawReservations = (parsed.reservations ?? [])
+      .map((r) => {
+        const extra = r as unknown as Record<string, unknown>;
+        let tableStr = String(
+          r.table_number ?? extra.table ?? extra.mesa ?? ""
+        ).trim();
+        let paxNum = Number(
+          r.pax ?? extra.party_size ?? extra.guests ?? extra.comensales ?? 0
+        );
 
-      if (
-        /^[1-9]$/.test(tableStr) &&
-        VALID_LE_CHIQUE_TABLES.has(String(paxNum))
-      ) {
-        const swappedPax = Number(tableStr);
-        tableStr = String(paxNum);
-        paxNum = swappedPax;
-      }
+        if (
+          /^[1-9]$/.test(tableStr) &&
+          VALID_LE_CHIQUE_TABLES.has(String(paxNum))
+        ) {
+          const swappedPax = Number(tableStr);
+          tableStr = String(paxNum);
+          paxNum = swappedPax;
+        }
 
-      return {
-        ...r,
-        pax: paxNum,
-        table_number: tableStr,
-        allergies: sanitizeAllergyText(r.allergies ?? ""),
-      };
-    });
+        const cleanName = String(
+          r.guest_name ?? extra.nombre ?? extra.huesped ?? extra.name ?? ""
+        )
+          .replace(/^(?:sr\.?|sra\.?|mr\.?|mrs\.?|ms\.?)\s+/i, "")
+          .replace(/\s+/g, " ")
+          .trim();
+
+        return {
+          ...r,
+          guest_name: cleanName,
+          pax: Number.isFinite(paxNum) ? Math.max(0, Math.round(paxNum)) : 0,
+          table_number: tableStr,
+          allergies: sanitizeAllergyText(r.allergies ?? ""),
+        };
+      })
+      .filter((r) => {
+        if (!r.guest_name && r.pax === 0) return false;
+        const key = `${r.guest_name.toLowerCase()}|${r.reservation_time}|${r.table_number}`;
+        if (seenRawKeys.has(key)) return false;
+        seenRawKeys.add(key);
+        return true;
+      });
     const resolverTemplates: ResolverAllergyTemplate[] = allergyTemplates.map(
       (t) => ({
         keyword: t.keyword,

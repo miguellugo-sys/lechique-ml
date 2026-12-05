@@ -18,6 +18,7 @@ import { sanitizeAllergyList, sanitizeAllergyText } from "@/lib/allergyResolver"
 import {
   normalizeClosureRow,
   pickBestClosureForDate,
+  unpackShiftComandasRows,
   type NormalizedClosure,
 } from "@/lib/closureNormalizer";
 import { compressEvidenceImage } from "@/lib/imageCompression";
@@ -364,7 +365,26 @@ export function CapturaCierreView({
         setPrivadoExtra(best.privado);
         setTotalGeneralOverride(best.total > 0 ? best.total : null);
       } else {
-        setClosure(emptyClosure(targetFecha));
+        let detectedPax = comandas
+          .filter((c) => (c.fecha || c.service_date) === targetFecha)
+          .reduce((sum, c) => sum + (Number(c.pax) || 0), 0);
+        if (detectedPax === 0) {
+          const { data: shiftRows } = await supabase
+            .from("shift_comandas")
+            .select("*")
+            .limit(500);
+          if (!active) return;
+          detectedPax = unpackShiftComandasRows(
+            (shiftRows as Array<Record<string, unknown>>) ?? [],
+            targetFecha
+          )
+            .filter((c) => (c.fecha || c.service_date) === targetFecha)
+            .reduce((sum, c) => sum + (Number(c.pax) || 0), 0);
+        }
+        setClosure({
+          ...emptyClosure(targetFecha),
+          comensales_pax: detectedPax,
+        });
         setLoadedClosureId(null);
         setLoadedClosureDate(null);
       }

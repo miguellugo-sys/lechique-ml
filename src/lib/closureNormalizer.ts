@@ -322,10 +322,66 @@ export function normalizeComandaRow(
   };
 }
 
-export function normalizeShiftComanda(
+function cleanGuestPrefix(name: string): string {
+  return name
+    .replace(/^(?:sr\.?|sra\.?|mr\.?|mrs\.?|ms\.?)\s+/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function parsePaxNumber(raw: unknown): number {
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    return Math.max(0, Math.round(raw));
+  }
+  if (typeof raw === "string") {
+    const match = raw.match(/\d+/);
+    if (match) return Math.max(0, Number(match[0]) || 0);
+  }
+  return 0;
+}
+
+function normalizeReservationTime(raw: unknown, fallback = "18:00"): string {
+  const s = typeof raw === "string" ? raw.trim() : "";
+  if (!s) return fallback;
+  const ampm = s.match(/(\d{1,2}):(\d{2})\s*(a\.?\s*m\.?|p\.?\s*m\.?)/i);
+  if (ampm) {
+    let h = Number(ampm[1]);
+    const m = ampm[2];
+    const isPm = /p/i.test(ampm[3]);
+    if (isPm && h < 12) h += 12;
+    if (!isPm && h === 12) h = 0;
+    return `${String(h).padStart(2, "0")}:${m}`;
+  }
+  const hhmm = s.match(/^(\d{1,2}):(\d{2})/);
+  if (hhmm) {
+    return `${String(Number(hhmm[1])).padStart(2, "0")}:${hhmm[2]}`;
+  }
+  return s;
+}
+
+function inferTurnoFromTime(hora: string, explicit?: string): Turno {
+  if (
+    explicit === "comida" ||
+    explicit === "cena" ||
+    explicit === "evento_privado"
+  ) {
+    return explicit;
+  }
+  const up = (explicit ?? "").toUpperCase();
+  if (up === "COMIDA") return "comida";
+  if (up === "CENA") return "cena";
+  const m = hora.match(/^(\d{1,2}):(\d{2})/);
+  if (m) {
+    const mins = Number(m[1]) * 60 + Number(m[2]);
+    return mins < 17 * 60 + 30 ? "comida" : "cena";
+  }
+  return "cena";
+}
+
+export function normalizeComandaItem(
   row: Record<string, unknown>,
   fallbackDate = ""
-): ShiftComanda {
+): ShiftComanda | null {
   const p =
     row.payload && typeof row.payload === "object"
       ? (row.payload as Record<string, unknown>)
@@ -347,45 +403,70 @@ export function normalizeShiftComanda(
     return "";
   };
 
-  const huesped = str(
-    row.huesped,
+  const rawGuest = str(
     row.guest_name,
+    row.guestName,
     row.nombre,
     row.nombre_huesped,
-    p?.huesped,
-    p?.guest_name
+    row.huesped,
+    row.name,
+    p?.guest_name,
+    p?.nombre,
+    p?.huesped
   );
+  const cleanedGuest = cleanGuestPrefix(rawGuest);
+  const huesped =
+    cleanedGuest.toUpperCase() === "HUÉSPED XCARET" ? "" : cleanedGuest;
 
-  const paxRaw = firstPositiveOrZero(
-    row.pax,
-    row.party_size,
-    row.comensales,
-    p?.pax,
-    p?.party_size
-  );
+  const pax =
+    parsePaxNumber(row.pax) ||
+    parsePaxNumber(row.party_size) ||
+    parsePaxNumber(row.partySize) ||
+    parsePaxNumber(row.guests) ||
+    parsePaxNumber(row.comensales) ||
+    parsePaxNumber(p?.pax) ||
+    parsePaxNumber(p?.party_size);
 
-  const mesa =
+  // Descartar filas fantasma completamente vacías
+  if (!huesped && pax === 0) {
+    return null;
+  }
+
+  const hora = normalizeReservationTime(
     str(
-      row.mesa,
-      row.table_number,
-      row.numero_mesa,
-      p?.mesa,
-      p?.table_number
-    ) || "S/M";
-
-  const hora =
-    str(
+      row.time,
       row.hora,
       row.reservation_time,
-      row.time,
       row.horario,
+      p?.time,
       p?.hora,
       p?.reservation_time
-    ) || "20:00";
+    ),
+    "18:00"
+  );
 
-  const turnoRaw = str(row.turno, p?.turno);
-  const turno: Turno =
-    turnoRaw === "comida" || turnoRaw === "evento_privado" ? turnoRaw : "cena";
+  const mesa = str(
+    row.table,
+    row.mesa,
+    row.table_number,
+    row.numero_mesa,
+    p?.table,
+    p?.mesa,
+    p?.table_number
+  );
+
+  const habitacion =
+    str(
+      row.room,
+      row.habitacion,
+      row.hab,
+      row.room_number,
+      p?.room,
+      p?.habitacion,
+      p?.room_number
+    ) || null;
+
+  const turno = inferTurnoFromTime(hora, str(row.turno, p?.turno));
 
   const catRaw = str(row.categoria, row.category, p?.categoria).toUpperCase();
   const categoria: ShiftComanda["categoria"] =
@@ -403,7 +484,14 @@ export function normalizeShiftComanda(
   const origen: ShiftComanda["origen"] =
     origenRaw === "pdf_import" ? "pdf_import" : "manual";
 
-  const rawAlergiasStr = str(row.alergias, row.allergies, p?.alergias);
+  const rawAlergiasStr = str(
+    row.allergies,
+    row.alergias,
+    row.dietary,
+    row.restricciones,
+    p?.allergies,
+    p?.alergias
+  );
   const alergiasLimpias = Array.isArray(row.alergias_limpias)
     ? (row.alergias_limpias as string[])
     : Array.isArray(p?.alergias_limpias)
@@ -445,16 +533,26 @@ export function normalizeShiftComanda(
         : null;
 
   return {
-    id: String(row.id ?? ""),
+    id: String(row.id ?? `${dateVal}-${huesped}-${hora}-${mesa}`),
     fecha: dateVal,
     service_date: dateVal,
     turno,
     folio: str(row.folio, p?.folio),
-    mesa,
+    mesa: mesa || "S/M",
     hora,
     categoria,
-    habitacion: str(row.habitacion, row.room_number, p?.habitacion) || null,
-    celebraciones: str(row.celebraciones, row.celebrations, p?.celebraciones) || null,
+    habitacion,
+    celebraciones:
+      str(
+        row.celebration,
+        row.celebracion,
+        row.celebraciones,
+        row.celebrations,
+        row.occasion,
+        row.vip,
+        p?.celebraciones,
+        p?.celebrations
+      ) || null,
     guest_profiles: guestProfiles,
     alergias_limpias: alergiasLimpias,
     cambios_aplicados: Math.round(
@@ -462,17 +560,112 @@ export function normalizeShiftComanda(
     ),
     sustituciones: { ...menuChanges, ...sustituciones },
     huesped,
-    pax: Math.round(paxRaw),
+    pax,
     mesero: str(row.mesero, row.waiter, p?.mesero) || null,
     estado,
     origen,
     pdf_url: str(row.pdf_url, p?.pdf_url) || null,
     pdf_nombre: str(row.pdf_nombre, p?.pdf_nombre) || null,
-    notas: str(row.notas, row.notes, p?.notas) || null,
+    notas:
+      str(row.notes, row.notas, row.observaciones, p?.notas, p?.notes) || null,
     dessert_board: dessertBoard,
     created_by: str(row.created_by) || null,
     updated_by: str(row.updated_by) || null,
     created_at: String(row.created_at ?? ""),
     updated_at: String(row.updated_at ?? ""),
   };
+}
+
+export function normalizeShiftComanda(
+  row: Record<string, unknown>,
+  fallbackDate = ""
+): ShiftComanda {
+  return (
+    normalizeComandaItem(row, fallbackDate) ?? {
+      id: String(row.id ?? ""),
+      fecha: fallbackDate,
+      service_date: fallbackDate,
+      turno: "cena",
+      folio: "",
+      mesa: "S/M",
+      hora: "18:00",
+      categoria: "HUÉSPED XCARET",
+      habitacion: null,
+      celebraciones: null,
+      guest_profiles: [],
+      alergias_limpias: [],
+      cambios_aplicados: 0,
+      sustituciones: {},
+      huesped: "",
+      pax: 0,
+      mesero: null,
+      estado: "pendiente",
+      origen: "manual",
+      pdf_url: null,
+      pdf_nombre: null,
+      notas: null,
+      dessert_board: null,
+      created_by: null,
+      updated_by: null,
+      created_at: String(row.created_at ?? ""),
+      updated_at: String(row.updated_at ?? ""),
+    }
+  );
+}
+
+export function unpackShiftComandasRows(
+  rows: Array<Record<string, unknown>>,
+  fallbackDate = ""
+): ShiftComanda[] {
+  const out: ShiftComanda[] = [];
+  const seen = new Set<string>();
+
+  for (const row of rows) {
+    const rowDate =
+      firstIsoDate(row.fecha, row.service_date, row.shift_date) ||
+      fallbackDate;
+    const nestedArray =
+      (Array.isArray(row.comandas) && row.comandas) ||
+      (Array.isArray(row.comandas_data) && row.comandas_data) ||
+      (Array.isArray(row.reservas) && row.reservas) ||
+      (Array.isArray(row.items) && row.items) ||
+      (Array.isArray(row.reservations) && row.reservations) ||
+      (Array.isArray(row.data) && row.data) ||
+      null;
+
+    if (nestedArray && nestedArray.length > 0) {
+      nestedArray.forEach((entry, idx) => {
+        if (!entry || typeof entry !== "object") return;
+        const item = normalizeComandaItem(
+          {
+            ...(entry as Record<string, unknown>),
+            fecha: (entry as Record<string, unknown>).fecha || rowDate,
+            service_date:
+              (entry as Record<string, unknown>).service_date || rowDate,
+            id:
+              (entry as Record<string, unknown>).id ||
+              (row.id ? `${row.id}-${idx}` : undefined),
+          },
+          rowDate
+        );
+        if (!item) return;
+        const dedupeKey = `${item.fecha}|${item.huesped.toLowerCase()}|${item.hora}|${item.mesa}`;
+        if (!seen.has(dedupeKey)) {
+          seen.add(dedupeKey);
+          out.push(item);
+        }
+      });
+      continue;
+    }
+
+    const single = normalizeComandaItem(row, fallbackDate);
+    if (!single) continue;
+    const dedupeKey = `${single.fecha}|${single.huesped.toLowerCase()}|${single.hora}|${single.mesa}`;
+    if (!seen.has(dedupeKey)) {
+      seen.add(dedupeKey);
+      out.push(single);
+    }
+  }
+
+  return out;
 }

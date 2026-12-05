@@ -24,7 +24,10 @@ import {
   Trash2,
 } from "lucide-react";
 import { BrandLogos } from "@/components/brand-logos";
-import { normalizeCashReportRow } from "@/lib/closureNormalizer";
+import {
+  normalizeCashReportRow,
+  unpackShiftComandasRows,
+} from "@/lib/closureNormalizer";
 import { getSupabaseClient } from "@/lib/supabase";
 import { safeSupabaseWrite } from "@/lib/supabaseSafeWrite";
 import {
@@ -748,10 +751,20 @@ export function ReporteCajaView({
     }
   }
 
-  function handlePreloadFromComandas() {
-    const source = comandas.filter(
-      (c) => c.fecha === fecha && (turno === c.turno || comandas.length > 0)
+  async function handlePreloadFromComandas() {
+    let source = comandas.filter(
+      (c) => (c.fecha || c.service_date) === fecha && (turno === c.turno || comandas.length > 0)
     );
+    if (source.length === 0) {
+      const { data: rowsData } = await supabase
+        .from("shift_comandas")
+        .select("*")
+        .limit(500);
+      source = unpackShiftComandasRows(
+        (rowsData as Array<Record<string, unknown>>) ?? [],
+        fecha
+      ).filter((c) => (c.fecha || c.service_date) === fecha);
+    }
     if (source.length === 0) {
       onNotify("error", "No hay comandas cargadas para sincronizar en Caja.");
       return;

@@ -33,7 +33,10 @@ import {
 } from "lucide-react";
 import { BrandLogos } from "@/components/brand-logos";
 import { EditorialFooter } from "@/components/editorial-footer";
-import { normalizeShiftComanda } from "@/lib/closureNormalizer";
+import {
+  normalizeComandaItem,
+  unpackShiftComandasRows,
+} from "@/lib/closureNormalizer";
 import {
   extractDateFromFilename,
   formatSafeDateEs,
@@ -220,9 +223,10 @@ export function ComandasWorkspace({
         return;
       }
 
-      const normalized = (
-        (data as Array<Record<string, unknown>>) ?? []
-      ).map((c) => normalizeShiftComanda(c, safeFecha));
+      const normalized = unpackShiftComandasRows(
+        (data as Array<Record<string, unknown>>) ?? [],
+        safeFecha
+      );
 
       const filteredForDate = normalized.filter(
         (c) =>
@@ -964,18 +968,17 @@ export function ComandasWorkspace({
         .select("*")
         .limit(500);
 
-      const existingPdfRows = (
-        (pdfCandidates ?? []) as Array<Record<string, unknown>>
-      )
-        .map((r) => normalizeShiftComanda(r))
-        .filter(
-          (r) =>
-            (r.fecha || r.service_date) === targetDate &&
-            r.turno === turno &&
-            (r.origen === "pdf_import" ||
-              r.folio.toUpperCase().startsWith("OT-") ||
-              Boolean(r.pdf_nombre))
-        );
+      const existingPdfRows = unpackShiftComandasRows(
+        (pdfCandidates as Array<Record<string, unknown>>) ?? [],
+        targetDate
+      ).filter(
+        (r) =>
+          (r.fecha || r.service_date) === targetDate &&
+          r.turno === turno &&
+          (r.origen === "pdf_import" ||
+            r.folio.toUpperCase().startsWith("OT-") ||
+            Boolean(r.pdf_nombre))
+      );
 
       if (!checkErr && existingPdfRows.length > 0) {
         const confirmed = window.confirm(
@@ -1001,18 +1004,13 @@ export function ComandasWorkspace({
 
       const seenReservationKeys = new Set<string>();
       const uniqueReservations = reservations.filter((r) => {
-        const extra = r as Record<string, unknown>;
-        const gName = String(
-          r.guest_name ?? extra.nombre_huesped ?? extra.nombre ?? ""
-        )
-          .trim()
-          .toLowerCase();
-        const rTime = String(
-          r.reservation_time ?? extra.time ?? extra.horario ?? ""
-        ).trim();
-        const tNum = String(r.table_number ?? extra.mesa ?? "").trim();
-        const key = `${gName}|${rTime}|${tNum}`;
-        if (!gName || seenReservationKeys.has(key)) return false;
+        const norm = normalizeComandaItem(
+          r as unknown as Record<string, unknown>,
+          targetDate
+        );
+        if (!norm) return false;
+        const key = `${norm.huesped.toLowerCase()}|${norm.hora}|${norm.mesa}`;
+        if (seenReservationKeys.has(key)) return false;
         seenReservationKeys.add(key);
         return true;
       });
@@ -1020,22 +1018,14 @@ export function ComandasWorkspace({
       setPdfDirectStage("saving");
       const baseCode = targetDate.replaceAll("-", "").slice(2);
       const rowsToInsert = uniqueReservations.map((r, idx) => {
-        const extra = r as Record<string, unknown>;
-        const guestName = String(
-          r.guest_name ?? extra.nombre_huesped ?? extra.nombre ?? "Huésped"
-        ).trim();
-        const paxVal = Math.max(
-          1,
-          Math.round(
-            Number(r.pax ?? extra.party_size ?? extra.comensales ?? 2) || 2
-          )
-        );
-        const mesaVal =
-          String(r.table_number ?? extra.mesa ?? "").trim() || "S/M";
-        const horaVal =
-          String(
-            r.reservation_time ?? extra.time ?? extra.horario ?? "20:00"
-          ).trim() || "20:00";
+        const norm = normalizeComandaItem(
+          r as unknown as Record<string, unknown>,
+          targetDate
+        )!;
+        const guestName = norm.huesped;
+        const paxVal = norm.pax > 0 ? norm.pax : 2;
+        const mesaVal = norm.mesa || "S/M";
+        const horaVal = norm.hora || "18:00";
         const cleanAllergies = sanitizeAllergyText(r.allergies ?? "");
         const resolvedLocal = resolveDishChangesForReservation(
           {
