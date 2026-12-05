@@ -43,6 +43,7 @@ import {
 } from "@/lib/waiterSync";
 import type {
   CashMesaRow,
+  CancelledComanda,
   DailyClosure,
   ShiftComanda,
   UserProfile,
@@ -260,6 +261,7 @@ export function CapturaCierreView({
   const [preparingPrint, setPreparingPrint] = useState(false);
   const [logoDataUrl, setLogoDataUrl] = useState<string>("/logos/lechique.png");
   const [syncedPrintComandas, setPrintComandas] = useState<ShiftComanda[]>([]);
+  const [detectedCancelled, setDetectedCancelled] = useState<CancelledComanda[]>([]);
   const printComandas = useMemo(() => {
     const syncedForDate = syncedPrintComandas.filter(
       (comanda) => (comanda.fecha || comanda.service_date) === closure.fecha
@@ -282,6 +284,57 @@ export function CapturaCierreView({
     }, 0);
     return () => clearTimeout(timer);
   }, [initialDate]);
+
+  useEffect(() => {
+    let active = true;
+    async function loadCancelled() {
+      let detected: CancelledComanda[] = [];
+      try {
+        const raw = localStorage.getItem(
+          `lechique_cancelled_comandas_${closure.fecha}`
+        );
+        const localParsed = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(localParsed)) {
+          detected = localParsed as CancelledComanda[];
+        }
+      } catch {
+        detected = [];
+      }
+      const { data } = await supabase
+        .from("shift_comandas")
+        .select("cancelled_comandas")
+        .or(`fecha.eq.${closure.fecha},service_date.eq.${closure.fecha}`)
+        .maybeSingle();
+      if (!active) return;
+      const cloud = Array.isArray(data?.cancelled_comandas)
+        ? data.cancelled_comandas as CancelledComanda[]
+        : [];
+      const merged = [...detected, ...cloud].filter((item, index, array) =>
+        array.findIndex((other) =>
+          `${other.nombre}|${other.hora}|${other.habitacion}`.toLowerCase() ===
+          `${item.nombre}|${item.hora}|${item.habitacion}`.toLowerCase()
+        ) === index
+      );
+      setDetectedCancelled(merged);
+      setClosure((prev) =>
+        Number(prev.no_shows) === 0
+          ? { ...prev, no_shows: merged.length }
+          : prev
+      );
+    }
+    void loadCancelled();
+    return () => { active = false; };
+  }, [closure.fecha, supabase]);
+
+  useEffect(() => {
+    if (detectedCancelled.length > 0 && Number(closure.no_shows) === 0) {
+      setClosure((prev) =>
+        Number(prev.no_shows) === 0
+          ? { ...prev, no_shows: detectedCancelled.length }
+          : prev
+      );
+    }
+  }, [detectedCancelled, closure.no_shows]);
 
   useEffect(() => {
     if (skipNextLoadForDateRef.current === closure.fecha) {
@@ -1352,6 +1405,37 @@ export function CapturaCierreView({
             </div>
           </div>
         ))}
+
+        {detectedCancelled.length > 0 && (
+          <div className="col-span-full rounded-xl border border-rose-200 bg-rose-50/50 p-3">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-xs font-semibold text-rose-800">
+                ⚡ Detectadas en OpenTable: {detectedCancelled.length} mesas (
+                {detectedCancelled.reduce((sum, item) => sum + (Number(item.pax) || 0), 0)} PAX)
+              </p>
+              <button
+                type="button"
+                onClick={() =>
+                  setClosure((prev) => ({
+                    ...prev,
+                    no_shows: detectedCancelled.length,
+                  }))
+                }
+                className="rounded-full border border-rose-300 bg-white px-2.5 py-1 text-[10px] font-bold text-rose-700"
+              >
+                Aplicar
+              </button>
+            </div>
+            <div className="mt-2 grid gap-1 text-[10px] text-rose-700 sm:grid-cols-2">
+              {detectedCancelled.slice(0, 8).map((item) => (
+                <p key={item.id}>
+                  {item.apellido} · {item.hora || "—"} · {item.pax} PAX
+                  {item.habitacion ? ` · Hab ${item.habitacion}` : ""}
+                </p>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="space-y-1.5">
           <label className="block font-mono text-[10px] uppercase tracking-wider text-[#71717A]">

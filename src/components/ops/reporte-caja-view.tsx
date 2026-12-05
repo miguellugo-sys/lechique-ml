@@ -41,6 +41,7 @@ import {
   TURNOS,
   type CashCategoria,
   type CashExtraItem,
+  type CancelledComanda,
   type CashMesaRow,
   type DailyCashReport,
   type ShiftComanda,
@@ -118,6 +119,15 @@ function csvCell(value: string | number): string {
   return `"${str.replace(/"/g, '""')}"`;
 }
 
+function normalizeTextKey(value: string): string {
+  return (value ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
 function emptyReport(fecha: string, turno: Turno): DailyCashReport {
   return {
     fecha,
@@ -155,6 +165,7 @@ export function ReporteCajaView({
   const [uploadingPdf, setUploadingPdf] = useState(false);
   const [showRatesBar, setShowRatesBar] = useState(false);
   const [loadedReportId, setLoadedReportId] = useState<string | null>(null);
+  const [detectedCancelled, setDetectedCancelled] = useState<CancelledComanda[]>([]);
   const [deletingReport, setDeletingReport] = useState(false);
   const isAdmin = profile.role === "admin";
   const [categoryRates, setCategoryRates] = useState<
@@ -191,6 +202,54 @@ export function ReporteCajaView({
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
   const loadedRef = useRef(false);
   const skipNextLoadForDateRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    async function loadCancelled() {
+      let detected: CancelledComanda[] = [];
+      try {
+        const raw = localStorage.getItem(`lechique_cancelled_comandas_${fecha}`);
+        const localParsed = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(localParsed)) detected = localParsed as CancelledComanda[];
+      } catch {
+        detected = [];
+      }
+
+      const { data } = await supabase
+        .from("shift_comandas")
+        .select("cancelled_comandas")
+        .or(`fecha.eq.${fecha},service_date.eq.${fecha}`)
+        .maybeSingle();
+      if (!active) return;
+      const cloud = Array.isArray(data?.cancelled_comandas)
+        ? data.cancelled_comandas as CancelledComanda[]
+        : [];
+      const merged = [...detected, ...cloud].filter((item, index, array) =>
+        array.findIndex((other) =>
+          normalizeTextKey(other.nombre) === normalizeTextKey(item.nombre) &&
+          (other.hora || "") === (item.hora || "") &&
+          (other.habitacion || "").toLowerCase() === (item.habitacion || "").toLowerCase()
+        ) === index
+      );
+      setDetectedCancelled(merged);
+    }
+    void loadCancelled();
+    return () => { active = false; };
+  }, [fecha, supabase]);
+
+  useEffect(() => {
+    if (detectedCancelled.length === 0) return;
+    setReport((prev) => {
+      if (Number(prev.cargos_extra.cancelaciones ?? 0) !== 0) return prev;
+      return {
+        ...prev,
+        cargos_extra: {
+          ...prev.cargos_extra,
+          cancelaciones: detectedCancelled.length,
+        },
+      };
+    });
+  }, [detectedCancelled]);
 
   function handleRateChange(cat: CashCategoria, value: number) {
     const cleanVal = cat === "CORTESIA" ? 0 : Math.max(0, Number(value) || 0);
@@ -1666,6 +1725,34 @@ export function ReporteCajaView({
                 CANCELACIONES
               </p>
               <p className="text-xs text-rose-600">Conteo PDF · editable</p>
+              {detectedCancelled.length > 0 && (
+                <div className="mt-1.5 max-w-[320px]">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setReport((prev) => ({
+                        ...prev,
+                        cargos_extra: {
+                          ...prev.cargos_extra,
+                          cancelaciones: detectedCancelled.length,
+                        },
+                      }))
+                    }
+                    className="cursor-pointer rounded-full border border-rose-300 bg-white px-2 py-1 text-[10px] font-semibold text-rose-700"
+                  >
+                    ⚡ Detectadas en OpenTable: {detectedCancelled.length} mesas (
+                    {detectedCancelled.reduce((sum, item) => sum + (Number(item.pax) || 0), 0)} PAX) · Aplicar
+                  </button>
+                  <div className="mt-1.5 space-y-0.5 text-[10px] text-rose-700">
+                    {detectedCancelled.slice(0, 6).map((item) => (
+                      <p key={item.id}>
+                        {item.apellido} · {item.hora || "—"} · {item.pax} PAX
+                        {item.habitacion ? ` · Hab ${item.habitacion}` : ""}
+                      </p>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
             <input
               type="number"

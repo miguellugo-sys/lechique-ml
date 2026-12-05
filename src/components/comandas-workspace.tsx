@@ -77,6 +77,7 @@ import {
 import {
   TURNOS,
   type AllergyTemplate,
+  type CancelledComanda,
   type EventMenu,
   type EventMenuItem,
   type GuestProfile,
@@ -146,6 +147,50 @@ function findExistingReservation(
       incoming.habitacion.trim().toLowerCase() === item.habitacion.trim().toLowerCase()
     );
   });
+}
+
+function cancelledKey(item: Pick<CancelledComanda, "nombre" | "hora" | "habitacion">): string {
+  return [
+    normalizeReservationName(item.nombre),
+    item.hora?.trim() || "",
+    (item.habitacion ?? "").trim().toLowerCase(),
+  ].join("|");
+}
+
+function getCancunNow(): string {
+  try {
+    return new Intl.DateTimeFormat("es-MX", {
+      timeZone: "America/Cancun",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(new Date());
+  } catch {
+    return new Date().toTimeString().slice(0, 5);
+  }
+}
+
+function readCancelledForDate(fecha: string): CancelledComanda[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(`lechique_cancelled_comandas_${fecha}`);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed as CancelledComanda[] : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCancelledForDate(fecha: string, items: CancelledComanda[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(
+      `lechique_cancelled_comandas_${fecha}`,
+      JSON.stringify(items)
+    );
+  } catch {
+    // Ignorar errores de storage
+  }
 }
 
 export function ComandasWorkspace({
@@ -688,6 +733,11 @@ export function ComandasWorkspace({
 
     clearLocalComandasForDate(fecha);
     try {
+      localStorage.removeItem(`lechique_cancelled_comandas_${fecha}`);
+    } catch {
+      // Ignorar errores de storage
+    }
+    try {
       localStorage.removeItem(`lechique_dessert_board_${fecha}`);
     } catch (storageError) {
       console.warn("No se pudo limpiar el respaldo local de postres.", storageError);
@@ -1211,6 +1261,40 @@ export function ComandasWorkspace({
         array.findIndex((other) => other.id === item.id) === index
       );
 
+      const { data: cancelledRow } = await supabase
+        .from("shift_comandas")
+        .select("cancelled_comandas")
+        .or(`fecha.eq.${targetDate},service_date.eq.${targetDate}`)
+        .maybeSingle();
+      let cancelledComandas: CancelledComanda[] = [
+        ...readCancelledForDate(targetDate),
+        ...((Array.isArray(cancelledRow?.cancelled_comandas)
+          ? cancelledRow.cancelled_comandas
+          : []) as CancelledComanda[]),
+      ].filter((item, index, array) =>
+        array.findIndex((other) => cancelledKey(other) === cancelledKey(item)) === index
+      );
+
+      // Reactivación: si vuelve una reserva que estaba dada de baja, sale de canceladas.
+      for (const incoming of importedRows) {
+        const incomingName = normalizeReservationName(incoming.huesped);
+        cancelledComandas = cancelledComandas.filter((cancelled) => {
+          const cancelledName = normalizeReservationName(cancelled.nombre);
+          return !(
+            cancelledName === incomingName ||
+            (
+              cancelled.hora === incoming.hora &&
+              cancelledName.split(/\s+/).at(-1) === incomingName.split(/\s+/).at(-1)
+            ) ||
+            (
+              cancelled.habitacion &&
+              incoming.habitacion &&
+              cancelled.habitacion.trim().toLowerCase() === incoming.habitacion.trim().toLowerCase()
+            )
+          );
+        });
+      }
+
       const matchedExistingIds = new Set<string>();
       const mergedRows: ShiftComanda[] = [];
       for (const incoming of importedRows) {
@@ -1272,17 +1356,37 @@ export function ComandasWorkspace({
         }
       }
 
-      const cancellations = existingRows.filter(
+      const cancelledRows = existingRows.filter(
         (item) =>
           item.isManual !== true &&
           item.origen !== "manual" &&
           !matchedExistingIds.has(item.id)
-      ).length;
+      );
+      for (const item of cancelledRows) {
+        const words = item.huesped.trim().split(/\s+/).filter(Boolean);
+        const cancelled: CancelledComanda = {
+          id: item.id,
+          nombre: words.slice(0, -1).join(" ") || words[0] || item.huesped,
+          apellido: words.at(-1) || item.huesped,
+          pax: Number(item.pax) || 0,
+          hora: item.hora || "",
+          mesa: item.mesa || "",
+          habitacion: item.habitacion || "",
+          categoria: item.categoria || "",
+          motivo: "Baja en PDF OpenTable",
+          cancelled_at: getCancunNow(),
+        };
+        if (!cancelledComandas.some((other) => cancelledKey(other) === cancelledKey(cancelled))) {
+          cancelledComandas.push(cancelled);
+        }
+      }
+      const cancellations = cancelledRows.length;
       const newCount = importedRows.filter(
         (incoming) => !findExistingReservation(incoming, existingRows)
       ).length;
       const count = mergedRows.length;
       saveLocalComandasForDate(targetDate, mergedRows);
+      saveCancelledForDate(targetDate, cancelledComandas);
       setComandas((prev) =>
         prev.filter(
           (item) => (item.fecha || item.service_date) !== targetDate
@@ -1298,7 +1402,8 @@ export function ComandasWorkspace({
             .map((item) => [item.id, item.dessert_board])
         ),
         profile.id,
-        profile.nombre
+        profile.nombre,
+        cancelledComandas
       );
       if (cloudResult.error) {
         setFeedback({

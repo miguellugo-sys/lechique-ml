@@ -80,6 +80,7 @@ create table if not exists public.shift_comandas (
   barra text,
   vip_tags jsonb not null default '[]'::jsonb,
   payload jsonb not null default '{}'::jsonb,
+  cancelled_comandas jsonb not null default '[]'::jsonb,
   celebraciones text,
   guest_profiles jsonb not null default '[]'::jsonb,
   alergias_limpias text[] default '{}',

@@ -86,6 +86,19 @@ export interface GuestProfile {
   changes: GuestMenuChange[];
 }
 
+export interface CancelledComanda {
+  id: string;
+  nombre: string;
+  apellido: string;
+  pax: number;
+  hora: string;
+  mesa: string;
+  habitacion: string;
+  categoria: string;
+  motivo: "Baja en PDF OpenTable";
+  cancelled_at: string;
+}
+
 export interface ShiftComanda {
   id: string;
   fecha: string;

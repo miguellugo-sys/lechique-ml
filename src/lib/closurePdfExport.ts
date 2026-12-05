@@ -1,8 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sanitizeAllergyList, sanitizeAllergyText } from "@/lib/allergyResolver";
 import type { NormalizedClosure } from "@/lib/closureNormalizer";
+import { unpackShiftComandasRows } from "@/lib/closureNormalizer";
 import { capitalizeWaiterName, normalizeMatchKey } from "@/lib/waiterSync";
-import type { CashMesaRow, ShiftComanda } from "@/types/ops";
+import type { CancelledComanda, CashMesaRow, ShiftComanda } from "@/types/ops";
 
 function escapeHtml(raw: string): string {
   return String(raw ?? "")
@@ -116,9 +117,29 @@ export async function exportOfficialClosurePdf({
     }
   }
 
-  const dbComandasForDate = ((comandasRes.data ?? []) as ShiftComanda[]).filter(
+  const shiftRows = (comandasRes.data ?? []) as Array<Record<string, unknown>>;
+  const dbComandasForDate = unpackShiftComandasRows(shiftRows, targetDate).filter(
     (c) => (c.fecha || c.service_date || "").slice(0, 10) === targetDate
   );
+  const cancelledComandas = shiftRows
+    .filter((row) =>
+      ((row.fecha || row.service_date || "") as string).slice(0, 10) === targetDate
+    )
+    .flatMap((row) =>
+      Array.isArray(row.cancelled_comandas)
+        ? row.cancelled_comandas as CancelledComanda[]
+        : []
+    );
+  const uniqueCancelledComandas = cancelledComandas.filter((item, index, array) =>
+    array.findIndex((other) =>
+      `${other.nombre}|${other.hora}|${other.habitacion}`.toLowerCase() ===
+      `${item.nombre}|${item.hora}|${item.habitacion}`.toLowerCase()
+    ) === index
+  );
+  const effectiveCancelaciones =
+    uniqueCancelledComandas.length > 0
+      ? uniqueCancelledComandas.length
+      : closure.cancelaciones;
 
   const baseComandas: ShiftComanda[] =
     dbComandasForDate.length > 0
@@ -438,7 +459,7 @@ export async function exportOfficialClosurePdf({
         <div class="header-title">Reporte Oficial de Cierre Diario</div>
         <div class="header-sub">FECHA: ${escapeHtml(formatDmy(targetDate))} · PAX: ${
     closure.pax
-  } · CANCEL/NS: ${closure.cancelaciones} · OCUP: ${closure.ocupacion}%</div>
+  } · CANCEL/NS: ${effectiveCancelaciones} · OCUP: ${closure.ocupacion}%</div>
       </div>
     </div>
 
@@ -460,6 +481,22 @@ export async function exportOfficialClosurePdf({
         <div class="kpi-value">$${ticketPromedio.toFixed(2)}</div>
       </div>
     </div>
+
+    ${
+      uniqueCancelledComandas.length > 0
+        ? `<div class="staff-box">
+            <div class="staff-grid">
+              <div><strong>Cancelaciones OpenTable:</strong> ${uniqueCancelledComandas.length} mesas</div>
+              <div><strong>PAX cancelados:</strong> ${uniqueCancelledComandas.reduce((sum, item) => sum + (Number(item.pax) || 0), 0)}</div>
+            </div>
+            <div class="bitacora"><strong>Bajas:</strong> ${uniqueCancelledComandas
+              .map((item) =>
+                `${escapeHtml(item.apellido)} · ${escapeHtml(item.hora || "—")} · ${item.pax} PAX${item.habitacion ? ` · Hab ${escapeHtml(item.habitacion)}` : ""}`
+              )
+              .join(" | ")}</div>
+          </div>`
+        : ""
+    }
 
     <div class="staff-box">
       <div class="staff-grid">

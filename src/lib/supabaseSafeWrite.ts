@@ -147,13 +147,14 @@ export async function saveShiftComandasToCloud(
   comandasArray: unknown[],
   dessertBoard?: Record<string, unknown> | null,
   updatedBy?: string | null,
-  updatedByName?: string | null
+  updatedByName?: string | null,
+  cancelledComandas?: unknown[] | null
 ): Promise<{ data: unknown; error: string | null }> {
   if (!fecha) return { data: null, error: "Fecha requerida." };
 
   const { data: existing, error: selectError } = await supabase
     .from("shift_comandas")
-    .select("id, dessert_board")
+    .select("id, dessert_board, cancelled_comandas")
     .or(`fecha.eq.${fecha},service_date.eq.${fecha}`)
     .maybeSingle();
 
@@ -199,6 +200,11 @@ export async function saveShiftComandasToCloud(
     comandas_data: rows,
     reservas: rows,
     dessert_board: mergedDessertBoard,
+    cancelled_comandas: Array.isArray(cancelledComandas)
+      ? cancelledComandas
+      : (Array.isArray(existing?.cancelled_comandas)
+          ? existing.cancelled_comandas
+          : []),
     updated_by: updatedBy ?? null,
     updated_by_name: updatedByName ?? null,
     updated_at: new Date().toISOString(),
