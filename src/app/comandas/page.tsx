@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ComandasWorkspace } from "@/components/comandas-workspace";
 import { isActiveRole, isRestrictedPaxRole } from "@/lib/roles";
+import { normalizeShiftComanda } from "@/lib/closureNormalizer";
 import { recordLoginEvent } from "@/lib/loginLogs";
 import { getOperationalDateInTimeZone } from "@/lib/timezone";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
@@ -109,10 +110,9 @@ export default function ComandasPage() {
           setSchemaWarning(null);
         }
 
-        const allRows = ((upcomingRes.data as ShiftComanda[]) ?? []).map((c) => ({
-          ...c,
-          fecha: c.fecha || c.service_date || today,
-        }));
+        const allRows = (
+          (upcomingRes.data as Array<Record<string, unknown>>) ?? []
+        ).map((c) => normalizeShiftComanda(c, today));
         const allUpcoming = allRows
           .filter((c) => (c.fecha || c.service_date || "") >= today)
           .sort((a, b) => (a.fecha || "").localeCompare(b.fecha || ""));
@@ -155,11 +155,10 @@ export default function ComandasPage() {
         setSchemaWarning(null);
       }
 
-      const initialRows = ((comandasRes.data as ShiftComanda[]) ?? [])
-        .map((c) => ({
-          ...c,
-          fecha: c.fecha || c.service_date || "",
-        }))
+      const initialRows = (
+        (comandasRes.data as Array<Record<string, unknown>>) ?? []
+      )
+        .map((c) => normalizeShiftComanda(c, ""))
         .filter((c) => (c.fecha || c.service_date) === today);
       setInitialDate(today);
       setInitialComandas(initialRows);

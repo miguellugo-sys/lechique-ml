@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import { BrandLogos } from "@/components/brand-logos";
 import { EditorialFooter } from "@/components/editorial-footer";
+import { normalizeShiftComanda } from "@/lib/closureNormalizer";
 import {
   extractDateFromFilename,
   formatSafeDateEs,
@@ -209,47 +210,34 @@ export function ComandasWorkspace({
       const safeFecha =
         restrictedPax && targetFecha < initialDate ? initialDate : targetFecha;
 
-      let query = supabase
+      const { data, error } = await supabase
         .from("shift_comandas")
         .select("*")
         .order("created_at", { ascending: false });
 
-      if (targetTurno !== "todos") {
-        query = query.eq("turno", targetTurno);
-      }
-
-      const { data, error } = await query;
       if (error) {
         setFeedback({ type: "error", message: error.message });
         return;
       }
 
-      const normalized = ((data as ShiftComanda[]) ?? []).map((c) => ({
-        ...c,
-        fecha: c.fecha || c.service_date || safeFecha,
-      }));
+      const normalized = (
+        (data as Array<Record<string, unknown>>) ?? []
+      ).map((c) => normalizeShiftComanda(c, safeFecha));
+
       const filteredForDate = normalized.filter(
-        (c) => (c.fecha || c.service_date) === safeFecha
+        (c) =>
+          (c.fecha || c.service_date) === safeFecha &&
+          (targetTurno === "todos" || c.turno === targetTurno)
       );
 
       setComandas(filteredForDate);
       setFeedback((prev) => (prev?.type === "error" ? null : prev));
 
       if (restrictedPax) {
-        const { data: futureData } = await supabase
-          .from("shift_comandas")
-          .select("*")
-          .order("created_at", { ascending: false });
-        if (futureData) {
-          const upcoming = ((futureData as ShiftComanda[]) ?? [])
-            .map((c) => ({
-              ...c,
-              fecha: c.fecha || c.service_date || initialDate,
-            }))
-            .filter((c) => (c.fecha || c.service_date || "") >= initialDate)
-            .sort((a, b) => (a.fecha || "").localeCompare(b.fecha || ""));
-          setUpcomingComandas(upcoming);
-        }
+        const upcoming = normalized
+          .filter((c) => (c.fecha || c.service_date || "") >= initialDate)
+          .sort((a, b) => (a.fecha || "").localeCompare(b.fecha || ""));
+        setUpcomingComandas(upcoming);
       }
     },
     [initialDate, restrictedPax, supabase]
@@ -440,6 +428,11 @@ export function ComandasWorkspace({
         ...row,
         fecha: dateVal,
         service_date: dateVal,
+        payload: {
+          ...row,
+          fecha: dateVal,
+          service_date: dateVal,
+        },
       };
     });
     const { count, error } = await safeSupabaseWrite(supabase, {
@@ -969,16 +962,20 @@ export function ComandasWorkspace({
       const { data: pdfCandidates, error: checkErr } = await supabase
         .from("shift_comandas")
         .select("*")
-        .eq("turno", turno)
-        .or("origen.eq.pdf_import,folio.ilike.OT-%");
+        .limit(500);
 
       const existingPdfRows = (
-        (pdfCandidates ?? []) as Array<{
-          id: string;
-          fecha?: string;
-          service_date?: string;
-        }>
-      ).filter((r) => (r.fecha || r.service_date || "").slice(0, 10) === targetDate);
+        (pdfCandidates ?? []) as Array<Record<string, unknown>>
+      )
+        .map((r) => normalizeShiftComanda(r))
+        .filter(
+          (r) =>
+            (r.fecha || r.service_date) === targetDate &&
+            r.turno === turno &&
+            (r.origen === "pdf_import" ||
+              r.folio.toUpperCase().startsWith("OT-") ||
+              Boolean(r.pdf_nombre))
+        );
 
       if (!checkErr && existingPdfRows.length > 0) {
         const confirmed = window.confirm(
@@ -1002,9 +999,43 @@ export function ComandasWorkspace({
         }
       }
 
+      const seenReservationKeys = new Set<string>();
+      const uniqueReservations = reservations.filter((r) => {
+        const extra = r as Record<string, unknown>;
+        const gName = String(
+          r.guest_name ?? extra.nombre_huesped ?? extra.nombre ?? ""
+        )
+          .trim()
+          .toLowerCase();
+        const rTime = String(
+          r.reservation_time ?? extra.time ?? extra.horario ?? ""
+        ).trim();
+        const tNum = String(r.table_number ?? extra.mesa ?? "").trim();
+        const key = `${gName}|${rTime}|${tNum}`;
+        if (!gName || seenReservationKeys.has(key)) return false;
+        seenReservationKeys.add(key);
+        return true;
+      });
+
       setPdfDirectStage("saving");
       const baseCode = targetDate.replaceAll("-", "").slice(2);
-      const rowsToInsert = reservations.map((r, idx) => {
+      const rowsToInsert = uniqueReservations.map((r, idx) => {
+        const extra = r as Record<string, unknown>;
+        const guestName = String(
+          r.guest_name ?? extra.nombre_huesped ?? extra.nombre ?? "Huésped"
+        ).trim();
+        const paxVal = Math.max(
+          1,
+          Math.round(
+            Number(r.pax ?? extra.party_size ?? extra.comensales ?? 2) || 2
+          )
+        );
+        const mesaVal =
+          String(r.table_number ?? extra.mesa ?? "").trim() || "S/M";
+        const horaVal =
+          String(
+            r.reservation_time ?? extra.time ?? extra.horario ?? "20:00"
+          ).trim() || "20:00";
         const cleanAllergies = sanitizeAllergyText(r.allergies ?? "");
         const resolvedLocal = resolveDishChangesForReservation(
           {
@@ -1068,18 +1099,22 @@ export function ComandasWorkspace({
 
         return {
           fecha: targetDate,
+          service_date: targetDate,
           turno,
           folio:
             r.folio || `OT-${baseCode}-${String(idx + 1).padStart(2, "0")}`,
-          mesa: (r.table_number ?? "").trim() || "S/M",
-          table_number: (r.table_number ?? "").trim() || "S/M",
-          hora: r.reservation_time || "20:00",
+          mesa: mesaVal,
+          table_number: mesaVal,
+          hora: horaVal,
+          reservation_time: horaVal,
           categoria:
             r.category === "PREFERENTE" ? "PREFERENTE" : "HUÉSPED XCARET",
           habitacion: roomNumber || null,
+          room_number: roomNumber || null,
           celebraciones: celebrations || null,
           guest_profiles: guestProfiles,
           alergias: cleanAllergies || null,
+          alergias_limpias: labels,
           allergies: cleanAllergies || null,
           cambios_aplicados: Math.max(
             Object.keys(subs).length,
@@ -1088,8 +1123,11 @@ export function ComandasWorkspace({
           sustituciones: subs,
           menu_changes: dishNameMap,
           cambios_menu: dishNameMap,
-          huesped: r.guest_name,
-          pax: Number(r.pax) || 2,
+          huesped: guestName,
+          guest_name: guestName,
+          nombre: guestName,
+          pax: paxVal,
+          party_size: paxVal,
           estado: "pendiente",
           origen: "pdf_import",
           pdf_url: storagePath,
