@@ -16,12 +16,12 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { sanitizeAllergyList, sanitizeAllergyText } from "@/lib/allergyResolver";
+import { sanitizeAllergyList } from "@/lib/allergyResolver";
 import { analyzeDessertAllergies } from "@/lib/allergyResolver";
 import { getSingleSurname } from "@/lib/printTickets";
 import { TURNO_LABELS } from "@/lib/roles";
 import { getSupabaseClient } from "@/lib/supabase";
-import { safeSupabaseWrite } from "@/lib/supabaseSafeWrite";
+import { saveShiftComandasToCloud } from "@/lib/supabaseSafeWrite";
 import { DEFAULT_TIMEZONE, formatSafeDateEs } from "@/lib/timezone";
 import type {
   DessertBoardDish,
@@ -211,18 +211,21 @@ export function PostresView({
       comandas.find((c) => c.id === comandaId)?.service_date ||
       fecha;
 
-    const res = await safeSupabaseWrite(supabase, {
-      table: "shift_comandas",
-      operation: "update",
-      payload: {
-        fecha: dateVal,
-        service_date: dateVal,
-        dessert_board: stamped,
-        updated_at: stamped.updated_at,
-      },
-      matchColumn: "id",
-      matchValue: comandaId,
-    });
+    const dessertBoardMap = Object.fromEntries(
+      comandas.map((comanda) => {
+        const board =
+          comanda.id === comandaId
+            ? stamped
+            : boardOverrides[comanda.id] ?? comanda.dessert_board ?? null;
+        return [comanda.id, board];
+      }).filter(([, board]) => board !== null)
+    );
+    const res = await saveShiftComandasToCloud(
+      supabase,
+      dateVal,
+      comandas,
+      dessertBoardMap
+    );
 
     if (res.error) {
       onNotify(

@@ -135,3 +135,89 @@ export async function safeSupabaseWrite(
     error: lastErrorMessage || `Error al guardar en ${table}.`,
   };
 }
+
+/**
+ * Guarda el turno completo en una sola fila agregada de shift_comandas.
+ * Solo incluye columnas conocidas por el modelo operativo y hace update/insert
+ * según exista una fila para fecha o service_date.
+ */
+export async function saveShiftComandasToCloud(
+  supabase: SupabaseClient,
+  fecha: string,
+  comandasArray: unknown[],
+  dessertBoard?: Record<string, unknown> | null,
+  updatedBy?: string | null,
+  updatedByName?: string | null
+): Promise<{ data: unknown; error: string | null }> {
+  if (!fecha) return { data: null, error: "Fecha requerida." };
+
+  const { data: existing, error: selectError } = await supabase
+    .from("shift_comandas")
+    .select("id, dessert_board")
+    .or(`fecha.eq.${fecha},service_date.eq.${fecha}`)
+    .maybeSingle();
+
+  if (selectError) {
+    return { data: null, error: selectError.message };
+  }
+
+  const rows = comandasArray
+    .filter((item) => item && typeof item === "object")
+    .map((item) => item as Record<string, unknown>);
+
+  const turnoSet = new Set(
+    rows
+      .map((row) => String(row.turno ?? ""))
+      .filter((value) => value === "comida" || value === "cena" || value === "evento_privado")
+  );
+  const turno =
+    turnoSet.size === 1
+      ? [...turnoSet][0]
+      : rows.some((row) => row.turno === "cena")
+        ? "cena"
+        : "comida";
+
+  let mergedDessertBoard: Record<string, unknown> | null = null;
+  if (
+    dessertBoard &&
+    typeof dessertBoard === "object" &&
+    !Array.isArray(dessertBoard)
+  ) {
+    mergedDessertBoard = { ...(existing?.dessert_board as Record<string, unknown> ?? {}), ...dessertBoard };
+  } else if (
+    existing?.dessert_board &&
+    typeof existing.dessert_board === "object"
+  ) {
+    mergedDessertBoard = existing.dessert_board as Record<string, unknown>;
+  }
+
+  const payload: Record<string, unknown> = {
+    fecha,
+    service_date: fecha,
+    turno,
+    comandas: rows,
+    comandas_data: rows,
+    reservas: rows,
+    dessert_board: mergedDessertBoard,
+    updated_by: updatedBy ?? null,
+    updated_by_name: updatedByName ?? null,
+    updated_at: new Date().toISOString(),
+  };
+
+  if (existing?.id) {
+    const { data, error } = await supabase
+      .from("shift_comandas")
+      .update(payload)
+      .eq("id", existing.id)
+      .select("id")
+      .maybeSingle();
+    return { data, error: error?.message ?? null };
+  }
+
+  const { data, error } = await supabase
+    .from("shift_comandas")
+    .insert(payload)
+    .select("id")
+    .maybeSingle();
+  return { data, error: error?.message ?? null };
+}

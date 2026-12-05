@@ -63,7 +63,10 @@ import { MobileServiceView } from "@/components/ops/mobile-service-view";
 import { PostresView } from "@/components/ops/postres-view";
 import { ReporteCajaView } from "@/components/ops/reporte-caja-view";
 import { getSupabaseClient } from "@/lib/supabase";
-import { safeSupabaseWrite } from "@/lib/supabaseSafeWrite";
+import {
+  safeSupabaseWrite,
+  saveShiftComandasToCloud,
+} from "@/lib/supabaseSafeWrite";
 import {
   canAccessPostres,
   canDeleteComanda,
@@ -111,6 +114,38 @@ function formatSpanishDate(isoDate: string): string {
 
 function addDays(isoDate: string, delta: number): string {
   return shiftISODate(isoDate, delta);
+}
+
+function normalizeReservationName(value: string): string {
+  return (value ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function findExistingReservation(
+  incoming: ShiftComanda,
+  existing: ShiftComanda[]
+): ShiftComanda | undefined {
+  const incomingName = normalizeReservationName(incoming.huesped);
+  const incomingSurname = incomingName.split(/\s+/).at(-1) ?? "";
+  return existing.find((item) => {
+    const existingName = normalizeReservationName(item.huesped);
+    if (existingName === incomingName) return true;
+    if (
+      incoming.hora &&
+      item.hora &&
+      incoming.hora === item.hora &&
+      normalizeReservationName(item.huesped).split(/\s+/).at(-1) === incomingSurname
+    ) return true;
+    return (
+      incoming.habitacion &&
+      item.habitacion &&
+      incoming.habitacion.trim().toLowerCase() === item.habitacion.trim().toLowerCase()
+    );
+  });
 }
 
 export function ComandasWorkspace({
@@ -218,7 +253,8 @@ export function ComandasWorkspace({
       const { data, error } = await supabase
         .from("shift_comandas")
         .select("*")
-        .order("created_at", { ascending: false });
+        .or(`fecha.eq.${safeFecha},service_date.eq.${safeFecha}`)
+        .limit(500);
 
       if (error) {
         const cached = readLocalComandasForDate(safeFecha).filter(
@@ -251,6 +287,14 @@ export function ComandasWorkspace({
         );
         setComandas(cached);
         if (cached.length > 0) {
+          void saveShiftComandasToCloud(
+            supabase,
+            safeFecha,
+            cached,
+            null,
+            profile.id,
+            profile.nombre
+          );
           setFeedback({
             type: "info",
             message: `Mostrando ${cached.length} comanda(s) del respaldo local para ${safeFecha}.`,
@@ -266,7 +310,7 @@ export function ComandasWorkspace({
         setUpcomingComandas(upcoming);
       }
     },
-    [initialDate, restrictedPax, setComandas, setFeedback, supabase, setUpcomingComandas]
+    [initialDate, restrictedPax, setComandas, setFeedback, supabase, setUpcomingComandas, profile.id, profile.nombre]
   );
 
   const reloadMenuAndAllergies = useCallback(async () => {
@@ -445,29 +489,35 @@ export function ComandasWorkspace({
   async function resilientInsertComandas(
     rows: Array<Record<string, unknown>>
   ): Promise<{ count: number; error: string | null }> {
-    const syncedRows = rows.map((row) => {
-      const dateVal =
-        (typeof row.fecha === "string" && row.fecha) ||
-        (typeof row.service_date === "string" && row.service_date) ||
-        fecha;
-      return {
-        ...row,
-        fecha: dateVal,
-        service_date: dateVal,
-        payload: {
-          ...row,
-          fecha: dateVal,
-          service_date: dateVal,
-        },
-      };
-    });
-    const { count, error } = await safeSupabaseWrite(supabase, {
-      table: "shift_comandas",
-      operation: "insert",
-      payload: syncedRows,
-      select: "id",
-    });
-    return { count, error };
+    const dateVal = fecha;
+    const normalizedRows = rows
+      .map((row) => normalizeComandaItem(row, dateVal))
+      .filter((row): row is ShiftComanda => row !== null)
+      .map((row) => ({ ...row, isManual: true }));
+    const merged = [
+      ...comandas.filter((comanda) => (comanda.fecha || comanda.service_date) === dateVal),
+      ...normalizedRows,
+    ];
+    const unique = merged.filter((item, index, array) =>
+      array.findIndex((other) =>
+        other.id === item.id ||
+        (
+          other.huesped.toLowerCase().trim() === item.huesped.toLowerCase().trim() &&
+          other.hora === item.hora &&
+          other.mesa === item.mesa
+        )
+      ) === index
+    );
+    saveLocalComandasForDate(dateVal, unique);
+    const result = await saveShiftComandasToCloud(
+      supabase,
+      dateVal,
+      unique,
+      null,
+      profile.id,
+      profile.nombre
+    );
+    return { count: normalizedRows.length, error: result.error };
   }
 
   async function resilientUpdateComanda(
@@ -532,6 +582,7 @@ export function ComandasWorkspace({
           notas: newNotas.trim() || null,
           created_by: profile.id,
           updated_by: profile.id,
+          isManual: true,
         },
       ]);
 
@@ -572,16 +623,27 @@ export function ComandasWorkspace({
     };
     delete dbPatch.alergias_limpias;
 
-    const { error } = await resilientUpdateComanda(id, dbPatch);
-
-    if (error) {
-      setFeedback({ type: "error", message: error });
+    const nextComandas = comandas.map((c) =>
+      c.id === id ? { ...c, ...patch, updated_at: dbPatch.updated_at as string } : c
+    );
+    saveLocalComandasForDate(fecha, nextComandas);
+    setComandas(nextComandas);
+    const saveResult = await saveShiftComandasToCloud(
+      supabase,
+      fecha,
+      nextComandas,
+      Object.fromEntries(
+        nextComandas
+          .filter((item) => item.dessert_board)
+          .map((item) => [item.id, item.dessert_board])
+      ),
+      profile.id,
+      profile.nombre
+    );
+    if (saveResult.error) {
+      setFeedback({ type: "error", message: saveResult.error });
       return;
     }
-
-    setComandas((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, ...patch } : c))
-    );
     await recordAudit(auditAction, id, dbPatch);
     await fetchComandas(fecha, turno);
     setFeedback({ type: "info", message: "Comanda actualizada." });
@@ -589,13 +651,19 @@ export function ComandasWorkspace({
 
   async function handleDeleteComanda(comanda: ShiftComanda) {
     if (!allowDelete) return;
-    const { error } = await supabase
-      .from("shift_comandas")
-      .delete()
-      .eq("id", comanda.id);
-
-    if (error) {
-      setFeedback({ type: "error", message: error.message });
+    const nextComandas = comandas.filter((item) => item.id !== comanda.id);
+    saveLocalComandasForDate(fecha, nextComandas);
+    setComandas(nextComandas);
+    const saveResult = await saveShiftComandasToCloud(
+      supabase,
+      fecha,
+      nextComandas,
+      null,
+      profile.id,
+      profile.nombre
+    );
+    if (saveResult.error) {
+      setFeedback({ type: "error", message: saveResult.error });
       return;
     }
 
@@ -611,7 +679,7 @@ export function ComandasWorkspace({
     const { error } = await supabase
       .from("shift_comandas")
       .delete()
-      .eq("fecha", fecha);
+      .or(`fecha.eq.${fecha},service_date.eq.${fecha}`);
 
     if (error) {
       setFeedback({ type: "error", message: error.message });
@@ -998,44 +1066,6 @@ export function ComandasWorkspace({
           ? geminiJson.service_date.trim()
           : fecha);
 
-      const { data: pdfCandidates, error: checkErr } = await supabase
-        .from("shift_comandas")
-        .select("*")
-        .limit(500);
-
-      const existingPdfRows = unpackShiftComandasRows(
-        (pdfCandidates as Array<Record<string, unknown>>) ?? [],
-        targetDate
-      ).filter(
-        (r) =>
-          (r.fecha || r.service_date) === targetDate &&
-          (r.origen === "pdf_import" ||
-            r.folio.toUpperCase().startsWith("OT-") ||
-            Boolean(r.pdf_nombre))
-      );
-
-      if (!checkErr && existingPdfRows.length > 0) {
-        const confirmed = window.confirm(
-          `El PDF corresponde al ${formatSpanishDate(targetDate)} y ya tiene ${existingPdfRows.length} reserva(s) cargadas. ¿Deseas reemplazar las de ese día?`
-        );
-        if (!confirmed) return;
-
-        const idsToDelete = existingPdfRows.map((r) => r.id);
-        if (idsToDelete.length > 0) {
-          const { error: delErr } = await supabase
-            .from("shift_comandas")
-            .delete()
-            .in("id", idsToDelete);
-          if (delErr) {
-            setFeedback({
-              type: "error",
-              message: `No se pudieron reemplazar las reservas previas: ${delErr.message}`,
-            });
-            return;
-          }
-        }
-      }
-
       const seenReservationKeys = new Set<string>();
       const uniqueReservations = reservations.filter((r) => {
         const norm = normalizeComandaItem(
@@ -1167,22 +1197,116 @@ export function ComandasWorkspace({
         };
       });
 
-      const { count, error } = await resilientInsertComandas(rowsToInsert);
-      if (error) {
-        setFeedback({ type: "error", message: error });
-        return;
-      }
       const importedRows = rowsToInsert
         .map((row) =>
           normalizeComandaItem(row as Record<string, unknown>, targetDate)
         )
         .filter((row): row is ShiftComanda => row !== null);
-      const retainedRows = comandas.filter(
-        (comanda) =>
-          (comanda.fecha || comanda.service_date) === targetDate &&
-          comanda.origen !== "pdf_import"
+      const existingRows = [
+        ...comandas.filter(
+          (comanda) => (comanda.fecha || comanda.service_date) === targetDate
+        ),
+        ...readLocalComandasForDate(targetDate),
+      ].filter((item, index, array) =>
+        array.findIndex((other) => other.id === item.id) === index
       );
-      saveLocalComandasForDate(targetDate, [...retainedRows, ...importedRows]);
+
+      const matchedExistingIds = new Set<string>();
+      const mergedRows: ShiftComanda[] = [];
+      for (const incoming of importedRows) {
+        const existing = findExistingReservation(incoming, existingRows);
+        if (!existing) {
+          mergedRows.push(incoming);
+          continue;
+        }
+
+        matchedExistingIds.add(existing.id);
+        const existingMesa =
+          existing.mesa?.trim() &&
+          !["", "S/M", "S/N", "SN"].includes(existing.mesa.trim().toUpperCase())
+            ? existing.mesa
+            : incoming.mesa;
+        const mergedProfiles = [
+          ...(existing.guest_profiles ?? []),
+          ...(incoming.guest_profiles ?? []),
+        ].filter((profileItem, index, array) =>
+          array.findIndex((other) =>
+            normalizeReservationName(other.allergy ?? "") ===
+            normalizeReservationName(profileItem.allergy ?? "")
+          ) === index
+        );
+        const mergedAllergies = [...new Set([
+          ...(existing.alergias_limpias ?? []),
+          ...(incoming.alergias_limpias ?? []),
+        ].filter(Boolean))];
+
+        mergedRows.push({
+          ...incoming,
+          id: existing.id,
+          mesa: existingMesa,
+          pax: existing.pax || incoming.pax,
+          celebraciones: existing.celebraciones || incoming.celebraciones,
+          notas: existing.notas || incoming.notas,
+          estado: existing.estado,
+          dessert_board: existing.dessert_board,
+          isManual: existing.isManual,
+          habitacion: incoming.habitacion || existing.habitacion,
+          mesero: incoming.mesero || existing.mesero,
+          bebida: incoming.bebida || existing.bebida,
+          barra: incoming.barra || existing.barra,
+          vip_tags: incoming.vip_tags?.length ? incoming.vip_tags : existing.vip_tags,
+          guest_profiles: mergedProfiles,
+          alergias_limpias: mergedAllergies,
+          origen: "pdf_import",
+        });
+      }
+
+      const manualRows = existingRows.filter(
+        (item) =>
+          item.isManual === true ||
+          (item.origen === "manual" && item.isManual !== false)
+      );
+      for (const manual of manualRows) {
+        if (!mergedRows.some((item) => item.id === manual.id)) {
+          mergedRows.push(manual);
+        }
+      }
+
+      const cancellations = existingRows.filter(
+        (item) =>
+          item.isManual !== true &&
+          item.origen !== "manual" &&
+          !matchedExistingIds.has(item.id)
+      ).length;
+      const newCount = importedRows.filter(
+        (incoming) => !findExistingReservation(incoming, existingRows)
+      ).length;
+      const count = mergedRows.length;
+      saveLocalComandasForDate(targetDate, mergedRows);
+      setComandas((prev) =>
+        prev.filter(
+          (item) => (item.fecha || item.service_date) !== targetDate
+        ).concat(mergedRows)
+      );
+      const cloudResult = await saveShiftComandasToCloud(
+        supabase,
+        targetDate,
+        mergedRows,
+        Object.fromEntries(
+          mergedRows
+            .filter((item) => item.dessert_board)
+            .map((item) => [item.id, item.dessert_board])
+        ),
+        profile.id,
+        profile.nombre
+      );
+      if (cloudResult.error) {
+        setFeedback({
+          type: "error",
+          message: `No se pudo guardar el turno actualizado en Supabase: ${cloudResult.error}`,
+        });
+        return;
+      }
 
       await recordAudit("shift_comanda.pdf_batch_imported", null, {
         pdf_nombre: file.name,
@@ -1191,21 +1315,12 @@ export function ComandasWorkspace({
         fecha: targetDate,
       });
 
-      const totalImportedPax = rowsToInsert.reduce(
-        (sum, r) => sum + (Number(r.pax) || 0),
-        0
-      );
-
       setFecha(targetDate);
       setTurno("todos");
       await fetchComandas(targetDate, "todos");
       setFeedback({
         type: "info",
-        message: `Se cargaron ${count} mesas (${totalImportedPax} PAX) en ${formatSpanishDate(targetDate)} desde "${file.name}".${
-          geminiJson.pax_mismatch_warning
-            ? ` ${geminiJson.pax_mismatch_warning}`
-            : ""
-        }`,
+        message: `Turno actualizado: ${count} mesas activas (+${newCount} nuevas, -${cancellations} canceladas) · Avances y ediciones conservados`,
       });
     } catch (err) {
       setFeedback({

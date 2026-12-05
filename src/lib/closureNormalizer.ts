@@ -592,6 +592,10 @@ export function normalizeComandaItem(
     updated_by: str(row.updated_by) || null,
     created_at: String(row.created_at ?? ""),
     updated_at: String(row.updated_at ?? ""),
+    isManual:
+      row.isManual === true ||
+      row.is_manual === true ||
+      (origen === "manual" && (row.isManual === true || row.is_manual === true)),
   };
 }
 

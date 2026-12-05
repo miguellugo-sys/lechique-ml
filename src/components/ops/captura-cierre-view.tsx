@@ -17,8 +17,10 @@ import {
 } from "lucide-react";
 import { sanitizeAllergyList, sanitizeAllergyText } from "@/lib/allergyResolver";
 import {
+  normalizeComandaItem,
   normalizeClosureRow,
   pickBestClosureForDate,
+  saveLocalComandasForDate,
   unpackShiftComandasRows,
   type NormalizedClosure,
 } from "@/lib/closureNormalizer";
@@ -29,7 +31,10 @@ import {
   getTodayInTimeZone,
 } from "@/lib/timezone";
 import { getSupabaseClient } from "@/lib/supabase";
-import { safeSupabaseWrite } from "@/lib/supabaseSafeWrite";
+import {
+  safeSupabaseWrite,
+  saveShiftComandasToCloud,
+} from "@/lib/supabaseSafeWrite";
 import {
   capitalizeWaiterName,
   normalizeMatchKey,
@@ -545,32 +550,6 @@ export function CapturaCierreView({
       .limit(500);
     if (existingError) throw new Error(existingError.message);
 
-    const previousImports = unpackShiftComandasRows(
-      (existingRows as Array<Record<string, unknown>>) ?? [],
-      targetDate
-    ).filter(
-      (reservation) =>
-        reservation.fecha === targetDate && reservation.origen === "pdf_import"
-    );
-    if (
-      previousImports.length > 0 &&
-      !window.confirm(
-        `Ya existen ${previousImports.length} reservas OpenTable para ${targetDate}. ¿Deseas reemplazarlas?`
-      )
-    ) {
-      return 0;
-    }
-    if (previousImports.length > 0) {
-      const { error } = await supabase
-        .from("shift_comandas")
-        .delete()
-        .in(
-          "id",
-          previousImports.map((reservation) => reservation.id)
-        );
-      if (error) throw new Error(error.message);
-    }
-
     const rows = reservations.map((reservation, index) => {
       const hora = reservation.reservation_time || "18:00";
       const turno =
@@ -608,21 +587,59 @@ export function CapturaCierreView({
       };
       return { ...row, payload: row };
     });
-    const { error } = await safeSupabaseWrite(supabase, {
-      table: "shift_comandas",
-      operation: "insert",
-      payload: rows,
-      select: "id",
-    });
-    if (error) throw new Error(error);
-
-    setPrintComandas(
-      unpackShiftComandasRows(
-        rows as unknown as Array<Record<string, unknown>>,
-        targetDate
+    const existing = unpackShiftComandasRows(
+      (existingRows as Array<Record<string, unknown>>) ?? [],
+      targetDate
+    ).filter((item) => (item.fecha || item.service_date) === targetDate);
+    const incoming = rows
+      .map((row) =>
+        normalizeComandaItem(row as Record<string, unknown>, targetDate)
       )
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+    const normalizeName = (value: string) =>
+      value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+    const merged = incoming.map((item) => {
+      const match = existing.find((old) =>
+        normalizeName(old.huesped) === normalizeName(item.huesped) ||
+        (old.hora === item.hora &&
+          normalizeName(old.huesped).split(/\s+/).at(-1) === normalizeName(item.huesped).split(/\s+/).at(-1))
+      );
+      if (!match) return item;
+      return {
+        ...item,
+        id: match.id,
+        mesa:
+          match.mesa && !["S/M", "S/N", "SN", ""].includes(match.mesa.toUpperCase())
+            ? match.mesa
+            : item.mesa,
+        pax: match.pax || item.pax,
+        celebraciones: match.celebraciones || item.celebraciones,
+        notas: match.notas || item.notas,
+        estado: match.estado,
+        dessert_board: match.dessert_board,
+      };
+    });
+    for (const manual of existing.filter(
+      (item) => item.isManual === true || item.origen === "manual"
+    )) {
+      if (!merged.some((item) => item.id === manual.id)) merged.push(manual);
+    }
+    const saveResult = await saveShiftComandasToCloud(
+      supabase,
+      targetDate,
+      merged,
+      Object.fromEntries(
+        merged
+          .filter((item) => item.dessert_board)
+          .map((item) => [item.id, item.dessert_board])
+      ),
+      profile.id,
+      profile.nombre
     );
-    return rows.length;
+    if (saveResult.error) throw new Error(saveResult.error);
+    saveLocalComandasForDate(targetDate, merged);
+    setPrintComandas(merged);
+    return merged.length;
   }
 
   async function handlePdfAutocomplete(file: File | null) {

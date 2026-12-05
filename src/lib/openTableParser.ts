@@ -312,6 +312,11 @@ function cleanGuestName(raw: string): string {
     .replace(/\s+/g, " ")
     .trim();
 
+  clean = clean
+    .replace(/\s+(?:Confirmad[oa]|rmado|Reservad[oa]|rvado|Pagad[oa]|Finalizada|lizada|Sentad[oa]|tado|Cancelad[oa])(?:\b.*)$/i, "")
+    .replace(/(?:Confirmad[oa]|rmado|Reservad[oa]|rvado|Pagad[oa]|Finalizada|lizada|Sentad[oa]|tado|Cancelad[oa])$/i, "")
+    .trim();
+
   const cutMarkers = [
     /\s+(?:Notas\s+generales)\b/i,
     /\s+(?:Notas\s+de\s+la\s+visita)\b/i,
@@ -467,7 +472,7 @@ export function parseOpenTableReservationsDeterministic(
     let rawStatus = "Reservado";
 
     const statusMatch = headerWork.match(
-      /\b(Reservad[oa]|Confirmad[oa]|Pagad[oa]|Finalizada|Sentad[oa]|Cancelad[oa]|Cancelled|No[\s-]?Show|Ausente)\b.*$/i
+      /\b(Reservad[oa]|rvado|Confirmad[oa]|rmado|Pagad[oa]|Finalizada|lizada|Sentad[oa]|tado|Cancelad[oa]|Cancelled|No[\s-]?Show|Ausente)\b.*$/i
     );
     if (statusMatch && statusMatch.index !== undefined) {
       rawStatus = statusMatch[1];
@@ -569,6 +574,8 @@ export function parseOpenTableReservationsDeterministic(
 
     const waiterMatch = trimmedBody.match(/Mesero\s*:\s*([^\n·|]+)/i);
     let waiter = waiterMatch?.[1]?.trim() ?? "";
+    const nextInlineLabel = waiter.search(/\s+(?=(?:Bebidas?|Bebida|Barra|Lugar|Pago|AUT|Reserv[oó]|Hab(?:itaci[oó]n)?\.?)\s*:)/i);
+    if (nextInlineLabel >= 0) waiter = waiter.slice(0, nextInlineLabel).trim();
     if (/^(?:bebida|barra|lugar|pago|aut|hab|reserv[oó]|notas\s+generales)\s*:/i.test(waiter)) {
       waiter = "";
     }

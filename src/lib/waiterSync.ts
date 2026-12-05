@@ -1,5 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { safeSupabaseWrite } from "@/lib/supabaseSafeWrite";
+import {
+  saveShiftComandasToCloud,
+} from "@/lib/supabaseSafeWrite";
+import { unpackShiftComandasRows } from "@/lib/closureNormalizer";
 
 const SPANISH_MONTHS: Record<string, string> = {
   enero: "01",
@@ -122,15 +125,9 @@ export async function syncWaitersToShiftComandas(
 
   if (error || !rawRows || rawRows.length === 0) return 0;
 
-  const rows = (
-    rawRows as Array<{
-      id: string;
-      fecha?: string;
-      service_date?: string;
-      mesa: string;
-      huesped: string;
-      mesero?: string | null;
-    }>
+  const rows = unpackShiftComandasRows(
+    rawRows as Array<Record<string, unknown>>,
+    serviceDate
   ).filter((r) => (r.fecha || r.service_date || "").slice(0, 10) === serviceDate);
 
   let updated = 0;
@@ -145,18 +142,12 @@ export async function syncWaitersToShiftComandas(
     );
 
     if (match && match.waiter && row.mesero !== match.waiter) {
-      const res = await safeSupabaseWrite(supabase, {
-        table: "shift_comandas",
-        operation: "update",
-        payload: {
-          mesero: match.waiter,
-          waiter: match.waiter,
-        },
-        matchColumn: "id",
-        matchValue: row.id,
-      });
-      if (!res.error) updated += 1;
+      row.mesero = match.waiter;
+      updated += 1;
     }
+  }
+  if (updated > 0) {
+    await saveShiftComandasToCloud(supabase, serviceDate, rows);
   }
 
   return updated;

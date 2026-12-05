@@ -40,7 +40,6 @@ export function extractTicketSurname(fullName: string): string {
   // 3 palabras: el apellido es la palabra final salvo casos hispanos compuestos
   // de 2 apellidos al final, donde se usa el primer apellido compuesto.
   if (words.length === 3) {
-    const first = words[0].toLowerCase();
     const likelySecondSurname = new Set([
       "nieto", "avila", "ávila", "andrade", "leal", "santiago",
       "dalma", "villatoro", "schultz", "lopez", "lópez",

@@ -4,7 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ComandasWorkspace } from "@/components/comandas-workspace";
 import { isActiveRole, isRestrictedPaxRole } from "@/lib/roles";
-import { unpackShiftComandasRows } from "@/lib/closureNormalizer";
+import {
+  readLocalComandasForDate,
+  saveLocalComandasForDate,
+  unpackShiftComandasRows,
+} from "@/lib/closureNormalizer";
 import { recordLoginEvent } from "@/lib/loginLogs";
 import { getOperationalDateInTimeZone } from "@/lib/timezone";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
@@ -15,6 +19,7 @@ import type {
   ShiftComanda,
   UserProfile,
 } from "@/types/ops";
+import { saveShiftComandasToCloud } from "@/lib/supabaseSafeWrite";
 
 export default function ComandasPage() {
   const router = useRouter();
@@ -119,9 +124,25 @@ export default function ComandasPage() {
           .sort((a, b) => (a.fecha || "").localeCompare(b.fecha || ""));
 
         setInitialDate(today);
-        setInitialComandas(
-          allUpcoming.filter((c) => (c.fecha || c.service_date) === today)
+        let restrictedToday = allUpcoming.filter(
+          (c) => (c.fecha || c.service_date) === today
         );
+        if (restrictedToday.length === 0) {
+          restrictedToday = readLocalComandasForDate(today);
+          if (restrictedToday.length > 0) {
+            void saveShiftComandasToCloud(
+              supabase,
+              today,
+              restrictedToday,
+              null,
+              verifiedProfile.id,
+              verifiedProfile.nombre
+            );
+          }
+        } else {
+          saveLocalComandasForDate(today, restrictedToday);
+        }
+        setInitialComandas(restrictedToday);
         setUpcomingComandas(allUpcoming);
         setInitialAuditLogs([]);
         setProfile(verifiedProfile);
@@ -160,8 +181,24 @@ export default function ComandasPage() {
         (comandasRes.data as Array<Record<string, unknown>>) ?? [],
         ""
       ).filter((c) => (c.fecha || c.service_date) === today);
+      const fallbackRows =
+        initialRows.length > 0
+          ? initialRows
+          : readLocalComandasForDate(today);
+      if (initialRows.length > 0) {
+        saveLocalComandasForDate(today, initialRows);
+      } else if (fallbackRows.length > 0) {
+        void saveShiftComandasToCloud(
+          supabase,
+          today,
+          fallbackRows,
+          null,
+          verifiedProfile.id,
+          verifiedProfile.nombre
+        );
+      }
       setInitialDate(today);
-      setInitialComandas(initialRows);
+      setInitialComandas(fallbackRows);
       setUpcomingComandas([]);
       setInitialAuditLogs((auditRes.data as AuditLog[]) ?? []);
       setInitialMenuItems((menuRes.data as MenuItem[]) ?? []);
