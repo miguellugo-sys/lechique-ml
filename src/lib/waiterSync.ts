@@ -115,20 +115,26 @@ export async function syncWaitersToShiftComandas(
 
   if (valid.length === 0) return 0;
 
-  const { data: rows, error } = await supabase
+  const { data: rawRows, error } = await supabase
     .from("shift_comandas")
-    .select("id, mesa, huesped, mesero")
-    .eq("fecha", serviceDate);
+    .select("*")
+    .limit(500);
 
-  if (error || !rows || rows.length === 0) return 0;
+  if (error || !rawRows || rawRows.length === 0) return 0;
+
+  const rows = (
+    rawRows as Array<{
+      id: string;
+      fecha?: string;
+      service_date?: string;
+      mesa: string;
+      huesped: string;
+      mesero?: string | null;
+    }>
+  ).filter((r) => (r.fecha || r.service_date || "").slice(0, 10) === serviceDate);
 
   let updated = 0;
-  for (const row of rows as Array<{
-    id: string;
-    mesa: string;
-    huesped: string;
-    mesero?: string | null;
-  }>) {
+  for (const row of rows) {
     const rowTable = normalizeMatchKey(row.mesa);
     const rowGuest = normalizeMatchKey(row.huesped);
 

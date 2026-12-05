@@ -96,27 +96,36 @@ export async function exportOfficialClosurePdf({
 }): Promise<void> {
   const targetDate = closure.date;
   const [comandasRes, cashRes, darkLogo] = await Promise.all([
-    supabase.from("shift_comandas").select("*").eq("fecha", targetDate),
+    supabase.from("shift_comandas").select("*").limit(500),
     supabase
       .from("daily_cash_reports")
-      .select("mesas_data")
-      .eq("fecha", targetDate),
+      .select("mesas_data, fecha, service_date")
+      .limit(200),
     renderLogoAsDarkDataUrl(),
   ]);
 
   const cashRows: CashMesaRow[] = [];
   for (const reportRow of (cashRes.data ?? []) as Array<{
+    fecha?: string;
+    service_date?: string;
     mesas_data?: CashMesaRow[];
   }>) {
-    if (Array.isArray(reportRow.mesas_data)) {
+    const rDate = (reportRow.fecha || reportRow.service_date || "").slice(0, 10);
+    if (rDate === targetDate && Array.isArray(reportRow.mesas_data)) {
       cashRows.push(...reportRow.mesas_data);
     }
   }
 
+  const dbComandasForDate = ((comandasRes.data ?? []) as ShiftComanda[]).filter(
+    (c) => (c.fecha || c.service_date || "").slice(0, 10) === targetDate
+  );
+
   const baseComandas: ShiftComanda[] =
-    comandasRes.data && comandasRes.data.length > 0
-      ? (comandasRes.data as ShiftComanda[])
-      : fallbackComandas.filter((c) => c.fecha === targetDate);
+    dbComandasForDate.length > 0
+      ? dbComandasForDate
+      : fallbackComandas.filter(
+          (c) => (c.fecha || c.service_date || "").slice(0, 10) === targetDate
+        );
 
   const findCashMatch = (mesa?: string | null, guest?: string | null) => {
     const mKey = normalizeMatchKey(mesa);

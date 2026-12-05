@@ -141,10 +141,7 @@ Devuelve un JSON con:
         const comandasPromise = supabase
           .from("shift_comandas")
           .select("*")
-          .gte("fecha", yesterday)
-          .lte("fecha", end14Days)
-          .order("fecha", { ascending: true })
-          .order("hora", { ascending: true });
+          .limit(500);
 
         const menuPromise = supabase
           .from("menu_items")
@@ -173,7 +170,17 @@ Devuelve un JSON con:
         ]);
 
         if (Array.isArray(comRes.data) && comRes.data.length > 0) {
-          dbComandas = comRes.data as IncomingComanda[];
+          dbComandas = (comRes.data as Array<IncomingComanda & { service_date?: string }>)
+            .map((r) => ({
+              ...r,
+              fecha: (r.fecha || r.service_date || "").slice(0, 10),
+            }))
+            .filter((r) => r.fecha >= yesterday && r.fecha <= end14Days)
+            .sort((a, b) => {
+              const dCmp = a.fecha.localeCompare(b.fecha);
+              if (dCmp !== 0) return dCmp;
+              return String(a.hora ?? "").localeCompare(String(b.hora ?? ""));
+            });
         }
         if (Array.isArray(menuRes.data) && menuRes.data.length > 0) {
           dbMenuItems = menuRes.data;

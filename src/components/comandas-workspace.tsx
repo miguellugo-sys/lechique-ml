@@ -589,10 +589,11 @@ export function ComandasWorkspace({
 
   async function handleClearAll() {
     if (!allowDelete || comandas.length === 0) return;
+    const ids = comandas.map((c) => c.id);
     const { error } = await supabase
       .from("shift_comandas")
       .delete()
-      .eq("fecha", fecha);
+      .in("id", ids);
 
     if (error) {
       setFeedback({ type: "error", message: error.message });
@@ -965,20 +966,27 @@ export function ComandasWorkspace({
           ? geminiJson.service_date.trim()
           : fecha);
 
-      const { data: existingPdfRows, error: checkErr } = await supabase
+      const { data: pdfCandidates, error: checkErr } = await supabase
         .from("shift_comandas")
-        .select("id")
-        .eq("fecha", targetDate)
+        .select("*")
         .eq("turno", turno)
         .or("origen.eq.pdf_import,folio.ilike.OT-%");
 
-      if (!checkErr && (existingPdfRows?.length ?? 0) > 0) {
+      const existingPdfRows = (
+        (pdfCandidates ?? []) as Array<{
+          id: string;
+          fecha?: string;
+          service_date?: string;
+        }>
+      ).filter((r) => (r.fecha || r.service_date || "").slice(0, 10) === targetDate);
+
+      if (!checkErr && existingPdfRows.length > 0) {
         const confirmed = window.confirm(
-          `El PDF corresponde al ${formatSpanishDate(targetDate)} y ya tiene ${existingPdfRows?.length ?? 0} reserva(s) cargadas. ¿Deseas reemplazar las de ese día?`
+          `El PDF corresponde al ${formatSpanishDate(targetDate)} y ya tiene ${existingPdfRows.length} reserva(s) cargadas. ¿Deseas reemplazar las de ese día?`
         );
         if (!confirmed) return;
 
-        const idsToDelete = (existingPdfRows ?? []).map((r) => r.id);
+        const idsToDelete = existingPdfRows.map((r) => r.id);
         if (idsToDelete.length > 0) {
           const { error: delErr } = await supabase
             .from("shift_comandas")
