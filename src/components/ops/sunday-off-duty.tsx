@@ -63,7 +63,9 @@ export function SundayOffDuty({ profile, selectedDate, onOpenStudio }: {
     const request = ++drawRequest.current;
     const { data, error: loadError } = await supabase.from("sunday_luck_draws")
       .select("id,luck_key,luck_text,luck_tag")
-      .eq("draw_date", selectedDate).eq("drawn_by", profile.id).eq("is_active", true).maybeSingle();
+      .eq("draw_date", selectedDate).eq("drawn_by", profile.id)
+      .order("is_active", { ascending: false }).order("created_at", { ascending: false })
+      .order("id", { ascending: false }).limit(1).maybeSingle();
     if (request !== drawRequest.current || !mounted.current) return;
     if (loadError) {
       setDrawError(`No se pudo consultar la suerte: ${loadError.message}`);
@@ -129,7 +131,7 @@ export function SundayOffDuty({ profile, selectedDate, onOpenStudio }: {
   }, [supabase]);
 
   async function roll() {
-    if (rolling || !canDraw || !drawLoaded || !connected) return;
+    if (rolling || result || !canDraw || !drawLoaded || !connected) return;
     navigator.vibrate?.(35);
     setRolling(true);
     setDrawError("");
@@ -194,20 +196,20 @@ export function SundayOffDuty({ profile, selectedDate, onOpenStudio }: {
             <p className="mt-5 max-w-md text-base leading-7 text-[#595954]">El equipo cerró una semana de trabajo y hospitalidad. Hoy toca bajar el ritmo, recargar energía y disfrutar también del otro lado de la mesa.</p>
           </section>
           <section className="rounded-[2rem] border border-[#E7E5DE] bg-white p-5 text-center shadow-sm sm:p-8">
-            <button type="button" onClick={() => void roll()} disabled={rolling || !canDraw || !drawLoaded || !connected}
+            <button type="button" onClick={() => void roll()} disabled={rolling || !!result || !canDraw || !drawLoaded || !connected}
               aria-label="Tirar el dado" className={`mx-auto flex min-h-[88px] min-w-[88px] items-center justify-center rounded-3xl bg-[#141413] text-5xl shadow-lg touch-manipulation disabled:opacity-80 ${rolling ? "animate-sunday-die" : ""}`}>
               🎲
             </button>
             <p className="mt-4 text-xs font-semibold uppercase tracking-widest text-[#777771]">Un domingo a tu manera</p>
             <div aria-live="polite" className="mt-6 min-h-40 space-y-4 text-left">
-              {canDraw && result ? <div className="rounded-2xl bg-[#F6F5F0] p-4"><h2 className="text-sm font-bold">{result.luck_tag === "suerte" ? "✨ Tu Suerte del Domingo" : "🎯 Misión del Día"}</h2><p className="mt-1 text-sm leading-6">{result.luck_text}</p></div>
+              {canDraw && result ? <div className="rounded-2xl bg-[#F6F5F0] p-4"><h2 className="text-sm font-bold">{result.luck_tag === "suerte" ? "✨ Tu Suerte del Domingo" : "🎯 Misión del Día"}</h2><p className="mt-1 text-sm leading-6">{result.luck_text}</p><p className="mt-3 text-xs font-medium text-[#71717A]">Tu suerte única de hoy · 1/1 tirada usada</p></div>
                 : <p className="py-8 text-center text-sm text-[#71717A]">{today && !canDraw ? "El dado está disponible el domingo actual en Cancún." : "Tira el dado y descubre una idea para desconectar."}</p>}
             </div>
             {newRound && <p role="status" className="text-xs font-semibold text-emerald-700">Nueva ronda limpia disponible</p>}
-            <button type="button" onClick={() => void roll()} disabled={rolling || !canDraw || !drawLoaded || !connected}
+            {!result && <button type="button" onClick={() => void roll()} disabled={rolling || !canDraw || !drawLoaded || !connected}
               className="mt-5 min-h-12 w-full rounded-xl bg-[#E11D48] px-5 py-3 font-semibold text-white touch-manipulation disabled:opacity-60">
-              {result && canDraw ? "Tirar otra vez" : "🎲 Tirar el dado"}
-            </button>
+              🎲 Tirar el dado
+            </button>}
             <button type="button" onClick={onOpenStudio} className="mt-3 min-h-11 w-full rounded-xl px-2 text-sm font-medium text-[#595954] underline-offset-4 hover:underline touch-manipulation">
               Entrar al Studio operativo de todos modos →
             </button>
