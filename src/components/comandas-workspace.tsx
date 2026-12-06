@@ -1465,7 +1465,7 @@ export function ComandasWorkspace({
 
   return (
     <TableTimersProvider fecha={fecha} profile={profile}>
-    {showSunday && <SundayOffDuty profile={profile} onOpenStudio={() => setDismissedSundayDate(fecha)} />}
+    {showSunday && <SundayOffDuty key={`${profile.id}:${fecha}`} profile={profile} selectedDate={fecha} onOpenStudio={() => setDismissedSundayDate(fecha)} />}
     <div className={showSunday ? "hidden" : "min-h-screen flex flex-col bg-[#F6F5F0] text-[#18181B]"}>
       {isLeadershipRole(profile.role) && <MondayNotes profile={profile} />}
       {profile.role === "admin" && <StockoutAlerts />}

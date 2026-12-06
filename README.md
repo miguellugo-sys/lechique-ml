@@ -23,7 +23,12 @@ abrir el Studio y volver con el chip del encabezado. Chef Firma permanece en
 su vista ejecutiva. Administración puede añadir ideas a `app_settings` con la
 clave `sunday_off_duty`; las listas adicionales se guardan en `fortunes` y
 `missions`. Se requiere la política de lectura y escritura administrativa de
-`app_settings` incluida en el esquema base.
+`app_settings` incluida en el esquema base. Antes de desplegar el dado, aplica
+`supabase/migrations/20261206050000_sunday_luck_draws.sql`: habilita Realtime
+y asigna una sola idea por tirada mediante una transacción que evita duplicados
+entre usuarios. Las ideas no se repiten entre domingos hasta agotar la ronda;
+el historial se conserva al iniciar otra. Cada usuario recupera su tirada activa
+al regresar y solo puede tirar durante el domingo actual de Cancún.
 
 ## Sincronización de postres
 

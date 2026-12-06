@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { BrandLogos } from "@/components/brand-logos";
 import { getSupabaseClient } from "@/lib/supabase";
-import { pickDifferent, SUNDAY_FORTUNES, SUNDAY_MISSIONS } from "@/lib/sundayOffDuty";
+import { isSundayInCancun } from "@/lib/sundayOffDuty";
+import { getTodayInTimeZone } from "@/lib/timezone";
 import type { UserProfile } from "@/types/ops";
 
 type Settings = { fortunes: string[]; missions: string[]; [key: string]: unknown };
 type SettingsRow = { value: unknown; updated_at: string };
+type SundayDraw = { id: string; luck_key: string; luck_text: string; luck_tag: "suerte" | "mision" };
 
 function parseSettings(value: unknown): Settings {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -25,7 +27,9 @@ function parseSettings(value: unknown): Settings {
   return { ...record, fortunes: entries("fortunes"), missions: entries("missions") };
 }
 
-export function SundayOffDuty({ profile, onOpenStudio }: { profile: UserProfile; onOpenStudio: () => void }) {
+export function SundayOffDuty({ profile, selectedDate, onOpenStudio }: {
+  profile: UserProfile; selectedDate: string; onOpenStudio: () => void;
+}) {
   const supabase = useMemo(() => getSupabaseClient(), []);
   const [settings, setSettings] = useState<Settings>({ fortunes: [], missions: [] });
   const [version, setVersion] = useState<string | null>(null);
@@ -36,8 +40,65 @@ export function SundayOffDuty({ profile, onOpenStudio }: { profile: UserProfile;
   const [text, setText] = useState("");
   const [saving, setSaving] = useState(false);
   const [rolling, setRolling] = useState(false);
-  const [result, setResult] = useState<{ fortune: string; mission: string } | null>(null);
-  const rollTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [today, setToday] = useState("");
+  const [result, setResult] = useState<SundayDraw | null>(null);
+  const [drawLoaded, setDrawLoaded] = useState(false);
+  const [connected, setConnected] = useState(false);
+  const [drawError, setDrawError] = useState("");
+  const [connectionError, setConnectionError] = useState("");
+  const [newRound, setNewRound] = useState(false);
+  const drawRequest = useRef(0);
+  const mounted = useRef(false);
+  const canDraw = today === selectedDate && isSundayInCancun(today);
+
+  useEffect(() => {
+    mounted.current = true;
+    const updateToday = () => setToday(getTodayInTimeZone("America/Cancun"));
+    const first = window.setTimeout(updateToday, 0);
+    const interval = window.setInterval(updateToday, 60_000);
+    return () => { mounted.current = false; clearTimeout(first); clearInterval(interval); };
+  }, []);
+
+  const refreshDraw = useCallback(async () => {
+    const request = ++drawRequest.current;
+    const { data, error: loadError } = await supabase.from("sunday_luck_draws")
+      .select("id,luck_key,luck_text,luck_tag")
+      .eq("draw_date", selectedDate).eq("drawn_by", profile.id).eq("is_active", true).maybeSingle();
+    if (request !== drawRequest.current || !mounted.current) return;
+    if (loadError) {
+      setDrawError(`No se pudo consultar la suerte: ${loadError.message}`);
+      setDrawLoaded(false);
+      return;
+    }
+    setResult(data as SundayDraw | null);
+    setDrawError("");
+    setDrawLoaded(true);
+  }, [profile.id, selectedDate, supabase]);
+
+  useEffect(() => {
+    if (!canDraw) return;
+    let active = true;
+    const channel = supabase.channel(`sunday-luck:${profile.id}:${selectedDate}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "sunday_luck_draws" },
+        () => { if (active) void refreshDraw(); })
+      .subscribe((status) => {
+        if (!active) return;
+        if (status === "SUBSCRIBED") {
+          setConnected(true);
+          setConnectionError("");
+          void refreshDraw();
+        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+          setConnected(false);
+          setConnectionError("No se pudo conectar la sincronización del dado.");
+        }
+      });
+    void Promise.resolve().then(() => { if (active) return refreshDraw(); });
+    return () => {
+      active = false;
+      drawRequest.current += 1;
+      void supabase.removeChannel(channel);
+    };
+  }, [canDraw, profile.id, refreshDraw, selectedDate, supabase]);
 
   useEffect(() => {
     let active = true;
@@ -64,23 +125,31 @@ export function SundayOffDuty({ profile, onOpenStudio }: { profile: UserProfile;
     void load();
     return () => {
       active = false;
-      if (rollTimeout.current) clearTimeout(rollTimeout.current);
     };
   }, [supabase]);
 
-  function roll() {
-    if (rolling) return;
+  async function roll() {
+    if (rolling || !canDraw || !drawLoaded || !connected) return;
     navigator.vibrate?.(35);
-    const next = {
-      fortune: pickDifferent([...new Set([...SUNDAY_FORTUNES, ...settings.fortunes])], result?.fortune ?? null),
-      mission: pickDifferent([...new Set([...SUNDAY_MISSIONS, ...settings.missions])], result?.mission ?? null),
-    };
     setRolling(true);
-    rollTimeout.current = setTimeout(() => {
-      setResult(next);
-      setRolling(false);
-      rollTimeout.current = null;
-    }, 650);
+    setDrawError("");
+    setNewRound(false);
+    try {
+      const [response] = await Promise.all([
+        supabase.rpc("draw_sunday_luck", { p_date: selectedDate }),
+        new Promise((resolve) => setTimeout(resolve, 650)),
+      ]);
+      if (!mounted.current) return;
+      if (response.error) throw new Error(response.error.message);
+      const data = response.data as { new_round?: boolean } | null;
+      if (!data || typeof data.new_round !== "boolean") throw new Error("Respuesta de sorteo inválida.");
+      setNewRound(data.new_round);
+      await refreshDraw();
+    } catch (err) {
+      if (mounted.current) setDrawError(`No se pudo tirar el dado: ${err instanceof Error ? err.message : "Error inesperado."}`);
+    } finally {
+      if (mounted.current) setRolling(false);
+    }
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -125,27 +194,28 @@ export function SundayOffDuty({ profile, onOpenStudio }: { profile: UserProfile;
             <p className="mt-5 max-w-md text-base leading-7 text-[#595954]">El equipo cerró una semana de trabajo y hospitalidad. Hoy toca bajar el ritmo, recargar energía y disfrutar también del otro lado de la mesa.</p>
           </section>
           <section className="rounded-[2rem] border border-[#E7E5DE] bg-white p-5 text-center shadow-sm sm:p-8">
-            <button type="button" onClick={roll} disabled={rolling}
+            <button type="button" onClick={() => void roll()} disabled={rolling || !canDraw || !drawLoaded || !connected}
               aria-label="Tirar el dado" className={`mx-auto flex min-h-[88px] min-w-[88px] items-center justify-center rounded-3xl bg-[#141413] text-5xl shadow-lg touch-manipulation disabled:opacity-80 ${rolling ? "animate-sunday-die" : ""}`}>
               🎲
             </button>
             <p className="mt-4 text-xs font-semibold uppercase tracking-widest text-[#777771]">Un domingo a tu manera</p>
             <div aria-live="polite" className="mt-6 min-h-40 space-y-4 text-left">
-              {result ? <>
-                <div className="rounded-2xl bg-[#F6F5F0] p-4"><h2 className="text-sm font-bold">✨ Tu Suerte del Domingo</h2><p className="mt-1 text-sm leading-6">{result.fortune}</p></div>
-                <div className="rounded-2xl bg-[#F6F5F0] p-4"><h2 className="text-sm font-bold">🎯 Misión del Día</h2><p className="mt-1 text-sm leading-6">{result.mission}</p></div>
-              </> : <p className="py-8 text-center text-sm text-[#71717A]">Tira el dado y descubre una idea para desconectar.</p>}
+              {canDraw && result ? <div className="rounded-2xl bg-[#F6F5F0] p-4"><h2 className="text-sm font-bold">{result.luck_tag === "suerte" ? "✨ Tu Suerte del Domingo" : "🎯 Misión del Día"}</h2><p className="mt-1 text-sm leading-6">{result.luck_text}</p></div>
+                : <p className="py-8 text-center text-sm text-[#71717A]">{today && !canDraw ? "El dado está disponible el domingo actual en Cancún." : "Tira el dado y descubre una idea para desconectar."}</p>}
             </div>
-            <button type="button" onClick={roll} disabled={rolling}
+            {newRound && <p role="status" className="text-xs font-semibold text-emerald-700">Nueva ronda limpia disponible</p>}
+            <button type="button" onClick={() => void roll()} disabled={rolling || !canDraw || !drawLoaded || !connected}
               className="mt-5 min-h-12 w-full rounded-xl bg-[#E11D48] px-5 py-3 font-semibold text-white touch-manipulation disabled:opacity-60">
-              {result ? "Tirar de nuevo" : "🎲 Tirar el dado"}
+              {result && canDraw ? "Tirar otra vez" : "🎲 Tirar el dado"}
             </button>
             <button type="button" onClick={onOpenStudio} className="mt-3 min-h-11 w-full rounded-xl px-2 text-sm font-medium text-[#595954] underline-offset-4 hover:underline touch-manipulation">
-              Abrir Studio operativo de todos modos →
+              Entrar al Studio operativo de todos modos →
             </button>
           </section>
         </div>
-        {error && <p role="alert" className="mt-5 text-sm text-red-700">{error}</p>}
+        {(error || drawError || connectionError) && <div role="alert" className="mt-5 space-y-1 text-sm text-red-700">
+          {error && <p>{error}</p>}{drawError && <p>{drawError}</p>}{connectionError && <p>{connectionError}</p>}
+        </div>}
         {profile.role === "admin" && <div className="mt-8 border-t border-[#E7E5DE] pt-5">
           <button type="button" onClick={() => setFormOpen(!formOpen)} className="min-h-11 text-sm font-semibold text-[#595954] touch-manipulation">+ Agregar suerte / lugar</button>
           {formOpen && <form onSubmit={(event) => void save(event)} className="mt-2 flex max-w-2xl flex-col gap-3 sm:flex-row">
