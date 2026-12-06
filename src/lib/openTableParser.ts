@@ -2,6 +2,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { sanitizeAllergyText } from "@/lib/allergyResolver";
 import { DEFAULT_TIMEZONE, getTodayInTimeZone } from "@/lib/timezone";
+import { cleanRoomValue } from "@/lib/closureNormalizer";
 
 const SPANISH_MONTHS: Record<string, number> = {
   enero: 1,
@@ -492,8 +493,9 @@ export function parseOpenTableReservationsDeterministic(
     // Si la mesa quedó en la primera línea del body
     if (!tableNumber && b.bodyLines.length > 0) {
       const firstBody = b.bodyLines[0].trim();
-      if (KNOWN_TABLES.has(firstBody.toUpperCase())) {
-        tableNumber = normalizeTableLabel(firstBody);
+      const bodyTable = firstBody.match(/^(10|11|12|14|20|21|30|40|41|50|51|52|53|Priv(?:ado)?|Mesa\s+Chef|Chef)(?:\s+(?:Reservad[oa]|Confirmad[oa]|Con\s*fi(?:\s*r?\s*ma\s*do)?|Finalizada|Sentad[oa]|Pagad[oa]))?$/i);
+      if (bodyTable && KNOWN_TABLES.has(bodyTable[1].toUpperCase())) {
+        tableNumber = normalizeTableLabel(bodyTable[1]);
         b.bodyLines.shift();
       }
     }
@@ -568,9 +570,9 @@ export function parseOpenTableReservationsDeterministic(
 
     // Habitación, Mesero, Bebida, Barra, Prepagos
     const habMatch = trimmedBody.match(
-      /(?:Habitaci[oó]n|Hab\.?)\s*:\s*([^\n·|]+)/i
+      /(?:Habitaci[oó]n|Hab\.?)[ \t]*:[ \t]*([^\r\n·|]*)/i
     );
-    const roomNumber = habMatch?.[1]?.trim() ?? "";
+    const roomNumber = cleanRoomValue(habMatch?.[1] ?? "");
 
     const waiterMatch = trimmedBody.match(/Mesero\s*:\s*([^\n·|]+)/i);
     let waiter = waiterMatch?.[1]?.trim() ?? "";

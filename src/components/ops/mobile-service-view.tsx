@@ -264,7 +264,7 @@ export function MobileServiceView({
           <div className="no-scrollbar flex gap-2 overflow-x-auto">
             <button type="button" onClick={onOpenPdfModal} className="touch-manipulation h-9 shrink-0 rounded-full bg-[#18181B] px-3 text-[11px] font-semibold text-white">SUBIR PDF</button>
             <button type="button" onClick={onOpenNewModal} className="touch-manipulation h-9 shrink-0 rounded-full border border-[#E7E5DE] bg-white px-3 text-[11px] font-semibold">+ RESERVA</button>
-            <button type="button" onClick={onOpenAssistant} className="touch-manipulation h-9 shrink-0 rounded-full border border-[#E7E5DE] bg-white px-3 text-[11px] font-semibold">ASISTENTE</button>
+            <button type="button" onClick={onOpenAssistant} className="touch-manipulation h-9 shrink-0 rounded-full border border-[#E7E5DE] bg-white px-3 text-[11px] font-semibold">BOT · ASISTENTE</button>
           </div>
         </div>
       </header>

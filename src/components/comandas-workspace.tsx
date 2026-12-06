@@ -214,6 +214,7 @@ export function ComandasWorkspace({
     profile.role === "pasteleria" ? "postres" : "comandas"
   );
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [assistantVisible, setAssistantVisible] = useState(true);
   const [fecha, setFecha] = useState(initialDate);
   const [dismissedSundayDate, setDismissedSundayDate] = useState<string | null>(null);
   const [turno, setTurno] = useState<Turno | "todos">("todos");
@@ -1490,7 +1491,7 @@ export function ComandasWorkspace({
         onFechaChange={handleFechaChange}
         onTurnoChange={handleTurnoChange}
         onUpdateComanda={handleUpdateComanda}
-        onOpenAssistant={() => setAssistantOpen(true)}
+        onOpenAssistant={() => { setAssistantVisible(true); setAssistantOpen(true); }}
         onOpenNewModal={() => setShowNewModal(true)}
         onOpenPdfModal={() => openTablePdfInputRef.current?.click()}
         onReloadMenuAndAllergies={reloadMenuAndAllergies}
@@ -1653,6 +1654,8 @@ export function ComandasWorkspace({
 
             {/* Derecha: Botón principal Rojo Michelin + Reserva + Imprimir */}
             <div className="flex flex-wrap items-center gap-2">
+              {!assistantVisible && <button type="button" onClick={() => { setAssistantVisible(true); setAssistantOpen(true); }}
+                className="min-h-11 rounded-full border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 touch-manipulation">Bot</button>}
               {fullAccess && (
                 <>
                   <button
@@ -2043,8 +2046,10 @@ export function ComandasWorkspace({
 
       <AssistantDrawer
         open={assistantOpen}
-        onOpen={() => setAssistantOpen(true)}
+        visible={assistantVisible && !showSunday}
+        onOpen={() => { setAssistantVisible(true); setAssistantOpen(true); }}
         onClose={() => setAssistantOpen(false)}
+        onHide={() => { setAssistantOpen(false); setAssistantVisible(false); }}
         userId={profile.id}
         role={profile.role}
         currentDate={fecha}

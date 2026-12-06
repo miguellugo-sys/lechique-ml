@@ -31,6 +31,12 @@ Aplica `supabase/migrations/20261206020000_atomic_dessert_board.sql` antes de
 desplegar la actualización del comandero de postres. La función guarda cada
 mesa por separado y rechaza cambios simultáneos sobre una versión desactualizada.
 
+## Asistente flotante
+
+Arrastra el asa del asistente para colocarlo dentro de la pantalla; la posición
+se guarda en el dispositivo. Puedes minimizarlo o esconderlo y volver a
+abrirlo desde el botón Bot del Studio.
+
 ## Cronómetros y almacén
 
 Después de la migración de postres, aplica en orden

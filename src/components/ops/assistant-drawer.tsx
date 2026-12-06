@@ -6,18 +6,22 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type PointerEvent,
   type ReactNode,
 } from "react";
-import { ChevronDown, ChevronUp, Lock, Send, Sparkles, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Grip, Lock, Minus, Send, Sparkles, X } from "lucide-react";
 import { useBrandLogos } from "@/lib/brandLogos";
+import { clampWidgetPosition, type WidgetPosition } from "@/lib/floatingWidget";
 import { getSupabaseClient } from "@/lib/supabase";
 import { getTodayInTimeZone } from "@/lib/timezone";
 import type { ActiveRole, MenuItem, ShiftComanda } from "@/types/ops";
 
 interface AssistantDrawerProps {
   open: boolean;
+  visible: boolean;
   onOpen: () => void;
   onClose: () => void;
+  onHide: () => void;
   userId: string;
   role: ActiveRole;
   currentDate: string;
@@ -109,8 +113,10 @@ function renderAssistantMarkdown(text: string): ReactNode {
 
 export function AssistantDrawer({
   open,
+  visible,
   onOpen,
   onClose,
+  onHide,
   userId,
   role,
   currentDate,
@@ -125,14 +131,95 @@ export function AssistantDrawer({
   const [luckyLoading, setLuckyLoading] = useState(false);
   const [luckyData, setLuckyData] = useState<LuckyDayData | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [bubbleDismissed, setBubbleDismissed] = useState(false);
   const [mobileLuckyExpanded, setMobileLuckyExpanded] = useState(false);
   const [mobilePromptsExpanded, setMobilePromptsExpanded] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const widgetRef = useRef<HTMLDivElement | null>(null);
+  const [position, setPosition] = useState<WidgetPosition | null>(null);
+  const positionRef = useRef<WidgetPosition | null>(null);
+  const initializedPosition = useRef(false);
+  const [positionError, setPositionError] = useState("");
+  const drag = useRef<{ pointerId: number; startX: number; startY: number; origin: WidgetPosition; moved: boolean } | null>(null);
+  const suppressClick = useRef(false);
 
   const today = getTodayInTimeZone();
   const storageKey = `lechique_lucky_day_${userId}`;
+  const positionKey = `lechique_assistant_position_${userId}`;
   const isTodayClaimed = Boolean(luckyData && luckyData.date === today);
+
+  useEffect(() => {
+    if (!visible) return;
+    function adjust() {
+      const widget = widgetRef.current;
+      if (!widget) return;
+      const rect = widget.getBoundingClientRect();
+      let next = positionRef.current;
+      if (!initializedPosition.current) {
+        initializedPosition.current = true;
+        try {
+          const stored = localStorage.getItem(positionKey);
+          if (stored) {
+            const parsed: unknown = JSON.parse(stored);
+            if (!parsed || typeof parsed !== "object" || !("x" in parsed) || !("y" in parsed)
+              || typeof parsed.x !== "number" || !Number.isFinite(parsed.x)
+              || typeof parsed.y !== "number" || !Number.isFinite(parsed.y)) {
+              throw new Error("Posición guardada inválida.");
+            }
+            next = { x: parsed.x, y: parsed.y };
+          }
+        } catch (error) {
+          console.error("No se pudo leer la posición del asistente:", error);
+          setPositionError("No se pudo recuperar la posición guardada del bot.");
+        }
+      }
+      next = clampWidgetPosition(next ?? {
+        x: window.innerWidth - rect.width - 16,
+        y: window.innerHeight - rect.height - (window.innerWidth < 768 ? 84 : 24),
+      }, { width: window.innerWidth, height: window.innerHeight }, rect);
+      positionRef.current = next;
+      setPosition(next);
+    }
+    const frame = requestAnimationFrame(adjust);
+    window.addEventListener("resize", adjust);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", adjust);
+    };
+  }, [open, positionKey, visible]);
+
+  function movePointer(event: PointerEvent<HTMLButtonElement>) {
+    const current = drag.current;
+    const widget = widgetRef.current;
+    if (!current || !widget || current.pointerId !== event.pointerId) return;
+    const dx = event.clientX - current.startX;
+    const dy = event.clientY - current.startY;
+    if (Math.hypot(dx, dy) > 6) current.moved = true;
+    if (!current.moved) return;
+    const next = clampWidgetPosition(
+      { x: current.origin.x + dx, y: current.origin.y + dy },
+      { width: window.innerWidth, height: window.innerHeight },
+      widget.getBoundingClientRect()
+    );
+    positionRef.current = next;
+    setPosition(next);
+  }
+
+  function finishPointer(event: PointerEvent<HTMLButtonElement>) {
+    if (!drag.current || drag.current.pointerId !== event.pointerId) return;
+    if (event.type !== "pointercancel") movePointer(event);
+    const moved = drag.current.moved;
+    drag.current = null;
+    suppressClick.current = moved;
+    if (moved && positionRef.current) {
+      try {
+        localStorage.setItem(positionKey, JSON.stringify(positionRef.current));
+        setPositionError("");
+      } catch (error) {
+        console.error("No se pudo guardar la posición del asistente:", error);
+        setPositionError("No se pudo guardar la posición del bot en este dispositivo.");
+      }
+    }
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -320,110 +407,70 @@ export function AssistantDrawer({
 
   return (
     <>
-      {!open && (
-        <div className="fixed bottom-20 right-4 md:bottom-6 md:right-6 z-50 flex items-end gap-3 print:hidden">
-          {!bubbleDismissed && (
-            <div className="animate-bubble-float relative flex items-center gap-2">
-              <div className="rounded-2xl bg-white border border-[#E7E5DE] px-4 py-2.5 text-sm text-[#18181B] shadow-xl flex items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={onOpen}
-                  className="text-left font-medium tracking-tight hover:text-[#C2410C] transition-colors whitespace-nowrap cursor-pointer"
-                >
-                  ¿En qué te puedo ayudar hoy?
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setBubbleDismissed(true);
-                  }}
-                  aria-label="Minimizar nube de ayuda"
-                  className="p-0.5 rounded-full text-[#71717A] hover:text-[#18181B] hover:bg-[#F6F5F0] transition-colors cursor-pointer"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
-
-              <div
-                aria-hidden="true"
-                className="flex flex-col items-end gap-1 -mr-1 pb-2"
-              >
-                <span className="h-2.5 w-2.5 rounded-full bg-white border border-[#E7E5DE] shadow-md" />
-                <span className="h-1.5 w-1.5 rounded-full bg-white border border-[#E7E5DE] shadow-sm translate-x-1" />
-              </div>
-            </div>
-          )}
-
-          <button
-            type="button"
-            onClick={onOpen}
-            className="animate-chef-float relative group cursor-pointer focus:outline-none"
-            aria-label="Abrir Asistente IA Le Chique"
-          >
-            <span
-              aria-hidden="true"
-              className="animate-michelin-halo absolute -inset-1.5 rounded-full bg-[#E11D48]/25 blur-md group-hover:bg-[#E11D48]/45 transition-colors pointer-events-none"
-            />
-
-            <div className="w-16 h-16 rounded-full bg-[#141417] border border-[#E11D48]/40 shadow-[0_10px_30px_rgba(225,29,72,0.28)] overflow-hidden flex items-center justify-center relative">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={brandLogos.bot_avatar}
-                alt="Robot Chef Asistente IA Le Chique"
-                className="w-12 h-12 object-contain scale-110 select-none group-hover:rotate-[-6deg] group-hover:scale-110 transition-transform duration-300"
-              />
-              <span
-                aria-hidden="true"
-                className="animate-chef-blink pointer-events-none absolute top-[43%] left-[31%] right-[31%] h-[3px] rounded-full bg-[#141417]/90"
-              />
-            </div>
-
-            <span
-              aria-hidden="true"
-              className="absolute top-0.5 right-0.5 flex h-3 w-3"
-            >
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-              <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500 border-2 border-[#F6F5F0]" />
-            </span>
-          </button>
-        </div>
-      )}
-
-      {open && (
-        <div className="fixed inset-0 md:inset-y-0 md:left-auto md:right-0 z-50 w-full md:max-w-md h-[100dvh] bg-white text-[#18181B] md:border-l border-[#E7E5DE] flex flex-col shadow-2xl overflow-hidden">
+      {visible && (
+        <div
+          ref={widgetRef}
+          style={{ left: position?.x ?? 12, top: position?.y ?? 12, visibility: position ? "visible" : "hidden" }}
+          className={`fixed z-50 flex flex-col overflow-hidden border border-[#E7E5DE] bg-white text-[#18181B] shadow-2xl print:hidden ${open ? "h-[min(620px,calc(100dvh-24px))] w-[min(400px,calc(100vw-24px))] rounded-2xl" : "rounded-full"}`}
+        >
           {/* Cabecera fija */}
-          <div className="shrink-0 border-b border-[#E7E5DE] px-4 py-3 flex items-center justify-between bg-[#FAF9F5]">
-            <div className="flex items-center gap-3 min-w-0">
+          <div className={`shrink-0 flex items-center justify-between bg-[#FAF9F5] ${open ? "border-b border-[#E7E5DE]" : ""}`}>
+            <button type="button"
+              onPointerDown={(event) => {
+                if (!event.isPrimary || (event.pointerType === "mouse" && event.button !== 0) || !widgetRef.current) return;
+                const rect = widgetRef.current.getBoundingClientRect();
+                suppressClick.current = false;
+                drag.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY,
+                  origin: { x: rect.left, y: rect.top }, moved: false };
+                event.currentTarget.setPointerCapture(event.pointerId);
+              }}
+              onPointerMove={movePointer}
+              onPointerUp={finishPointer}
+              onPointerCancel={finishPointer}
+              onDragStart={(event) => event.preventDefault()}
+              onClick={() => {
+                if (suppressClick.current) { suppressClick.current = false; return; }
+                if (open) onClose(); else onOpen();
+              }}
+              aria-label={open ? "Mover o minimizar asistente" : "Mover o abrir asistente"}
+              className="flex min-h-12 min-w-0 flex-1 items-center gap-2 px-3 text-left touch-none select-none cursor-grab active:cursor-grabbing">
+              <Grip className="h-4 w-4 shrink-0 text-[#71717A]" aria-hidden="true" />
               <div className="w-9 h-9 rounded-full bg-[#141417] border border-[#E11D48]/40 overflow-hidden flex items-center justify-center shrink-0">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={brandLogos.bot_avatar}
                   alt="Chef IA"
+                  draggable={false}
                   className="w-7 h-7 object-contain scale-110 select-none"
                 />
               </div>
               <div className="min-w-0">
                 <p className="font-mono text-xs uppercase tracking-[0.18em] font-semibold text-[#18181B] truncate">
-                  Asistente IA · Le Chique
+                  {open ? "Asistente IA · Le Chique" : "Bot"}
                 </p>
-                <p className="font-mono text-[10px] text-[#71717A] uppercase truncate">
+                {open && <p className="font-mono text-[10px] text-[#71717A] uppercase truncate">
                   {role} · {currentDate}
-                </p>
+                </p>}
               </div>
-            </div>
+            </button>
+            {open && <button type="button" onClick={onClose} aria-label="Minimizar asistente"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#71717A] hover:bg-[#EFECE4]">
+              <Minus className="h-4 w-4" />
+            </button>}
             <button
               type="button"
-              onClick={onClose}
-              className="p-1.5 rounded-full hover:bg-[#EFECE4] text-[#71717A] hover:text-[#18181B] cursor-pointer transition-colors shrink-0"
-              aria-label="Cerrar asistente"
+              onClick={onHide}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full hover:bg-[#EFECE4] text-[#71717A] hover:text-[#18181B] cursor-pointer transition-colors"
+              aria-label="Ocultar asistente"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
 
+          {positionError && <p role="alert" className="px-3 py-1 text-xs text-red-700">{positionError}</p>}
+          {open && <>
           {/* Bloque superior compacto/colapsable en móvil */}
-          <div className="shrink-0 px-4 py-2.5 border-b border-[#E7E5DE] bg-[#FAF9F5] space-y-2">
+          <div className="shrink-0 max-h-[45%] overflow-y-auto px-4 py-2.5 border-b border-[#E7E5DE] bg-[#FAF9F5] space-y-2">
             {isTodayClaimed ? (
               <div className="flex items-center justify-between gap-2 rounded-full border border-[#FDE68A] bg-[#FEF9C3]/70 text-[#92400E] py-1.5 px-3 text-[11px] font-semibold">
                 <span className="inline-flex items-center gap-1.5 truncate">
@@ -612,7 +659,7 @@ export function AssistantDrawer({
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
               placeholder="Pregunta sobre PAX, alergias o menú..."
-              className="flex-1 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3.5 py-2.5 text-sm text-[#18181B] placeholder:text-[#A1A1AA] focus:outline-none focus:ring-2 focus:ring-[#18181B]/15 focus:border-[#18181B]"
+              className="min-w-0 flex-1 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3.5 py-2.5 text-base text-[#18181B] placeholder:text-[#A1A1AA] focus:outline-none focus:ring-2 focus:ring-[#18181B]/15 focus:border-[#18181B]"
             />
             <button
               type="submit"
@@ -623,6 +670,7 @@ export function AssistantDrawer({
               <Send className="h-4 w-4" />
             </button>
           </form>
+          </>}
         </div>
       )}
     </>

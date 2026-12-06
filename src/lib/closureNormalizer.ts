@@ -6,6 +6,34 @@ import type {
   Turno,
 } from "@/types/ops";
 
+export function firstAssignedTable(...values: unknown[]): string {
+  for (const value of values) {
+    if (typeof value !== "string" && typeof value !== "number") continue;
+    const table = String(value).trim().replace(/^mesa\s+/i, "").trim();
+    if (table && !/^(?:s\s*[/.-]?\s*[mn]|sin\s+mesa|ninguna?)$/i.test(table)) {
+      return table;
+    }
+  }
+  return "S/N";
+}
+
+export function cleanRoomValue(value: unknown): string {
+  if (typeof value !== "string" && typeof value !== "number") return "";
+  const room = String(value).trim()
+    .replace(/^(?:hab(?:itaci[oó]n)?\.?)\s*:\s*/i, "")
+    .replace(/\s*\b(?:reserv[oó]|mesero|bebidas?|barra|notas)\s*:.*$/i, "")
+    .trim();
+  return /^(?:hab(?:itaci[oó]n)?\.?|reserv[oó]|s\s*[/.-]?\s*[mn]|n\s*[/.-]?\s*a|ninguna?|no)$/i.test(room) ? "" : room;
+}
+
+export function firstRoomValue(...values: unknown[]): string {
+  for (const value of values) {
+    const room = cleanRoomValue(value);
+    if (room) return room;
+  }
+  return "";
+}
+
 export interface NormalizedClosure {
   id?: string;
   date: string;
@@ -474,18 +502,18 @@ export function normalizeComandaItem(
     "18:00"
   );
 
-  const mesa = str(
-    row.table,
+  const mesa = firstAssignedTable(
     row.mesa,
     row.table_number,
+    row.table,
     row.numero_mesa,
-    p?.table,
     p?.mesa,
-    p?.table_number
+    p?.table_number,
+    p?.table
   );
 
   const habitacion =
-    str(
+    firstRoomValue(
       row.room,
       row.habitacion,
       row.hab,
@@ -587,7 +615,7 @@ export function normalizeComandaItem(
     service_date: dateVal,
     turno,
     folio: str(row.folio, p?.folio),
-    mesa: mesa || "S/M",
+    mesa,
     hora,
     categoria,
     habitacion,
