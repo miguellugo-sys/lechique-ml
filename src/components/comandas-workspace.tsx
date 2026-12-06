@@ -67,6 +67,8 @@ import { ReporteCajaView } from "@/components/ops/reporte-caja-view";
 import { TableTimersProvider } from "@/components/ops/table-timers";
 import { WarehouseOrdersView } from "@/components/ops/warehouse-orders-view";
 import { StockoutAlerts } from "@/components/ops/stockout-alerts";
+import { SundayOffDuty } from "@/components/ops/sunday-off-duty";
+import { isSundayInCancun } from "@/lib/sundayOffDuty";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
   safeSupabaseWrite,
@@ -213,6 +215,7 @@ export function ComandasWorkspace({
   );
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [fecha, setFecha] = useState(initialDate);
+  const [dismissedSundayDate, setDismissedSundayDate] = useState<string | null>(null);
   const [turno, setTurno] = useState<Turno | "todos">("todos");
 
   // Inspector & Topbar Menus
@@ -463,6 +466,7 @@ export function ComandasWorkspace({
   function handleFechaChange(nextFecha: string) {
     const safeFecha =
       restrictedPax && nextFecha < initialDate ? initialDate : nextFecha;
+    if (safeFecha !== fecha) setDismissedSundayDate(null);
     setFecha(safeFecha);
     setSelectedComandaId(null);
     void fetchComandas(safeFecha, turno);
@@ -1401,6 +1405,7 @@ export function ComandasWorkspace({
         fecha: targetDate,
       });
 
+      if (targetDate !== fecha) setDismissedSundayDate(null);
       setFecha(targetDate);
       setTurno("todos");
       await fetchComandas(targetDate, "todos");
@@ -1454,9 +1459,13 @@ export function ComandasWorkspace({
     { id: "pedidos", label: "Pedidos", icon: Boxes },
   ];
 
+  const isSunday = isSundayInCancun(fecha);
+  const showSunday = isSunday && dismissedSundayDate !== fecha;
+
   return (
     <TableTimersProvider fecha={fecha} profile={profile}>
-    <div className="min-h-screen flex flex-col bg-[#F6F5F0] text-[#18181B]">
+    {showSunday && <SundayOffDuty profile={profile} onOpenStudio={() => setDismissedSundayDate(fecha)} />}
+    <div className={showSunday ? "hidden" : "min-h-screen flex flex-col bg-[#F6F5F0] text-[#18181B]"}>
       {isLeadershipRole(profile.role) && <MondayNotes profile={profile} />}
       {profile.role === "admin" && <StockoutAlerts />}
       <input
@@ -1489,6 +1498,7 @@ export function ComandasWorkspace({
         onNotify={notify}
         onAudit={recordAudit}
         onSignOut={handleSignOut}
+        onOpenSunday={isSunday ? () => setDismissedSundayDate(null) : undefined}
       />
 
       {/* Vista Escritorio (>= 768px) Sticky App Shell */}
@@ -1587,6 +1597,8 @@ export function ComandasWorkspace({
           <header className="shrink-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-sm px-6 pr-20 py-3 flex flex-wrap items-center justify-between gap-3 print:hidden">
             {/* Izquierda: Selector de fecha + cápsula de turno */}
             <div className="flex flex-wrap items-center gap-3">
+              {isSunday && <button type="button" onClick={() => setDismissedSundayDate(null)}
+                className="min-h-11 rounded-full border border-[#E11D48]/30 px-3 text-xs font-semibold text-[#E11D48] touch-manipulation">🎲 Modo Domingo</button>}
               <div className="flex items-center gap-1 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-full">
                 <button
                   type="button"

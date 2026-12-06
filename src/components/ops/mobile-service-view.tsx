@@ -83,6 +83,7 @@ interface MobileServiceViewProps {
     details: Record<string, unknown>
   ) => Promise<void>;
   onSignOut: () => Promise<void>;
+  onOpenSunday?: () => void;
 }
 
 function addDays(isoDate: string, delta: number): string {
@@ -116,6 +117,7 @@ export function MobileServiceView({
   onUpdateComanda,
   onAudit,
   onSignOut,
+  onOpenSunday,
 }: MobileServiceViewProps) {
   const restrictedPax = isRestrictedPaxRole(profile.role);
   const fullAccess = hasFullComandasAccess(profile.role);
@@ -215,6 +217,8 @@ export function MobileServiceView({
         </div>
 
         <div className="space-y-2 px-3 pb-2">
+          {onOpenSunday && <button type="button" onClick={onOpenSunday}
+            className="min-h-11 rounded-full border border-[#E11D48]/30 bg-white px-3 text-xs font-semibold text-[#E11D48] touch-manipulation">🎲 Modo Domingo</button>}
           <div className="grid grid-cols-[44px_minmax(0,1fr)_44px] items-center gap-1.5">
             <button
               type="button"

@@ -46,6 +46,20 @@ body,
   -webkit-tap-highlight-color: transparent;
 }
 
+@keyframes sunday-die {
+  0% { transform: rotate(0) scale(1); }
+  50% { transform: rotate(180deg) scale(1.15); }
+  100% { transform: rotate(360deg) scale(1); }
+}
+
+.animate-sunday-die {
+  animation: sunday-die 650ms ease-in-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-sunday-die { animation: none; }
+}
+
 @media (max-width: 767px) {
   input:not([type="checkbox"]):not([type="radio"]),
   select,

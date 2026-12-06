@@ -16,6 +16,15 @@ Antes de asignar el rol `chef_firma`, aplica la migración
 rol y el acceso de lectura a caja y cierres, y agrega ambas tablas a Realtime.
 El cupo inicial es uno; Administración puede ajustarlo en Equipo & Accesos.
 
+## Modo Domingo
+
+Cuando la fecha activa es domingo en Cancún, el equipo puede tirar el dado o
+abrir el Studio y volver con el chip del encabezado. Chef Firma permanece en
+su vista ejecutiva. Administración puede añadir ideas a `app_settings` con la
+clave `sunday_off_duty`; las listas adicionales se guardan en `fortunes` y
+`missions`. Se requiere la política de lectura y escritura administrativa de
+`app_settings` incluida en el esquema base.
+
 ## Sincronización de postres
 
 Aplica `supabase/migrations/20261206020000_atomic_dessert_board.sql` antes de

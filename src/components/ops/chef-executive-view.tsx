@@ -6,6 +6,7 @@ import { BrandLogos } from "@/components/brand-logos";
 import { DashboardHistoricoView } from "@/components/ops/dashboard-historico-view";
 import { getSupabaseClient } from "@/lib/supabase";
 import { recordLoginEvent } from "@/lib/loginLogs";
+import { isSundayInCancun } from "@/lib/sundayOffDuty";
 import type { UserProfile } from "@/types/ops";
 
 export function ChefExecutiveView({ profile, initialDate }: { profile: UserProfile; initialDate: string }) {
@@ -33,6 +34,7 @@ export function ChefExecutiveView({ profile, initialDate }: { profile: UserProfi
         <BrandLogos variant="dark" />
         <div className="flex items-center gap-3">
           <span className="text-sm font-semibold">Chef Firma</span>
+          {isSundayInCancun(initialDate) && <span className="rounded-full border border-[#E7E5DE] px-3 py-1 text-xs text-[#71717A]">Domingo · Cerrado</span>}
           <button type="button" onClick={() => void signOut()} className="min-h-11 rounded-xl border border-[#E7E5DE] px-4 text-sm">Salir</button>
         </div>
       </header>
