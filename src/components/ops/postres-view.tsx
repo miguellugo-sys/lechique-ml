@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   CakeSlice,
@@ -19,9 +19,9 @@ import {
 import { sanitizeAllergyList } from "@/lib/allergyResolver";
 import { analyzeDessertAllergies } from "@/lib/allergyResolver";
 import { getSingleSurname } from "@/lib/printTickets";
+import { TableTimerControls } from "@/components/ops/table-timers";
 import { TURNO_LABELS } from "@/lib/roles";
 import { getSupabaseClient } from "@/lib/supabase";
-import { saveShiftComandasToCloud } from "@/lib/supabaseSafeWrite";
 import { DEFAULT_TIMEZONE, formatSafeDateEs } from "@/lib/timezone";
 import type {
   DessertBoardDish,
@@ -135,6 +135,7 @@ export function PostresView({
   onNotify,
 }: PostresViewProps) {
   const supabase = useMemo(() => getSupabaseClient(), []);
+  const savingBoards = useRef(new Set<string>());
   const [filter, setFilter] = useState<PostresFilter>("todas");
   const [boardOverrides, setBoardOverrides] = useState<
     Record<string, DessertBoardState>
@@ -175,8 +176,12 @@ export function PostresView({
     const merged: Record<string, DessertBoardState> = {};
 
     for (const c of comandas) {
-      const existing =
-        boardOverrides[c.id] ?? c.dessert_board ?? local[c.id];
+      const remote = c.dessert_board;
+      const override = boardOverrides[c.id];
+      const existing = remote && override
+        ? ((Date.parse(override.updated_at ?? "") || 0) > (Date.parse(remote.updated_at ?? "") || 0)
+            ? override : remote)
+        : remote ?? override ?? local[c.id];
       if (existing && Array.isArray(existing.dishes) && existing.dishes.length > 0) {
         merged[c.id] = existing;
       } else {
@@ -198,40 +203,32 @@ export function PostresView({
   }, [boardOverrides, comandas, configuredDesserts, fecha]);
 
   async function persistBoard(comandaId: string, nextBoard: DessertBoardState) {
-    const stamped: DessertBoardState = {
-      ...nextBoard,
-      updated_at: new Date().toISOString(),
-    };
-
-    setBoardOverrides((prev) => ({ ...prev, [comandaId]: stamped }));
-    writeLocalBoard(fecha, comandaId, stamped);
-
+    if (savingBoards.current.has(comandaId)) {
+      onNotify("info", "Espera a que termine el guardado de esta mesa.");
+      return;
+    }
+    savingBoards.current.add(comandaId);
     const dateVal =
       comandas.find((c) => c.id === comandaId)?.fecha ||
       comandas.find((c) => c.id === comandaId)?.service_date ||
       fecha;
 
-    const dessertBoardMap = Object.fromEntries(
-      comandas.map((comanda) => {
-        const board =
-          comanda.id === comandaId
-            ? stamped
-            : boardOverrides[comanda.id] ?? comanda.dessert_board ?? null;
-        return [comanda.id, board];
-      }).filter(([, board]) => board !== null)
-    );
-    const res = await saveShiftComandasToCloud(
-      supabase,
-      dateVal,
-      comandas,
-      dessertBoardMap
-    );
-
-    if (res.error) {
-      onNotify(
-        "error",
-        "Guardado en respaldo local (sin conexión con Supabase en este momento)."
-      );
+    try {
+      const { data, error } = await supabase.rpc("save_dessert_board", {
+        p_fecha: dateVal,
+        p_reserva_id: comandaId,
+        p_board: nextBoard,
+        p_expected_updated_at: boards[comandaId]?.updated_at ?? null,
+      });
+      if (error) {
+        onNotify("error", `No se guardó el tablero: ${error.message}`);
+        return;
+      }
+      const saved = data as DessertBoardState;
+      setBoardOverrides((prev) => ({ ...prev, [comandaId]: saved }));
+      writeLocalBoard(dateVal, comandaId, saved);
+    } finally {
+      savingBoards.current.delete(comandaId);
     }
   }
 
@@ -316,7 +313,7 @@ export function PostresView({
     const nextDishes: DessertBoardDish[] = [
       ...board.dishes,
       {
-        id: `${comandaId}-custom-${Date.now()}`,
+        id: `${comandaId}-custom-${crypto.randomUUID()}`,
         nombre: label,
         estado: "pendiente",
         listo_hora: null,
@@ -574,8 +571,9 @@ export function PostresView({
                       </button>
                     </div>
                   </div>
-                  <div className="no-scrollbar mt-1.5 flex gap-1.5 overflow-x-auto pb-0.5">
-                    {dishes.slice(0, 7).map((dish) => {
+                  <div className="mt-1"><TableTimerControls reservationId={comanda.id} /></div>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5 pb-0.5">
+                    {dishes.map((dish) => {
                       const working = dish.estado === "en_preparacion";
                       const ready = dish.estado === "listo";
                       const needsAdjustment =
@@ -585,8 +583,9 @@ export function PostresView({
                         <button
                           key={dish.id}
                           type="button"
+                          title={dish.nombre}
                           onClick={() => cycleDishStatus(comanda.id, dish.id)}
-                          className={`touch-manipulation relative h-[40px] min-w-[72px] shrink-0 rounded-lg border px-2 text-[10px] font-semibold ${
+                          className={`touch-manipulation relative min-h-11 min-w-[72px] rounded-lg border px-2 text-[10px] font-semibold ${
                             ready
                               ? "border-emerald-500 bg-emerald-500 text-white"
                               : working
@@ -666,6 +665,7 @@ export function PostresView({
                           </span>
                         )}
                       </div>
+                      <TableTimerControls reservationId={comanda.id} />
                     </div>
 
                     <div className="flex items-center gap-1.5">
@@ -746,8 +746,8 @@ export function PostresView({
                         : "+ Celeb"}
                     </button>
 
-                    <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
-                      {dishes.slice(0, 7).map((dish) => {
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                      {dishes.map((dish) => {
                         const working = dish.estado === "en_preparacion";
                         const ready = dish.estado === "listo";
                         const needsAdjustment =
@@ -766,7 +766,7 @@ export function PostresView({
                             onClick={() =>
                               cycleDishStatus(comanda.id, dish.id)
                             }
-                            className={`relative h-8 shrink-0 rounded-lg border px-2 text-[10px] font-semibold transition ${
+                            className={`relative min-h-11 rounded-lg border px-2 text-[10px] font-semibold transition ${
                               ready
                                 ? "border-emerald-500 bg-emerald-500 text-white"
                                 : working

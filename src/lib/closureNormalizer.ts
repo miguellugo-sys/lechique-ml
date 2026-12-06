@@ -695,6 +695,10 @@ export function unpackShiftComandasRows(
       null;
 
     if (nestedArray && nestedArray.length > 0) {
+      const dessertBoards =
+        row.dessert_board && typeof row.dessert_board === "object" && !Array.isArray(row.dessert_board)
+          ? row.dessert_board as Record<string, unknown>
+          : {};
       nestedArray.forEach((entry, idx) => {
         if (!entry || typeof entry !== "object") return;
         const item = normalizeComandaItem(
@@ -718,6 +722,10 @@ export function unpackShiftComandasRows(
           rowDate
         );
         if (!item) return;
+        const aggregateBoard = dessertBoards[item.id];
+        if (aggregateBoard && typeof aggregateBoard === "object" && !Array.isArray(aggregateBoard)) {
+          item.dessert_board = aggregateBoard as DessertBoardState;
+        }
         const dedupeKey = `${item.fecha}|${item.huesped.toLowerCase()}|${item.hora}|${item.mesa}`;
         if (!seen.has(dedupeKey)) {
           seen.add(dedupeKey);

@@ -6,6 +6,7 @@ export const ACTIVE_ROLES = [
   "cocinero",
   "mesero",
   "pasteleria",
+  "chef_firma",
 ] as const;
 
 export const REQUESTABLE_ROLES = [
@@ -40,6 +41,7 @@ export type OpsSection =
   | "caja"
   | "cierre"
   | "historico"
+  | "pedidos"
   | "menu";
 
 export type DessertItemStatus = "pendiente" | "en_preparacion" | "listo";
@@ -262,6 +264,7 @@ export interface DailyClosure {
   chef_turno: string;
   gerente_turno: string;
   bitacora: string;
+  table_timings_summary?: unknown;
   evidencia_url: string | null;
   evidence_photos?: string[] | null;
   created_by?: string | null;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BarChart3,
   ExternalLink,
@@ -17,6 +17,9 @@ import {
   normalizeClosureRow,
 } from "@/lib/closureNormalizer";
 import { getSupabaseClient } from "@/lib/supabase";
+import { collectHistoryPages } from "@/lib/historyPagination";
+import { formatTableDuration, readTableTimingsSummary } from "@/lib/tableTimings";
+import { TableTimingsSummaryView } from "@/components/ops/table-timings-summary";
 import { safeSupabaseWrite } from "@/lib/supabaseSafeWrite";
 import { TURNO_LABELS } from "@/lib/roles";
 import {
@@ -32,6 +35,7 @@ type HistoryTab = "cierre" | "caja";
 interface DashboardHistoricoViewProps {
   initialDate: string;
   isAdmin?: boolean;
+  executive?: boolean;
   onNotify?: (type: "info" | "error", message: string) => void;
   onOpenInModule?: (section: "cierre" | "caja", targetDate: string) => void;
 }
@@ -82,11 +86,15 @@ interface CashEditForm {
 export function DashboardHistoricoView({
   initialDate,
   isAdmin = false,
+  executive = false,
   onNotify,
   onOpenInModule,
 }: DashboardHistoricoViewProps) {
   const supabase = useMemo(() => getSupabaseClient(), []);
-  const anchorToday = useMemo(() => getTodayInTimeZone() || initialDate, [initialDate]);
+  const anchorToday = useMemo(
+    () => getTodayInTimeZone(executive ? "America/Cancun" : undefined) || initialDate,
+    [executive, initialDate]
+  );
   const [preset, setPreset] = useState<PeriodPreset>("7d");
   const [fromDate, setFromDate] = useState(() => shiftISODate(anchorToday, -6));
   const [toDate, setToDate] = useState(anchorToday);
@@ -102,11 +110,12 @@ export function DashboardHistoricoView({
   const [savingEdit, setSavingEdit] = useState(false);
   const [includePhotosInPdf, setIncludePhotosInPdf] = useState(true);
   const [downloadingPdfKey, setDownloadingPdfKey] = useState<string | null>(null);
+  const historyRequestId = useRef(0);
 
   function applyPreset(next: PeriodPreset) {
     setPreset(next);
     setShowAllDates(false);
-    const todayTz = getTodayInTimeZone() || initialDate;
+    const todayTz = getTodayInTimeZone(executive ? "America/Cancun" : undefined) || initialDate;
     if (next === "hoy") {
       setFromDate(todayTz);
       setToDate(todayTz);
@@ -124,48 +133,53 @@ export function DashboardHistoricoView({
   }
 
   const fetchHistory = useCallback(async () => {
+    const requestId = ++historyRequestId.current;
     setLoading(true);
     setFetchError(null);
     try {
-      const [cRes, rRes] = await Promise.all([
-        supabase.from("daily_closures").select("*").limit(500),
-        supabase.from("daily_cash_reports").select("*").limit(500),
+      async function loadAll<T>(table: "daily_closures" | "daily_cash_reports") {
+        return collectHistoryPages<T>(async (offset, pageSize) => {
+          const result = await supabase.from(table).select("*")
+            .order("fecha").order("id").range(offset, offset + pageSize - 1);
+          if (result.error) throw new Error(`${table}: ${result.error.message}`);
+          return result.data as T[];
+        });
+      }
+      const [closureRows, cashRows] = await Promise.all([
+        loadAll<ClosureRecord>("daily_closures"),
+        loadAll<DailyCashReport>("daily_cash_reports"),
       ]);
-
-      const errs: string[] = [];
-      if (cRes.error) errs.push(`daily_closures: ${cRes.error.message}`);
-      if (rRes.error) errs.push(`daily_cash_reports: ${rRes.error.message}`);
-      setFetchError(errs.length > 0 ? errs.join(" | ") : null);
-
-      setAllClosures((cRes.data as ClosureRecord[]) ?? []);
-      setAllCashReports((rRes.data as DailyCashReport[]) ?? []);
+      if (requestId !== historyRequestId.current) return;
+      setAllClosures(closureRows);
+      setAllCashReports(cashRows);
+    } catch (error) {
+      if (requestId === historyRequestId.current) {
+        setFetchError(error instanceof Error ? error.message : "Error al consultar el historial.");
+      }
     } finally {
-      setLoading(false);
+      if (requestId === historyRequestId.current) setLoading(false);
     }
   }, [supabase]);
 
   useEffect(() => {
     let active = true;
-    async function run() {
-      const [cRes, rRes] = await Promise.all([
-        supabase.from("daily_closures").select("*").limit(500),
-        supabase.from("daily_cash_reports").select("*").limit(500),
-      ]);
-
-      if (!active) return;
-      const errs: string[] = [];
-      if (cRes.error) errs.push(`daily_closures: ${cRes.error.message}`);
-      if (rRes.error) errs.push(`daily_cash_reports: ${rRes.error.message}`);
-      setFetchError(errs.length > 0 ? errs.join(" | ") : null);
-
-      setAllClosures((cRes.data as ClosureRecord[]) ?? []);
-      setAllCashReports((rRes.data as DailyCashReport[]) ?? []);
-    }
-    void run();
+    const channel = supabase.channel("lechique-ops:history")
+      .on("postgres_changes", { event: "*", schema: "public", table: "daily_closures" }, () => { if (active) void fetchHistory(); })
+      .on("postgres_changes", { event: "*", schema: "public", table: "daily_cash_reports" }, () => { if (active) void fetchHistory(); })
+      .subscribe((status) => {
+        if (!active) return;
+        if (status === "SUBSCRIBED") void fetchHistory();
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          setFetchError("No se pudo conectar a las actualizaciones en vivo.");
+        }
+      });
+    void Promise.resolve().then(() => { if (active) return fetchHistory(); });
     return () => {
       active = false;
+      historyRequestId.current += 1;
+      void supabase.removeChannel(channel);
     };
-  }, [supabase]);
+  }, [fetchHistory, supabase]);
 
   const closures = useMemo(() => {
     const withNorm = allClosures.map((c) => ({
@@ -208,11 +222,38 @@ export function DashboardHistoricoView({
       ),
     [closures]
   );
+  const timingHistory = useMemo(() => closures.flatMap((closure) => {
+    const summary = readTableTimingsSummary(closure.table_timings_summary);
+    return summary ? [{ fecha: closure.fecha, summary }] : [];
+  }), [closures]);
+  const averageTableMinutes = useMemo(() => {
+    const values = timingHistory.flatMap(({ summary }) => summary.rows)
+      .flatMap((row) => row.total_minutes === null ? [] : [row.total_minutes]);
+    return values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : null;
+  }, [timingHistory]);
+
+  const executiveCategories = useMemo(() => {
+    const categories = new Map<string, { pax: number; alimentos: number }>();
+    for (const report of cashReports) {
+      if (!Array.isArray(report.mesas_data)) continue;
+      for (const row of report.mesas_data) {
+        if (row.estado === "CANCELADA" || row.estado === "NO_SHOW") continue;
+        const category = row.categoria || "Sin categoría";
+        const current = categories.get(category) ?? { pax: 0, alimentos: 0 };
+        current.pax += Number(row.pax) || 0;
+        current.alimentos += Number(row.precio_manual) || 0;
+        categories.set(category, current);
+      }
+    }
+    return [...categories.entries()].sort(([a], [b]) => a.localeCompare(b));
+  }, [cashReports]);
 
   const summary = useMemo(() => {
     if (tab === "cierre") {
       const pax = normalizedClosures.reduce((sum, c) => sum + c.pax, 0);
-      const total = normalizedClosures.reduce((sum, c) => sum + c.total, 0);
+      const total = normalizedClosures.reduce(
+        (sum, c) => sum + (executive ? c.alimentos + c.bebidas : c.total), 0
+      );
       const avgOcc =
         normalizedClosures.length > 0
           ? normalizedClosures.reduce((sum, c) => sum + c.ocupacion, 0) /
@@ -225,7 +266,7 @@ export function DashboardHistoricoView({
         ocupacion: avgOcc,
         bars: normalizedClosures.map((c) => ({
           label: formatShortDateEs(c.date),
-          value: c.total,
+          value: executive ? c.alimentos + c.bebidas : c.total,
         })),
       };
     }
@@ -235,7 +276,9 @@ export function DashboardHistoricoView({
       0
     );
     const total = cashReports.reduce(
-      (sum, r) => sum + (Number(r.total_general) || 0),
+      (sum, r) => sum + (executive
+        ? (Number(r.total_alimentos) || 0) + (Number(r.total_bebidas) || 0)
+        : (Number(r.total_general) || 0)),
       0
     );
     return {
@@ -248,7 +291,7 @@ export function DashboardHistoricoView({
         value: Number(r.total_general) || 0,
       })),
     };
-  }, [cashReports, normalizedClosures, tab]);
+  }, [cashReports, executive, normalizedClosures, tab]);
 
   const maxBar = useMemo(
     () => Math.max(1, ...summary.bars.map((b) => b.value)),
@@ -503,19 +546,19 @@ export function DashboardHistoricoView({
           </div>
 
           {preset === "custom" && (
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <input
                 type="date"
                 value={fromDate}
                 onChange={(e) => setFromDate(e.target.value)}
-                className="rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-2.5 py-1.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
+                className="max-w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-2.5 py-1.5 text-base font-mono focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
               />
               <span className="font-mono text-xs text-[#71717A]">—</span>
               <input
                 type="date"
                 value={toDate}
                 onChange={(e) => setToDate(e.target.value)}
-                className="rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-2.5 py-1.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
+                className="max-w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-2.5 py-1.5 text-base font-mono focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
               />
             </div>
           )}
@@ -605,6 +648,14 @@ export function DashboardHistoricoView({
       )}
 
       {/* KPIs globales */}
+      <section className="rounded-2xl border border-[#E7E5DE] bg-white p-4">
+        <h2 className="font-semibold">Tiempo Promedio de Mesa</h2>
+        <p className="mt-1 text-xl font-bold">{formatTableDuration(averageTableMinutes)}</p>
+        {timingHistory.map(({ fecha, summary }, index) => <details key={`${fecha}-${index}`} className="mt-2">
+          <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">{fecha} · {formatTableDuration(summary.average_minutes)}</summary>
+          <TableTimingsSummaryView summary={summary} />
+        </details>)}
+      </section>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div className="rounded-2xl border border-[#E7E5DE] bg-white p-4 shadow-[0_2px_12px_rgba(20,20,20,0.04)] print:border-neutral-300 print:bg-white print:shadow-none">
           <p className="font-mono text-[10px] uppercase tracking-wider text-[#71717A] print:text-neutral-600">
@@ -641,7 +692,7 @@ export function DashboardHistoricoView({
       </div>
 
       {/* Gráfica de barras */}
-      <section className="rounded-2xl border border-[#E7E5DE] bg-white p-5 space-y-3 shadow-[0_2px_12px_rgba(20,20,20,0.04)] print:border-neutral-300 print:bg-white print:shadow-none">
+      {!executive && <section className="rounded-2xl border border-[#E7E5DE] bg-white p-5 space-y-3 shadow-[0_2px_12px_rgba(20,20,20,0.04)] print:border-neutral-300 print:bg-white print:shadow-none">
         <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-[0.16em] font-semibold text-[#18181B] print:text-black">
           <BarChart3 className="h-4 w-4 text-[#D4AF37] print:text-black" />
           <span>Tendencia de Ventas Diarias</span>
@@ -690,10 +741,10 @@ export function DashboardHistoricoView({
             })}
           </div>
         )}
-      </section>
+      </section>}
 
       {/* Tabla detallada */}
-      <div className="rounded-2xl border border-[#E7E5DE] bg-white overflow-x-auto shadow-[0_2px_12px_rgba(20,20,20,0.04)] print:border-neutral-300 print:bg-white print:shadow-none">
+      {!executive && <div className="rounded-2xl border border-[#E7E5DE] bg-white overflow-x-auto shadow-[0_2px_12px_rgba(20,20,20,0.04)] print:border-neutral-300 print:bg-white print:shadow-none">
         {tab === "cierre" ? (
           <table className="w-full text-left border-collapse text-xs">
             <thead>
@@ -900,7 +951,34 @@ export function DashboardHistoricoView({
             </tbody>
           </table>
         )}
-      </div>
+      </div>}
+
+      {executive && (
+        <div className="space-y-4">
+          <section className="rounded-2xl border border-[#E7E5DE] bg-white p-4">
+            <h2 className="font-bold">Tarifas y categorías · Caja</h2>
+            <p className="mt-1 text-xs text-[#71717A]">PAX y alimentos de mesas registradas en caja; no incluye bebidas ni cargos extra.</p>
+            {executiveCategories.length === 0 && <p className="mt-3 text-sm">Sin desglose registrado en este periodo.</p>}
+            {executiveCategories.map(([name, values]) => (
+              <div key={name} className="mt-2 flex flex-wrap justify-between gap-2 border-t border-[#E7E5DE] pt-2 text-sm">
+                <span>{name}</span><span>{values.pax} PAX · ${values.alimentos.toLocaleString("es-MX")}</span>
+              </div>
+            ))}
+          </section>
+          <section className="space-y-3">
+            <h2 className="font-bold">Pulso diario y bitácora</h2>
+            {normalizedClosures.length === 0 && <p className="text-sm">Sin cierres en este periodo.</p>}
+            {normalizedClosures.map((closure, index) => (
+              <article key={closure.id ?? `${closure.date}-${index}`} className="rounded-2xl border border-[#E7E5DE] bg-white p-4">
+                <h3 className="font-semibold">{closure.date}</h3>
+                <p className="mt-1 text-sm">{closure.pax} PAX · Alimentos ${closure.alimentos.toLocaleString("es-MX")} · Bebidas ${closure.bebidas.toLocaleString("es-MX")}</p>
+                <p className="mt-1 text-sm">Cancelaciones / no shows: {closure.cancelaciones}</p>
+                <p className="mt-2 whitespace-pre-wrap break-words text-sm">{closure.bitacora || "Sin notas de cierre."}</p>
+              </article>
+            ))}
+          </section>
+        </div>
+      )}
 
       {/* Modal Admin: Editar Cierre Diario Completo */}
       {isAdmin && editingClosure && (

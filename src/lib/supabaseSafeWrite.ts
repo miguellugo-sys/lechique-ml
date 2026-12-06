@@ -178,20 +178,6 @@ export async function saveShiftComandasToCloud(
         ? "cena"
         : "comida";
 
-  let mergedDessertBoard: Record<string, unknown> | null = null;
-  if (
-    dessertBoard &&
-    typeof dessertBoard === "object" &&
-    !Array.isArray(dessertBoard)
-  ) {
-    mergedDessertBoard = { ...(existing?.dessert_board as Record<string, unknown> ?? {}), ...dessertBoard };
-  } else if (
-    existing?.dessert_board &&
-    typeof existing.dessert_board === "object"
-  ) {
-    mergedDessertBoard = existing.dessert_board as Record<string, unknown>;
-  }
-
   const payload: Record<string, unknown> = {
     fecha,
     service_date: fecha,
@@ -199,7 +185,6 @@ export async function saveShiftComandasToCloud(
     comandas: rows,
     comandas_data: rows,
     reservas: rows,
-    dessert_board: mergedDessertBoard,
     cancelled_comandas: Array.isArray(cancelledComandas)
       ? cancelledComandas
       : (Array.isArray(existing?.cancelled_comandas)
@@ -209,6 +194,9 @@ export async function saveShiftComandasToCloud(
     updated_by_name: updatedByName ?? null,
     updated_at: new Date().toISOString(),
   };
+  if (dessertBoard && typeof dessertBoard === "object" && !Array.isArray(dessertBoard)) {
+    payload.dessert_board = { ...(existing?.dessert_board as Record<string, unknown> ?? {}), ...dessertBoard };
+  }
 
   if (existing?.id) {
     const { data, error } = await supabase

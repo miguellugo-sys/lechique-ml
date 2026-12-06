@@ -25,6 +25,9 @@ import {
   type NormalizedClosure,
 } from "@/lib/closureNormalizer";
 import { compressEvidenceImage } from "@/lib/imageCompression";
+import { summarizeTableTimings, type TableTimingsSummary } from "@/lib/tableTimings";
+import { useTableTimers, type TableTimer } from "@/components/ops/table-timers";
+import { TableTimingsSummaryView } from "@/components/ops/table-timings-summary";
 import {
   formatShortDateEs,
   getClientTimeZone,
@@ -232,6 +235,7 @@ export function CapturaCierreView({
   onAudit,
 }: CapturaCierreViewProps) {
   const supabase = useMemo(() => getSupabaseClient(), []);
+  const timerState = useTableTimers();
   const [closure, setClosure] = useState<DailyClosure>(() =>
     emptyClosure(initialDate)
   );
@@ -272,6 +276,10 @@ export function CapturaCierreView({
           (comanda) => (comanda.fecha || comanda.service_date) === closure.fecha
         );
   }, [comandas, closure.fecha, syncedPrintComandas]);
+  const liveTimings = useMemo(
+    () => summarizeTableTimings(printComandas, timerState.fecha === closure.fecha ? timerState.timers : {}),
+    [closure.fecha, printComandas, timerState.fecha, timerState.timers]
+  );
   const printSectionRef = useRef<HTMLDivElement | null>(null);
   const skipNextLoadForDateRef = useRef<string | null>(null);
   const draftHydratedForDateRef = useRef<string | null>(null);
@@ -672,11 +680,7 @@ export function CapturaCierreView({
       supabase,
       targetDate,
       merged,
-      Object.fromEntries(
-        merged
-          .filter((item) => item.dessert_board)
-          .map((item) => [item.id, item.dessert_board])
-      ),
+      null,
       profile.id,
       profile.nombre
     );
@@ -868,10 +872,25 @@ export function CapturaCierreView({
     });
   }
 
+  async function loadTimingSummary(targetDate: string): Promise<TableTimingsSummary> {
+    const result = await supabase.from("shift_comandas").select("*")
+      .or(`fecha.eq.${targetDate},service_date.eq.${targetDate}`).maybeSingle();
+    if (result.error) throw new Error(result.error.message);
+    if (!result.data) return summarizeTableTimings([], {});
+    if (!("table_timers" in result.data)) throw new Error("Falta aplicar la migración de cronómetros.");
+    return summarizeTableTimings(
+      unpackShiftComandasRows([result.data], targetDate),
+      (result.data.table_timers ?? {}) as Record<string, TableTimer>
+    );
+  }
+
   async function handleSaveClosure() {
     setSaving(true);
     setPdfError(null);
     try {
+      const schemaCheck = await supabase.from("daily_closures").select("table_timings_summary").limit(1);
+      if (schemaCheck.error) throw new Error(schemaCheck.error.message);
+      const tableTimingsSummary = await loadTimingSummary(closure.fecha);
       const photos = parseEvidencePhotos(
         closure.evidence_photos,
         closure.evidencia_url
@@ -908,6 +927,7 @@ export function CapturaCierreView({
         evidence_photos: photos,
         fotos_evidencia: photos,
         evidencia_url: photos.length > 0 ? JSON.stringify(photos) : null,
+        table_timings_summary: tableTimingsSummary,
         report_data: {
           kpis,
           staff: {
@@ -926,6 +946,7 @@ export function CapturaCierreView({
               Math.round(Number(closure.cocineros_c) || 0)
             ),
           },
+          table_timings_summary: tableTimingsSummary,
           bitacora: String(closure.bitacora ?? ""),
           privadoExtra,
           totalGeneralOverride,
@@ -1015,6 +1036,10 @@ export function CapturaCierreView({
         photos_count: photos.length,
       });
       onNotify("info", `Cierre diario (${closure.fecha}) guardado en nube.`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "No se pudo guardar el cierre.";
+      setPdfError(message);
+      onNotify("error", message);
     } finally {
       setSaving(false);
     }
@@ -1076,6 +1101,7 @@ export function CapturaCierreView({
   async function handlePrintOfficialReport() {
     setPreparingPrint(true);
     try {
+      const tableTimingsSummary = await loadTimingSummary(closure.fecha);
       const { exportOfficialClosurePdf } = await import(
         "@/lib/closurePdfExport"
       );
@@ -1103,11 +1129,15 @@ export function CapturaCierreView({
           bitacora: String(closure.bitacora ?? ""),
           photos,
           updated_at: new Date().toISOString(),
-          raw: {},
+          raw: { table_timings_summary: tableTimingsSummary },
         },
         includePhotos: includePhotosInPdf && photos.length > 0,
         fallbackComandas: comandas,
       });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "No se pudo preparar el PDF.";
+      setPdfError(message);
+      onNotify("error", message);
     } finally {
       setPreparingPrint(false);
     }
@@ -1142,6 +1172,9 @@ export function CapturaCierreView({
 
   return (
     <div className="space-y-6">
+      {timerState.fecha === closure.fecha && !timerState.error
+        ? <TableTimingsSummaryView summary={liveTimings} />
+        : <p role="alert" className="text-sm text-red-700">{timerState.error || "Selecciona la fecha del cierre para consultar los tiempos."}</p>}
       {/* Banner superior + subida PDF */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E7E5DE] pb-4 print:hidden">
         <div className="flex flex-wrap items-center gap-3">

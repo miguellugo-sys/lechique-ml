@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   BarChart3,
   BookOpen,
+  Boxes,
   CakeSlice,
   ChevronDown,
   ChevronLeft,
@@ -32,7 +33,9 @@ import { DashboardHistoricoView } from "@/components/ops/dashboard-historico-vie
 import { MenuAlergiasView } from "@/components/ops/menu-alergias-view";
 import { PostresView } from "@/components/ops/postres-view";
 import { ReporteCajaView } from "@/components/ops/reporte-caja-view";
-import { hasFullComandasAccess, isRestrictedPaxRole } from "@/lib/roles";
+import { TableTimerControls } from "@/components/ops/table-timers";
+import { WarehouseOrdersView } from "@/components/ops/warehouse-orders-view";
+import { canAccessWarehouse, hasFullComandasAccess, isRestrictedPaxRole } from "@/lib/roles";
 import type {
   AllergyTemplate,
   EventMenu,
@@ -42,7 +45,7 @@ import type {
   UserProfile,
 } from "@/types/ops";
 
-type MobileTab = "servicio" | "postres" | "caja" | "cierre" | "historico" | "gestion";
+type MobileTab = "servicio" | "postres" | "caja" | "cierre" | "historico" | "gestion" | "pedidos";
 type MobileFilter =
   | "todas"
   | "alergias"
@@ -197,7 +200,7 @@ export function MobileServiceView({
         className="sticky top-0 z-30 bg-[#FAF9F5]/95 backdrop-blur-xl border-b border-[#E7E5DE]"
         style={{ paddingTop: "env(safe-area-inset-top)" }}
       >
-        <div className="flex items-center justify-between gap-2 px-3 py-2">
+        <div className="flex items-center justify-between gap-2 px-3 pr-16 py-2">
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
@@ -288,7 +291,8 @@ export function MobileServiceView({
                 { id: "cierre" as MobileTab, label: "Cierre", icon: ClipboardCheck },
                 { id: "historico" as MobileTab, label: "Histórico", icon: BarChart3 },
                 { id: "gestion" as MobileTab, label: "Más / Gestión", icon: Settings },
-              ].map((item) => {
+                { id: "pedidos" as MobileTab, label: "Pedidos", icon: Boxes },
+              ].filter((item) => item.id !== "pedidos" || canAccessWarehouse(profile.role)).map((item) => {
                 const Icon = item.icon;
                 return (
                   <button
@@ -332,6 +336,7 @@ export function MobileServiceView({
 
       {/* Contenido por Tab móvil */}
       <main className="flex-1 p-3.5 space-y-4">
+        {tab === "pedidos" && canAccessWarehouse(profile.role) && <WarehouseOrdersView profile={profile} fecha={fecha} />}
         {tab === "postres" && (
           <PostresView
             fecha={fecha}
@@ -550,6 +555,8 @@ export function MobileServiceView({
                           <ChevronDown className="h-4 w-4 shrink-0 text-[#71717A]" />
                         )}
                       </button>
+
+                      <div className="px-4 pb-3"><TableTimerControls reservationId={c.id} /></div>
 
                       {isOpen && (
                         <div className="border-t border-[#E7E5DE] bg-[#FAF9F5] p-4 space-y-3 text-xs">
@@ -786,7 +793,7 @@ export function MobileServiceView({
 
       {/* Bottom Tab Bar fija tipo cápsula en móvil */}
       <nav
-        className="fixed bottom-0 inset-x-0 z-40 grid grid-cols-5 border-t border-[#E7E5DE] bg-white/95 px-1 backdrop-blur-xl"
+        className="fixed bottom-0 inset-x-0 z-40 flex border-t border-[#E7E5DE] bg-white/95 px-1 backdrop-blur-xl"
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       >
         {[
@@ -795,7 +802,8 @@ export function MobileServiceView({
           { id: "caja" as MobileTab, label: "Caja", icon: DollarSign },
           { id: "cierre" as MobileTab, label: "Cierre", icon: ClipboardCheck },
           { id: "gestion" as MobileTab, label: "Más", icon: Settings },
-        ].map((item) => {
+          { id: "pedidos" as MobileTab, label: "Pedidos", icon: Boxes },
+        ].filter((item) => item.id !== "pedidos" || canAccessWarehouse(profile.role)).map((item) => {
           const Icon = item.icon;
           const active = tab === item.id;
           return (
@@ -803,7 +811,7 @@ export function MobileServiceView({
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`touch-manipulation flex h-[58px] min-w-0 flex-col items-center justify-center gap-1 rounded-xl font-mono text-[9px] uppercase ${
+              className={`touch-manipulation flex h-[58px] min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl font-mono text-[9px] uppercase ${
                 active ? "font-semibold text-[#18181B]" : "text-[#71717A]"
               }`}
             >

@@ -15,6 +15,7 @@ import {
   AlertTriangle,
   BarChart3,
   BookOpen,
+  Boxes,
   CakeSlice,
   ChevronDown,
   ChevronLeft,
@@ -60,8 +61,12 @@ import { ComandasDiaView } from "@/components/ops/comandas-dia-view";
 import { DashboardHistoricoView } from "@/components/ops/dashboard-historico-view";
 import { MenuAlergiasView } from "@/components/ops/menu-alergias-view";
 import { MobileServiceView } from "@/components/ops/mobile-service-view";
+import { MondayNotes } from "@/components/ops/monday-notes";
 import { PostresView } from "@/components/ops/postres-view";
 import { ReporteCajaView } from "@/components/ops/reporte-caja-view";
+import { TableTimersProvider } from "@/components/ops/table-timers";
+import { WarehouseOrdersView } from "@/components/ops/warehouse-orders-view";
+import { StockoutAlerts } from "@/components/ops/stockout-alerts";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
   safeSupabaseWrite,
@@ -69,8 +74,10 @@ import {
 } from "@/lib/supabaseSafeWrite";
 import {
   canAccessPostres,
+  canAccessWarehouse,
   canDeleteComanda,
   hasFullComandasAccess,
+  isLeadershipRole,
   isRestrictedPaxRole,
   TURNO_LABELS,
 } from "@/lib/roles";
@@ -106,6 +113,7 @@ const SECTION_LABELS: Record<OpsSection, string> = {
   caja: "Reporte de Caja",
   cierre: "Captura de Cierre",
   historico: "Dashboard Histórico",
+  pedidos: "Pedidos de Almacén",
   menu: "Menú y Alergias",
 };
 
@@ -666,11 +674,7 @@ export function ComandasWorkspace({
       supabase,
       fecha,
       nextComandas,
-      Object.fromEntries(
-        nextComandas
-          .filter((item) => item.dessert_board)
-          .map((item) => [item.id, item.dessert_board])
-      ),
+      null,
       profile.id,
       profile.nombre
     );
@@ -1377,11 +1381,7 @@ export function ComandasWorkspace({
         supabase,
         targetDate,
         mergedRows,
-        Object.fromEntries(
-          mergedRows
-            .filter((item) => item.dessert_board)
-            .map((item) => [item.id, item.dessert_board])
-        ),
+        null,
         profile.id,
         profile.nombre,
         cancelledComandas
@@ -1451,10 +1451,14 @@ export function ComandasWorkspace({
     { id: "caja", label: "Caja del Turno", icon: DollarSign },
     { id: "cierre", label: "Cierre Diario", icon: ClipboardCheck },
     { id: "historico", label: "Analítica & Histórico", icon: BarChart3 },
+    { id: "pedidos", label: "Pedidos", icon: Boxes },
   ];
 
   return (
+    <TableTimersProvider fecha={fecha} profile={profile}>
     <div className="min-h-screen flex flex-col bg-[#F6F5F0] text-[#18181B]">
+      {isLeadershipRole(profile.role) && <MondayNotes profile={profile} />}
+      {profile.role === "admin" && <StockoutAlerts />}
       <input
         ref={openTablePdfInputRef}
         type="file"
@@ -1501,9 +1505,10 @@ export function ComandasWorkspace({
               {navItems
                 .filter(
                   (item) =>
-                    !restrictedPax ||
-                    item.id === "comandas" ||
-                    (allowPostres && item.id === "postres")
+                    item.id === "pedidos"
+                      ? canAccessWarehouse(profile.role)
+                      : !restrictedPax || item.id === "comandas" ||
+                        (allowPostres && item.id === "postres")
                 )
                 .map((item) => {
                   const Icon = item.icon;
@@ -1579,7 +1584,7 @@ export function ComandasWorkspace({
 
         {/* Contenedor derecho fijo */}
         <div className="flex-1 flex flex-col h-screen overflow-hidden min-w-0 print:h-auto print:overflow-visible">
-          <header className="shrink-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-sm px-6 py-3 flex flex-wrap items-center justify-between gap-3 print:hidden">
+          <header className="shrink-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-sm px-6 pr-20 py-3 flex flex-wrap items-center justify-between gap-3 print:hidden">
             {/* Izquierda: Selector de fecha + cápsula de turno */}
             <div className="flex flex-wrap items-center gap-3">
               <div className="flex items-center gap-1 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-full">
@@ -1804,6 +1809,10 @@ export function ComandasWorkspace({
                 onUpdateComanda={handleUpdateComanda}
                 onNotify={notify}
               />
+            )}
+
+            {canAccessWarehouse(profile.role) && activeSection === "pedidos" && (
+              <WarehouseOrdersView profile={profile} fecha={fecha} />
             )}
 
             {fullAccess && activeSection === "caja" && (
@@ -2032,5 +2041,6 @@ export function ComandasWorkspace({
         menuItems={effectiveMenuItems}
       />
     </div>
+    </TableTimersProvider>
   );
 }

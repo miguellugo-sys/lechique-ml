@@ -17,6 +17,7 @@ export const DEFAULT_ROLE_QUOTAS: RoleQuotas = {
   cocinero: 15,
   mesero: 15,
   pasteleria: 1,
+  chef_firma: 1,
 };
 
 export function mergeRoleQuotas(
@@ -76,6 +77,10 @@ export const ROLE_META: Record<
     description:
       "Comandero virtual de repostería (Postres) y vista operativa de PAX.",
   },
+  chef_firma: {
+    label: "Chef Firma",
+    description: "Consulta ejecutiva de Analítica e Histórico, sin edición.",
+  },
   pendiente: {
     label: "Pendiente",
     description: "Cuenta registrada en espera de aprobación por Administración.",
@@ -116,6 +121,10 @@ export function isAdminRole(role: ActiveRole): boolean {
 export function isLeadershipRole(role: ActiveRole): boolean {
   if (role === "admin") return true;
   return role === "gerente_capitan" || role === "sous_chef";
+}
+
+export function canAccessWarehouse(role: ActiveRole): boolean {
+  return role === "admin" || role === "sous_chef" || role === "cocinero";
 }
 
 export function isRestrictedPaxRole(role: ActiveRole): boolean {

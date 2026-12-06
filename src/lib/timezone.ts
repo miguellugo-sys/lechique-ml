@@ -62,21 +62,11 @@ const isValidYMD = (year: number, month: number, day: number): boolean => {
 };
 
 /**
- * Detecta la zona horaria del navegador o devuelve America/Cancun en servidor (nunca UTC).
+ * Usa la zona operativa de Cancún, salvo que se indique otra explícitamente.
  */
 export function getClientTimeZone(explicitTz?: string | null): string {
   const candidate = (explicitTz ?? "").trim();
   if (candidate) return candidate;
-  if (typeof window !== "undefined" && typeof Intl !== "undefined") {
-    try {
-      const resolved = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      if (resolved && resolved !== "UTC" && resolved !== "Etc/UTC") {
-        return resolved;
-      }
-    } catch {
-      // Fallback a America/Cancun
-    }
-  }
   return DEFAULT_TIMEZONE;
 }
 

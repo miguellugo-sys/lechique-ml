@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { BrandLogos } from "@/components/brand-logos";
+import { TableTimerControls } from "@/components/ops/table-timers";
 import { getSingleSurname } from "@/lib/printTickets";
 import {
   resolveDishChangesForReservation,
@@ -923,6 +924,7 @@ export function ComandasDiaView({
                 <th className="py-2.5 px-3.5">PAX</th>
                 <th className="py-2.5 px-3.5">Alergias / Celebración</th>
                 <th className="py-2.5 px-3.5">Cocina</th>
+                <th className="py-2.5 px-3.5">Tiempo</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
@@ -977,6 +979,7 @@ export function ComandasDiaView({
                         ? `${modCount} cambios en menú`
                         : "Sin cambios"}
                     </td>
+                    <td className="py-3 px-4"><TableTimerControls reservationId={c.id} /></td>
                   </tr>
                 );
               })}
@@ -1114,6 +1117,8 @@ export function ComandasDiaView({
                               />
                             </div>
                           </button>
+
+                          <div className="px-4 pb-2"><TableTimerControls reservationId={c.id} /></div>
 
                           {/* Estado Desplegado (inline debajo de la barra) */}
                           {isExpanded && (

@@ -3,6 +3,8 @@ import { sanitizeAllergyList, sanitizeAllergyText } from "@/lib/allergyResolver"
 import type { NormalizedClosure } from "@/lib/closureNormalizer";
 import { unpackShiftComandasRows } from "@/lib/closureNormalizer";
 import { capitalizeWaiterName, normalizeMatchKey } from "@/lib/waiterSync";
+import { getSingleSurname } from "@/lib/printTickets";
+import { formatTableDuration, formatTableTime, readTableTimingsSummary } from "@/lib/tableTimings";
 import type { CancelledComanda, CashMesaRow, ShiftComanda } from "@/types/ops";
 
 function escapeHtml(raw: string): string {
@@ -309,6 +311,17 @@ export async function exportOfficialClosurePdf({
   const [y, m, d] = targetDate.split("-");
   const fileTitle =
     y && m && d ? `Cierre_Le_Chique_${d}_${m}_${y}` : `Cierre_Le_Chique_${targetDate}`;
+  const timings = readTableTimingsSummary(closure.raw.table_timings_summary);
+  const timingHtml = timings ? `
+    <h2>Tiempos de Experiencia por Mesa</h2>
+    <p>Promedio: ${escapeHtml(formatTableDuration(timings.average_minutes))}
+      · Más rápida: ${escapeHtml(timings.fastest?.mesa ?? "—")}
+      · Más larga: ${escapeHtml(timings.longest?.mesa ?? "—")}</p>
+    <table><thead><tr><th>Apellido</th><th>Mesa</th><th>PAX</th><th>Inicio</th><th>Fin Postres/Ocultos</th><th>Duración total</th></tr></thead>
+      <tbody>${timings.rows.map((row) => `<tr><td>${escapeHtml(getSingleSurname(row.huesped) || row.huesped)}</td>
+        <td>${escapeHtml(row.mesa)}</td><td>${row.pax}</td><td>${escapeHtml(formatTableTime(row.started_at))}</td>
+        <td>${escapeHtml(formatTableTime(row.finished_at))}</td><td>${escapeHtml(formatTableDuration(row.total_minutes))}</td></tr>`).join("")}</tbody></table>
+  ` : "";
 
   const html = `<!DOCTYPE html>
 <html lang="es">
@@ -528,6 +541,7 @@ export async function exportOfficialClosurePdf({
       </tbody>
     </table>
 
+    ${timingHtml}
     ${photoPagesHtml}
   </body>
 </html>`;

@@ -1,5 +1,36 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## Notas de junta
+
+Aplica la migración `supabase/migrations/20261206000000_monday_meeting_notes.sql`
+antes de habilitar Notas Lunes. La tabla usa RLS para que cada gerente/capitán
+o sous chef solo lea y modifique sus propias notas; administración puede leer
+todas y registrar acuerdos. Realtime debe estar habilitado en el proyecto
+Supabase. La fecha inicial corresponde al lunes actual o siguiente en
+America/Cancun.
+
+## Chef Firma
+
+Antes de asignar el rol `chef_firma`, aplica la migración
+`supabase/migrations/20261206010000_chef_firma_history.sql`. Esta habilita el
+rol y el acceso de lectura a caja y cierres, y agrega ambas tablas a Realtime.
+El cupo inicial es uno; Administración puede ajustarlo en Equipo & Accesos.
+
+## Sincronización de postres
+
+Aplica `supabase/migrations/20261206020000_atomic_dessert_board.sql` antes de
+desplegar la actualización del comandero de postres. La función guarda cada
+mesa por separado y rechaza cambios simultáneos sobre una versión desactualizada.
+
+## Cronómetros y almacén
+
+Después de la migración de postres, aplica en orden
+`supabase/migrations/20261206030000_table_timers.sql` y
+`supabase/migrations/20261206040000_warehouse_orders.sql`. El pedido utiliza
+el bucket privado `warehouse-orders` y requiere `GEMINI_API_KEY` en el servidor.
+Los cambios de estado de postres y sus marcas de tiempo comparten una transacción;
+el cierre guarda una instantánea de tiempos terminados por mesa.
+
 ## Getting Started
 
 First, run the development server:

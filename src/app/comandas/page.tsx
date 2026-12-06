@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ComandasWorkspace } from "@/components/comandas-workspace";
+import { ChefExecutiveView } from "@/components/ops/chef-executive-view";
 import { isActiveRole, isRestrictedPaxRole } from "@/lib/roles";
 import {
   readLocalComandasForDate,
@@ -99,6 +100,13 @@ export default function ComandasPage() {
       });
 
       const today = getOperationalDateInTimeZone();
+      if (verifiedProfile.role === "chef_firma") {
+        if (!active) return;
+        setInitialDate(today);
+        setProfile(verifiedProfile);
+        setLoading(false);
+        return;
+      }
       const restricted = isRestrictedPaxRole(verifiedProfile.role);
 
       if (restricted) {
@@ -220,6 +228,10 @@ export default function ComandasPage() {
         Verificando sesión y rol...
       </div>
     );
+  }
+
+  if (profile.role === "chef_firma") {
+    return <ChefExecutiveView profile={profile} initialDate={initialDate} />;
   }
 
   return (

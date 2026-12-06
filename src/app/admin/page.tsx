@@ -54,6 +54,7 @@ import {
 
 const ASSIGNABLE_ROLES: readonly AppRole[] = [
   ...REQUESTABLE_ROLES,
+  "chef_firma",
   "pendiente",
 ] as const;
 
