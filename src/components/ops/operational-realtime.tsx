@@ -1,0 +1,60 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { getSupabaseClient } from "@/lib/supabase";
+
+export type ConnectionState = "connecting" | "connected" | "disconnected";
+
+const REALTIME_TABLES = [
+  "shift_comandas",
+  "warehouse_orders",
+  "warehouse_order_items",
+  "admin_stockout_alerts",
+  "monday_meeting_notes",
+  "daily_cash_reports",
+  "daily_closures",
+  "app_settings",
+  "menu_items",
+  "allergy_templates",
+  "event_menus",
+  "event_menu_items",
+  "profiles",
+  "sunday_luck_draws",
+] as const;
+
+export function useOperationalRealtime(userId: string) {
+  const supabase = useMemo(() => getSupabaseClient(), []);
+  const [state, setState] = useState<ConnectionState>("connecting");
+
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    const channel = supabase.channel(`ops-global:${userId}`);
+    for (const table of REALTIME_TABLES) {
+      channel.on("postgres_changes", { event: "*", schema: "public", table }, () => {});
+    }
+    channel.subscribe((status) => {
+      if (!active) return;
+      if (status === "SUBSCRIBED") setState("connected");
+      else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") setState("disconnected");
+      else setState("connecting");
+    });
+    return () => {
+      active = false;
+      void supabase.removeChannel(channel);
+    };
+  }, [supabase, userId]);
+
+  return state;
+}
+
+export function OperationalRealtimeBadge({ state, dark = false }: { state: ConnectionState; dark?: boolean }) {
+  const text = state === "connected" ? "En vivo" : state === "connecting" ? "Conectando" : "Sin conexión";
+  const colors = state === "connected"
+    ? dark ? "border-emerald-300/20 bg-emerald-400/10 text-emerald-200" : "border-emerald-200 bg-emerald-50 text-emerald-800"
+    : dark ? "border-amber-300/20 bg-amber-400/10 text-amber-100" : "border-amber-200 bg-amber-50 text-amber-800";
+  return <span aria-live="polite" className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-1 font-mono text-[10px] uppercase tracking-wide ${colors}`}>
+    <span className={`h-1.5 w-1.5 rounded-full ${state === "connected" ? "animate-pulse bg-emerald-500" : "bg-amber-500"}`} />
+    {text}
+  </span>;
+}

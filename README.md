@@ -42,6 +42,15 @@ Lunes. La migración agrega `PARCIAL` sin contarlo como faltante y habilita al
 moderador admin a mover notas no tratadas del lunes seleccionado al siguiente,
 conservando autoría y privacidad.
 
+## Delegación de accesos
+
+Antes de habilitar la matriz de permisos en Equipo & Accesos, aplica
+`supabase/migrations/20261207020000_delegated_module_access.sql`. La migración
+guarda los permisos por rol en `app_settings` y aplica RLS por módulo; los
+permisos por persona solo pueden reducir los del rol. Chef Firma permanece
+limitado a lectura histórica, administración conserva el control exclusivo de
+Equipo & Accesos y Notas Lunes mantiene el aislamiento por autor.
+
 ## Sincronización de postres
 
 Aplica `supabase/migrations/20261206020000_atomic_dessert_board.sql` antes de

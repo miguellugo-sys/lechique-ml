@@ -22,6 +22,8 @@ import {
 } from "lucide-react";
 import { BrandLogos } from "@/components/brand-logos";
 import { EditorialFooter } from "@/components/editorial-footer";
+import { AccessDelegationPanel } from "@/components/ops/access-delegation-panel";
+import { OperationalRealtimeBadge, useOperationalRealtime } from "@/components/ops/operational-realtime";
 import {
   BRAND_LOGO_SLOTS,
   DEFAULT_BRAND_LOGOS,
@@ -68,6 +70,7 @@ export default function AdminPage() {
 
   const [loading, setLoading] = useState(true);
   const [adminProfile, setAdminProfile] = useState<UserProfile | null>(null);
+  const realtimeState = useOperationalRealtime(adminProfile?.id ?? "admin-loading");
   const [profiles, setProfiles] = useState<ProfileRow[]>([]);
   const [draftRoles, setDraftRoles] = useState<Record<string, AppRole>>({});
   const [roleQuotas, setRoleQuotas] = useState<RoleQuotas>(DEFAULT_ROLE_QUOTAS);
@@ -234,12 +237,17 @@ export default function AdminPage() {
           void fetchProfiles();
         }
       )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "app_settings", filter: "key=eq.role_quotas" },
+        () => { void fetchQuotas(); }
+      )
       .subscribe();
 
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [adminProfile, fetchProfiles, supabase]);
+  }, [adminProfile, fetchProfiles, fetchQuotas, supabase]);
 
   const filteredProfiles = useMemo(() => {
     if (filter === "todos") return profiles;
@@ -786,6 +794,10 @@ export default function AdminPage() {
         </section>
       )}
 
+      {adminProfile.role === "admin" && (
+        <AccessDelegationPanel userId={adminProfile.id} profiles={profiles} />
+      )}
+
       {/* Filter Bar */}
       <section className="px-3 sm:px-6 pt-5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-1.5 rounded-full bg-[#EFECE4] p-1 border border-[#E7E5DE]">
@@ -872,6 +884,9 @@ export default function AdminPage() {
 
       {/* Users Table */}
       <main className="flex-1 p-6 space-y-4">
+        <div className="flex justify-end">
+          <OperationalRealtimeBadge state={realtimeState} />
+        </div>
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Users className="h-4 w-4 text-[#18181B]" />

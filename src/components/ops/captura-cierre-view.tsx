@@ -262,6 +262,8 @@ export function CapturaCierreView({
   );
   const [pdfBanner, setPdfBanner] = useState<string | null>(null);
   const [pdfError, setPdfError] = useState<string | null>(null);
+  const [realtimeReloadKey, setRealtimeReloadKey] = useState(0);
+  const [realtimeConflict, setRealtimeConflict] = useState(false);
   const [preparingPrint, setPreparingPrint] = useState(false);
   const [logoDataUrl, setLogoDataUrl] = useState<string>("/logos/lechique.png");
   const [syncedPrintComandas, setPrintComandas] = useState<ShiftComanda[]>([]);
@@ -283,6 +285,39 @@ export function CapturaCierreView({
   const printSectionRef = useRef<HTMLDivElement | null>(null);
   const skipNextLoadForDateRef = useRef<string | null>(null);
   const draftHydratedForDateRef = useRef<string | null>(null);
+  const serverSnapshotRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const channel = supabase.channel(`daily-closure:${profile.id}:${closure.fecha}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "daily_closures" }, (payload) => {
+        if (!active) return;
+        const row = (payload.new && Object.keys(payload.new).length ? payload.new : payload.old) as Record<string, unknown>;
+        if (row.fecha && row.fecha !== closure.fecha) return;
+        try {
+          const draftText = localStorage.getItem(`lechique_closure_draft_${closure.fecha}`);
+          if (draftText) {
+            const isClean = serverSnapshotRef.current !== null
+              && JSON.stringify(JSON.parse(draftText)) === serverSnapshotRef.current;
+            if (!isClean) {
+              setRealtimeConflict(true);
+              return;
+            }
+            localStorage.removeItem(`lechique_closure_draft_${closure.fecha}`);
+          }
+        } catch (error) {
+          setPdfError(error instanceof Error ? error.message : "No se pudo revisar el borrador local.");
+          return;
+        }
+        setRealtimeConflict(false);
+        setRealtimeReloadKey((current) => current + 1);
+      })
+      .subscribe();
+    return () => {
+      active = false;
+      void supabase.removeChannel(channel);
+    };
+  }, [closure.fecha, profile.id, supabase]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -332,7 +367,7 @@ export function CapturaCierreView({
     }
     void loadCancelled();
     return () => { active = false; };
-  }, [closure.fecha, supabase]);
+  }, [closure.fecha, realtimeReloadKey, supabase]);
 
 
   useEffect(() => {
@@ -387,6 +422,22 @@ export function CapturaCierreView({
         .limit(60);
 
       if (!active) return;
+      if (realtimeReloadKey > 0) {
+        try {
+          const draftText = localStorage.getItem(`lechique_closure_draft_${targetFecha}`);
+          if (draftText) {
+            if (serverSnapshotRef.current === null ||
+              JSON.stringify(JSON.parse(draftText)) !== serverSnapshotRef.current) {
+              setRealtimeConflict(true);
+              return;
+            }
+            localStorage.removeItem(`lechique_closure_draft_${targetFecha}`);
+          }
+        } catch (error) {
+          setPdfError(error instanceof Error ? error.message : "No se pudo revisar el borrador local.");
+          return;
+        }
+      }
       const rows = (rowsData ?? []) as Array<Record<string, unknown>>;
       const normalizedList = rows
         .map(normalizeClosureRow)
@@ -407,7 +458,7 @@ export function CapturaCierreView({
       setTotalGeneralOverride(null);
       const best = pickBestClosureForDate(rows, targetFecha);
       if (best) {
-        setClosure({
+        const nextClosure: DailyClosure = {
           ...emptyClosure(targetFecha),
           id: best.id,
           fecha: best.date || targetFecha,
@@ -424,11 +475,18 @@ export function CapturaCierreView({
           bitacora: best.bitacora,
           evidence_photos: best.photos,
           evidencia_url: best.photos[0] ?? null,
+        };
+        const nextTotalOverride = best.total > 0 ? best.total : null;
+        serverSnapshotRef.current = JSON.stringify({
+          closure: nextClosure,
+          privadoExtra: best.privado,
+          totalGeneralOverride: nextTotalOverride,
         });
+        setClosure(nextClosure);
         setLoadedClosureId(best.id ?? null);
         setLoadedClosureDate(best.date || targetFecha);
         setPrivadoExtra(best.privado);
-        setTotalGeneralOverride(best.total > 0 ? best.total : null);
+        setTotalGeneralOverride(nextTotalOverride);
       } else {
         let detectedPax = comandas
           .filter((c) => (c.fecha || c.service_date) === targetFecha)
@@ -446,10 +504,16 @@ export function CapturaCierreView({
             .filter((c) => (c.fecha || c.service_date) === targetFecha)
             .reduce((sum, c) => sum + (Number(c.pax) || 0), 0);
         }
-        setClosure({
+        const nextClosure: DailyClosure = {
           ...emptyClosure(targetFecha),
           comensales_pax: detectedPax,
+        };
+        serverSnapshotRef.current = JSON.stringify({
+          closure: nextClosure,
+          privadoExtra: 0,
+          totalGeneralOverride: null,
         });
+        setClosure(nextClosure);
         setLoadedClosureId(null);
         setLoadedClosureDate(null);
       }
@@ -1013,6 +1077,14 @@ export function CapturaCierreView({
         : [];
       const savedId = targetId ?? savedRows[0]?.id ?? null;
       setLoadedClosureId(savedId);
+      const savedClosure = { ...closure, ...(savedId ? { id: savedId } : {}) };
+      setClosure(savedClosure);
+      serverSnapshotRef.current = JSON.stringify({
+        closure: savedClosure,
+        privadoExtra,
+        totalGeneralOverride,
+      });
+      setRealtimeConflict(false);
 
       try {
         if (loadedClosureDate) {
@@ -1073,7 +1145,14 @@ export function CapturaCierreView({
       setLoadedClosureDate(null);
       setPrivadoExtra(0);
       setTotalGeneralOverride(null);
-      setClosure(emptyClosure(closure.fecha));
+      const resetClosure = emptyClosure(closure.fecha);
+      setClosure(resetClosure);
+      serverSnapshotRef.current = JSON.stringify({
+        closure: resetClosure,
+        privadoExtra: 0,
+        totalGeneralOverride: null,
+      });
+      setRealtimeConflict(false);
       onNotify("info", `Cierre diario (${closure.fecha}) eliminado.`);
     } finally {
       setDeleting(false);
@@ -1281,6 +1360,23 @@ export function CapturaCierreView({
             className="text-emerald-700 hover:text-emerald-950 font-semibold cursor-pointer"
           >
             Ocultar
+          </button>
+        </div>
+      )}
+      {realtimeConflict && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
+          <span>Se recibieron cambios de otro dispositivo. Tu borrador local se conserva; guárdalo explícitamente o cárgalo desde la nube.</span>
+          <button type="button" onClick={() => {
+            if (!window.confirm("¿Descartar tu borrador local y cargar la versión remota?")) return;
+            try {
+              localStorage.removeItem(`lechique_closure_draft_${closure.fecha}`);
+              setRealtimeConflict(false);
+              setRealtimeReloadKey((current) => current + 1);
+            } catch (error) {
+              setPdfError(error instanceof Error ? error.message : "No se pudo descartar el borrador local.");
+            }
+          }} className="min-h-9 rounded-lg border border-amber-400 bg-white px-3 font-semibold">
+            Cargar versión remota
           </button>
         </div>
       )}

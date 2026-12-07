@@ -1,7 +1,7 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { NextResponse } from "next/server";
-import { hasFullComandasAccess, isActiveRole } from "@/lib/roles";
+import { isActiveRole } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/server";
 import type { Turno } from "@/types/ops";
 
@@ -44,12 +44,17 @@ export async function POST(request: Request) {
       .select("role")
       .eq("id", user.id)
       .single();
+    const { data: hasComandasEdit, error: accessError } = await supabase.rpc(
+      "has_module_access",
+      { p_module: "comandas", p_required: "edit" }
+    );
 
     if (
       profileError ||
+      accessError ||
       !profileRow?.role ||
       !isActiveRole(profileRow.role) ||
-      !hasFullComandasAccess(profileRow.role)
+      hasComandasEdit !== true
     ) {
       return NextResponse.json(
         { error: "Permisos insuficientes para procesar PDFs." },

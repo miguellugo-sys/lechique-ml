@@ -68,6 +68,9 @@ import { TableTimersProvider } from "@/components/ops/table-timers";
 import { WarehouseOrdersView } from "@/components/ops/warehouse-orders-view";
 import { StockoutAlerts } from "@/components/ops/stockout-alerts";
 import { SundayOffDuty } from "@/components/ops/sunday-off-duty";
+import { OperationalRealtimeBadge, useOperationalRealtime } from "@/components/ops/operational-realtime";
+import { useAccessDelegation } from "@/components/ops/use-access-delegation";
+import { ACCESS_MODULES, getAccessLevel, type AccessLevel, type AccessModule } from "@/lib/accessDelegation";
 import { isSundayInCancun } from "@/lib/sundayOffDuty";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
@@ -75,10 +78,7 @@ import {
   saveShiftComandasToCloud,
 } from "@/lib/supabaseSafeWrite";
 import {
-  canAccessPostres,
-  canAccessWarehouse,
   canDeleteComanda,
-  hasFullComandasAccess,
   isLeadershipRole,
   isRestrictedPaxRole,
   TURNO_LABELS,
@@ -203,16 +203,26 @@ export function ComandasWorkspace({
 }: ComandasWorkspaceProps) {
   const router = useRouter();
   const supabase = useMemo(() => getSupabaseClient(), []);
+  const { config: accessConfig } = useAccessDelegation(profile.id, profile.role);
+  const realtimeState = useOperationalRealtime(profile.id);
+  const moduleAccess = useMemo(
+    () => Object.fromEntries(
+      ACCESS_MODULES.map((module) => [module, getAccessLevel(accessConfig, profile.role, profile.id, module)])
+    ) as Record<AccessModule, AccessLevel>,
+    [accessConfig, profile.id, profile.role]
+  );
 
-  const restrictedPax = isRestrictedPaxRole(profile.role);
-  const fullAccess = hasFullComandasAccess(profile.role);
+  const restrictedPax = isRestrictedPaxRole(profile.role) && moduleAccess.comandas !== "edit";
+  const fullAccess = moduleAccess.comandas === "edit";
   const allowDelete = canDeleteComanda(profile.role);
-
-  const allowPostres = canAccessPostres(profile.role);
 
   const [activeSection, setActiveSection] = useState<OpsSection>(
     profile.role === "pasteleria" ? "postres" : "comandas"
   );
+  const effectiveActiveSection = moduleAccess[activeSection] !== "none"
+    ? activeSection
+    : (["comandas", "postres", "menu", "caja", "cierre", "historico", "pedidos"] as OpsSection[])
+      .find((section) => moduleAccess[section] !== "none") ?? activeSection;
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [assistantVisible, setAssistantVisible] = useState(true);
   const [fecha, setFecha] = useState(initialDate);
@@ -515,6 +525,18 @@ export function ComandasWorkspace({
           void fetchComandas(fecha, turno);
         }
       )
+      .on("postgres_changes", { event: "*", schema: "public", table: "menu_items" }, () => {
+        void reloadMenuAndAllergies();
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "allergy_templates" }, () => {
+        void reloadMenuAndAllergies();
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "event_menus" }, () => {
+        void reloadEventMenuForDate(fecha);
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "event_menu_items" }, () => {
+        void reloadEventMenuForDate(fecha);
+      })
       .subscribe();
 
     return () => {
@@ -529,6 +551,8 @@ export function ComandasWorkspace({
     profile.id,
     profile.nombre,
     profile.role,
+    reloadEventMenuForDate,
+    reloadMenuAndAllergies,
     supabase,
     fetchComandas,
   ]);
@@ -1480,6 +1504,8 @@ export function ComandasWorkspace({
       {/* Vista Mobile-First (< 768px) */}
       <MobileServiceView
         profile={profile}
+        moduleAccess={moduleAccess}
+        realtimeState={realtimeState}
         fecha={fecha}
         turno={turno}
         initialDate={initialDate}
@@ -1515,15 +1541,11 @@ export function ComandasWorkspace({
             <nav className="space-y-1.5">
               {navItems
                 .filter(
-                  (item) =>
-                    item.id === "pedidos"
-                      ? canAccessWarehouse(profile.role)
-                      : !restrictedPax || item.id === "comandas" ||
-                        (allowPostres && item.id === "postres")
+                  (item) => moduleAccess[item.id] !== "none"
                 )
                 .map((item) => {
                   const Icon = item.icon;
-                  const active = activeSection === item.id;
+                  const active = effectiveActiveSection === item.id;
                   return (
                     <button
                       key={item.id}
@@ -1554,6 +1576,9 @@ export function ComandasWorkspace({
           </div>
 
           <div className="space-y-3 pt-4 border-t border-white/10">
+            <div className="px-1">
+              <OperationalRealtimeBadge state={realtimeState} dark />
+            </div>
             {fullAccess && (
               <div className="flex items-center gap-2 px-2 text-[11px] font-mono text-slate-300">
                 <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
@@ -1788,7 +1813,8 @@ export function ComandasWorkspace({
               </div>
             )}
 
-            {activeSection === "comandas" && (
+            {effectiveActiveSection === "comandas" && moduleAccess.comandas !== "none" && (
+              <fieldset disabled={moduleAccess.comandas !== "edit"} className="min-w-0 border-0 p-0">
               <ComandasDiaView
                 profile={profile}
                 fecha={fecha}
@@ -1811,10 +1837,13 @@ export function ComandasWorkspace({
                 onOpenPdf={handleOpenPdf}
                 onRecalculateAllergies={handleRecalculateAllergies}
                 onResolveOneWithAI={handleResolveOneWithAI}
+                accessLevel={moduleAccess.comandas}
               />
+              </fieldset>
             )}
 
-            {allowPostres && activeSection === "postres" && (
+            {moduleAccess.postres !== "none" && effectiveActiveSection === "postres" && (
+              <fieldset disabled={moduleAccess.postres !== "edit"} className="min-w-0 border-0 p-0">
               <PostresView
                 fecha={fecha}
                 turno={turno}
@@ -1824,16 +1853,21 @@ export function ComandasWorkspace({
                 onUpdateComanda={handleUpdateComanda}
                 onNotify={notify}
               />
+              </fieldset>
             )}
 
-            {canAccessWarehouse(profile.role) && activeSection === "pedidos" && (
+            {moduleAccess.pedidos !== "none" && effectiveActiveSection === "pedidos" && (
+              <fieldset disabled={moduleAccess.pedidos !== "edit"} className="min-w-0 border-0 p-0">
               <WarehouseOrdersView profile={profile} fecha={fecha} />
+              </fieldset>
             )}
 
-            {fullAccess && activeSection === "caja" && (
+            {moduleAccess.caja !== "none" && effectiveActiveSection === "caja" && (
+              <fieldset disabled={moduleAccess.caja !== "edit"} className="min-w-0 border-0 p-0">
               <div className="rounded-3xl bg-white border border-[#E7E5DE] p-4 shadow-[0_2px_12px_rgba(20,20,20,0.04)] print:border-0 print:p-0 print:shadow-none">
                 <ReporteCajaView
                   profile={profile}
+                  canEditModule={moduleAccess.caja === "edit"}
                   fecha={fecha}
                   comandas={comandas}
                   onFechaChange={handleFechaChange}
@@ -1841,9 +1875,11 @@ export function ComandasWorkspace({
                   onAudit={recordAudit}
                 />
               </div>
+              </fieldset>
             )}
 
-            {fullAccess && activeSection === "cierre" && (
+            {moduleAccess.cierre !== "none" && effectiveActiveSection === "cierre" && (
+              <fieldset disabled={moduleAccess.cierre !== "edit"} className="min-w-0 border-0 p-0">
               <div className="rounded-3xl bg-white border border-[#E7E5DE] p-4 shadow-[0_2px_12px_rgba(20,20,20,0.04)] print:border-0 print:p-0 print:shadow-none">
                 <CapturaCierreView
                   profile={profile}
@@ -1854,9 +1890,10 @@ export function ComandasWorkspace({
                   onAudit={recordAudit}
                 />
               </div>
+              </fieldset>
             )}
 
-            {fullAccess && activeSection === "historico" && (
+            {moduleAccess.historico !== "none" && effectiveActiveSection === "historico" && (
               <div className="rounded-3xl bg-white border border-[#E7E5DE] p-6 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
                 <DashboardHistoricoView
                   initialDate={fecha}
@@ -1870,7 +1907,8 @@ export function ComandasWorkspace({
               </div>
             )}
 
-            {fullAccess && activeSection === "menu" && (
+            {moduleAccess.menu !== "none" && effectiveActiveSection === "menu" && (
+              <fieldset disabled={moduleAccess.menu !== "edit"} className="min-w-0 border-0 p-0">
               <div className="rounded-3xl bg-white border border-[#E7E5DE] p-6 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
                 <MenuAlergiasView
                   fecha={fecha}
@@ -1882,6 +1920,7 @@ export function ComandasWorkspace({
                   onAudit={recordAudit}
                 />
               </div>
+              </fieldset>
             )}
           </main>
           <div className="px-4 sm:px-6 pb-2 flex justify-end print:hidden">

@@ -35,7 +35,9 @@ import { PostresView } from "@/components/ops/postres-view";
 import { ReporteCajaView } from "@/components/ops/reporte-caja-view";
 import { TableTimerControls } from "@/components/ops/table-timers";
 import { WarehouseOrdersView } from "@/components/ops/warehouse-orders-view";
-import { canAccessWarehouse, hasFullComandasAccess, isRestrictedPaxRole } from "@/lib/roles";
+import { OperationalRealtimeBadge, type ConnectionState } from "@/components/ops/operational-realtime";
+import { isRestrictedPaxRole } from "@/lib/roles";
+import type { AccessLevel, AccessModule } from "@/lib/accessDelegation";
 import type {
   AllergyTemplate,
   EventMenu,
@@ -53,9 +55,15 @@ type MobileFilter =
   | "preferentes"
   | "proximos";
 type GestionSubView = "menu_list" | "caja" | "cierre" | "menu_alergias";
+const MOBILE_ACCESS_MODULE: Record<MobileTab, AccessModule> = {
+  servicio: "comandas", postres: "postres", caja: "caja", cierre: "cierre",
+  historico: "historico", gestion: "menu", pedidos: "pedidos",
+};
 
 interface MobileServiceViewProps {
   profile: UserProfile;
+  moduleAccess: Record<AccessModule, AccessLevel>;
+  realtimeState: ConnectionState;
   fecha: string;
   turno: Turno | "todos";
   initialDate: string;
@@ -98,6 +106,8 @@ function addDays(isoDate: string, delta: number): string {
 
 export function MobileServiceView({
   profile,
+  moduleAccess,
+  realtimeState,
   fecha,
   turno,
   initialDate,
@@ -119,14 +129,17 @@ export function MobileServiceView({
   onSignOut,
   onOpenSunday,
 }: MobileServiceViewProps) {
-  const restrictedPax = isRestrictedPaxRole(profile.role);
-  const fullAccess = hasFullComandasAccess(profile.role);
+  const restrictedPax = isRestrictedPaxRole(profile.role) && moduleAccess.comandas !== "edit";
 
   const [tab, setTab] = useState<MobileTab>("servicio");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [filter, setFilter] = useState<MobileFilter>("todas");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [gestionView, setGestionView] = useState<GestionSubView>("menu_list");
+  const effectiveTab = moduleAccess[MOBILE_ACCESS_MODULE[tab]] !== "none"
+    ? tab
+    : (Object.keys(MOBILE_ACCESS_MODULE) as MobileTab[])
+      .find((candidate) => moduleAccess[MOBILE_ACCESS_MODULE[candidate]] !== "none") ?? tab;
 
   const activeMenu = useMemo(
     () =>
@@ -214,6 +227,7 @@ export function MobileServiceView({
           <div className="min-w-0 flex-1">
             <BrandLogos variant="dark" />
           </div>
+          <OperationalRealtimeBadge state={realtimeState} />
         </div>
 
         <div className="space-y-2 px-3 pb-2">
@@ -296,7 +310,7 @@ export function MobileServiceView({
                 { id: "historico" as MobileTab, label: "Histórico", icon: BarChart3 },
                 { id: "gestion" as MobileTab, label: "Más / Gestión", icon: Settings },
                 { id: "pedidos" as MobileTab, label: "Pedidos", icon: Boxes },
-              ].filter((item) => item.id !== "pedidos" || canAccessWarehouse(profile.role)).map((item) => {
+              ].filter((item) => moduleAccess[MOBILE_ACCESS_MODULE[item.id]] !== "none").map((item) => {
                 const Icon = item.icon;
                 return (
                   <button
@@ -340,8 +354,13 @@ export function MobileServiceView({
 
       {/* Contenido por Tab móvil */}
       <main className="flex-1 p-3.5 space-y-4">
-        {tab === "pedidos" && canAccessWarehouse(profile.role) && <WarehouseOrdersView profile={profile} fecha={fecha} />}
-        {tab === "postres" && (
+        {effectiveTab === "pedidos" && moduleAccess.pedidos !== "none" && (
+          <fieldset disabled={moduleAccess.pedidos !== "edit"} className="min-w-0 border-0 p-0">
+            <WarehouseOrdersView profile={profile} fecha={fecha} />
+          </fieldset>
+        )}
+        {effectiveTab === "postres" && moduleAccess.postres !== "none" && (
+          <fieldset disabled={moduleAccess.postres !== "edit"} className="min-w-0 border-0 p-0">
           <PostresView
             fecha={fecha}
             turno={turno}
@@ -351,11 +370,14 @@ export function MobileServiceView({
             onUpdateComanda={onUpdateComanda}
             onNotify={onNotify}
           />
+          </fieldset>
         )}
-        {tab === "caja" && (
+        {effectiveTab === "caja" && moduleAccess.caja !== "none" && (
+          <fieldset disabled={moduleAccess.caja !== "edit"} className="min-w-0 border-0 p-0">
           <div className="overflow-hidden rounded-2xl border border-[#E7E5DE] bg-white">
             <ReporteCajaView
               profile={profile}
+              canEditModule={moduleAccess.caja === "edit"}
               fecha={fecha}
               comandas={comandas}
               onFechaChange={onFechaChange}
@@ -363,8 +385,10 @@ export function MobileServiceView({
               onAudit={onAudit}
             />
           </div>
+          </fieldset>
         )}
-        {tab === "cierre" && (
+        {effectiveTab === "cierre" && moduleAccess.cierre !== "none" && (
+          <fieldset disabled={moduleAccess.cierre !== "edit"} className="min-w-0 border-0 p-0">
           <div className="overflow-hidden rounded-2xl border border-[#E7E5DE] bg-white">
             <CapturaCierreView
               profile={profile}
@@ -375,9 +399,10 @@ export function MobileServiceView({
               onAudit={onAudit}
             />
           </div>
+          </fieldset>
         )}
-        {tab === "servicio" && (
-          <>
+        {effectiveTab === "servicio" && moduleAccess.comandas !== "none" && (
+          <fieldset disabled={moduleAccess.comandas !== "edit"} className="min-w-0 border-0 p-0">
             {/* 4 KPIs en cuadrícula 2x2 */}
             <div className="grid grid-cols-2 gap-3">
               <div className="rounded-2xl bg-white border border-[#E7E5DE] p-4 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
@@ -622,50 +647,19 @@ export function MobileServiceView({
                 })}
               </div>
             )}
-          </>
+          </fieldset>
         )}
 
-        {tab === "historico" && (
-          <div className="rounded-2xl bg-white border border-[#E7E5DE] p-4 space-y-3 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
-            {restrictedPax ? (
-              <>
-                <h2 className="font-mono text-xs uppercase tracking-wider font-semibold text-[#18181B] border-b border-[#E7E5DE] pb-2">
-                  PAX Futuros (Solo lectura)
-                </h2>
-                {futureDaysSummary.length === 0 ? (
-                  <p className="text-xs text-[#71717A]">
-                    Sin fechas futuras registradas.
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {futureDaysSummary.map((d) => (
-                      <div
-                        key={d.fecha}
-                        className="rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] p-3 flex items-center justify-between"
-                      >
-                        <div>
-                          <p className="font-mono text-xs font-semibold text-[#18181B]">
-                            {d.fecha}
-                          </p>
-                          <p className="font-mono text-[10px] text-[#71717A]">
-                            {d.mesas} mesas
-                          </p>
-                        </div>
-                        <span className="rounded-xl bg-[#F6F5F0] text-[#18181B] font-mono text-xs px-2.5 py-1">
-                          {d.pax} PAX
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </>
-            ) : (
+        {effectiveTab === "historico" && moduleAccess.historico !== "none" && (
+          <fieldset disabled={moduleAccess.historico !== "edit"} className="min-w-0 border-0 p-0">
+            <div className="rounded-2xl bg-white border border-[#E7E5DE] p-4 space-y-3 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
               <DashboardHistoricoView initialDate={fecha} />
-            )}
-          </div>
+            </div>
+          </fieldset>
         )}
 
-        {tab === "gestion" && fullAccess && (
+        {effectiveTab === "gestion" && moduleAccess.menu !== "none" && (
+          <fieldset disabled={moduleAccess.menu !== "edit"} className="min-w-0 border-0 p-0">
           <div className="space-y-3">
             {gestionView !== "menu_list" && (
               <button
@@ -758,6 +752,7 @@ export function MobileServiceView({
               <div className="rounded-2xl bg-white border border-[#E7E5DE] p-4">
                 <ReporteCajaView
                   profile={profile}
+                  canEditModule={moduleAccess.caja === "edit"}
                   fecha={fecha}
                   comandas={comandas}
                   onNotify={onNotify}
@@ -792,6 +787,7 @@ export function MobileServiceView({
               </div>
             )}
           </div>
+          </fieldset>
         )}
       </main>
 
@@ -807,9 +803,9 @@ export function MobileServiceView({
           { id: "cierre" as MobileTab, label: "Cierre", icon: ClipboardCheck },
           { id: "gestion" as MobileTab, label: "Más", icon: Settings },
           { id: "pedidos" as MobileTab, label: "Pedidos", icon: Boxes },
-        ].filter((item) => item.id !== "pedidos" || canAccessWarehouse(profile.role)).map((item) => {
+        ].filter((item) => moduleAccess[MOBILE_ACCESS_MODULE[item.id]] !== "none").map((item) => {
           const Icon = item.icon;
-          const active = tab === item.id;
+          const active = effectiveTab === item.id;
           return (
             <button
               key={item.id}

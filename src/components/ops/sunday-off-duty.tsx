@@ -124,11 +124,22 @@ export function SundayOffDuty({ profile, selectedDate, onOpenStudio }: {
         setError(err instanceof Error ? err.message : "Configuración inválida.");
       }
     }
+    const channel = supabase.channel(`sunday-settings:${profile.id}`)
+      .on("postgres_changes", {
+        event: "*",
+        schema: "public",
+        table: "app_settings",
+        filter: "key=eq.sunday_off_duty",
+      }, () => { if (active) void load(); })
+      .subscribe((status) => {
+        if (active && status === "SUBSCRIBED") void load();
+      });
     void load();
     return () => {
       active = false;
+      void supabase.removeChannel(channel);
     };
-  }, [supabase]);
+  }, [profile.id, supabase]);
 
   async function roll() {
     if (rolling || result || !canDraw || !drawLoaded || !connected) return;
@@ -187,7 +198,12 @@ export function SundayOffDuty({ profile, selectedDate, onOpenStudio }: {
       <div className="mx-auto w-full max-w-4xl">
         <div className="mb-10 flex items-center justify-between gap-4 sm:mb-14">
           <BrandLogos variant="light" />
-          <span className="rounded-full border border-[#E11D48]/20 bg-white px-3 py-2 text-[10px] font-bold tracking-wider text-[#E11D48]">DOMINGO · RESTAURANTE CERRADO</span>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <span className="rounded-full border border-[#E11D48]/20 bg-white px-3 py-2 text-[10px] font-bold tracking-wider text-[#E11D48]">DOMINGO · RESTAURANTE CERRADO</span>
+            <span aria-live="polite" className={`rounded-full border px-2.5 py-1.5 font-mono text-[9px] uppercase ${connected ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-amber-200 bg-amber-50 text-amber-800"}`}>
+              {connected ? "En vivo" : "Conectando"}
+            </span>
+          </div>
         </div>
         <div className="grid gap-8 md:grid-cols-[1fr_1fr] md:items-center md:gap-14">
           <section>

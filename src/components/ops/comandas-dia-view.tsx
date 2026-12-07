@@ -47,9 +47,11 @@ import {
   type Turno,
   type UserProfile,
 } from "@/types/ops";
+import type { AccessLevel } from "@/lib/accessDelegation";
 
 interface ComandasDiaViewProps {
   profile: UserProfile;
+  accessLevel?: AccessLevel;
   fecha: string;
   initialDate: string;
   comandas: ShiftComanda[];
@@ -88,6 +90,7 @@ interface ComandasDiaViewProps {
 
 export function ComandasDiaView({
   profile,
+  accessLevel,
   fecha,
   initialDate,
   comandas,
@@ -107,8 +110,8 @@ export function ComandasDiaView({
   onRecalculateAllergies,
   onResolveOneWithAI,
 }: ComandasDiaViewProps) {
-  const restrictedPax = isRestrictedPaxRole(profile.role);
-  const fullAccess = hasFullComandasAccess(profile.role);
+  const restrictedPax = isRestrictedPaxRole(profile.role) && accessLevel !== "edit";
+  const fullAccess = accessLevel ? accessLevel === "edit" : hasFullComandasAccess(profile.role);
   const allowDelete = canDeleteComanda(profile.role);
 
   const [draftEdits, setDraftEdits] = useState<

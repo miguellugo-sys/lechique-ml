@@ -51,6 +51,7 @@ import {
 
 interface ReporteCajaViewProps {
   profile: UserProfile;
+  canEditModule?: boolean;
   fecha: string;
   comandas: ShiftComanda[];
   onFechaChange?: (nextFecha: string) => void;
@@ -145,8 +146,43 @@ function emptyReport(fecha: string, turno: Turno): DailyCashReport {
   };
 }
 
+function buildDailyCashReport(raw: Record<string, unknown>, fecha: string, turno: Turno): DailyCashReport {
+  const loaded = raw as unknown as DailyCashReport & {
+    report_data?: {
+      rows?: CashMesaRow[];
+      maridajes?: CashExtraItem[];
+      vinos?: CashExtraItem[];
+      barPremium?: CashExtraItem[];
+      cortesias?: CashExtraItem[];
+      privado?: number;
+      mesaChef?: number;
+      noShow?: number;
+      cancelaciones?: number;
+    } | null;
+  };
+  const data = loaded.report_data;
+  return {
+    ...emptyReport(fecha, turno),
+    ...loaded,
+    fecha,
+    turno,
+    mesas_data: loaded.mesas_data ?? data?.rows ?? [],
+    maridajes: loaded.maridajes ?? data?.maridajes ?? [],
+    botellas: loaded.botellas ?? data?.vinos ?? [],
+    bar_premium: loaded.bar_premium ?? data?.barPremium ?? [],
+    cortesias: loaded.cortesias ?? data?.cortesias ?? [],
+    cargos_extra: {
+      privado: Number(loaded.cargos_extra?.privado ?? data?.privado ?? 0),
+      mesa_chef: Number(loaded.cargos_extra?.mesa_chef ?? data?.mesaChef ?? 0),
+      no_show: Number(loaded.cargos_extra?.no_show ?? data?.noShow ?? 0),
+      cancelaciones: Number(loaded.cargos_extra?.cancelaciones ?? data?.cancelaciones ?? 0),
+    },
+  };
+}
+
 export function ReporteCajaView({
   profile,
+  canEditModule,
   fecha,
   comandas,
   onFechaChange,
@@ -154,14 +190,20 @@ export function ReporteCajaView({
   onAudit,
 }: ReporteCajaViewProps) {
   const supabase = useMemo(() => getSupabaseClient(), []);
-  const canUploadClosingPdf = hasFullComandasAccess(profile.role);
+  const canUploadClosingPdf = canEditModule ?? hasFullComandasAccess(profile.role);
   const [turno, setTurno] = useState<Turno>("cena");
   const [report, setReport] = useState<DailyCashReport>(() =>
     emptyReport(fecha, "cena")
   );
+  const reportRef = useRef(report);
+  const syncedReportRef = useRef("");
+  const saveStateRef = useRef<"idle" | "saving" | "saved">("idle");
+  const [remoteConflict, setRemoteConflict] = useState(false);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">(
     "idle"
   );
+  useEffect(() => { reportRef.current = report; }, [report]);
+  useEffect(() => { saveStateRef.current = saveState; }, [saveState]);
   const [uploadingPdf, setUploadingPdf] = useState(false);
   const [showRatesBar, setShowRatesBar] = useState(false);
   const [loadedReportId, setLoadedReportId] = useState<string | null>(null);
@@ -314,70 +356,70 @@ export function ReporteCajaView({
     };
   }, [report]);
 
+  const loadCashReport = useCallback(async (preserveLocalChanges: boolean) => {
+    if (preserveLocalChanges && (
+      saveStateRef.current === "saving" ||
+      JSON.stringify(reportRef.current) !== syncedReportRef.current
+    )) {
+      setRemoteConflict(true);
+      return;
+    }
+    const { data: rowsData, error } = await supabase
+      .from("daily_cash_reports")
+      .select("*")
+      .limit(200);
+    if (error) {
+      setSaveState("idle");
+      if (preserveLocalChanges) setRemoteConflict(true);
+      else onNotify("error", error.message);
+      return;
+    }
+    const matched = (rowsData ?? [])
+      .map((row) => normalizeCashReportRow(row as Record<string, unknown>))
+      .find((row) => row.date === fecha && row.turno === turno);
+    const nextReport = matched
+      ? buildDailyCashReport(matched.raw, fecha, turno)
+      : emptyReport(fecha, turno);
+    if (preserveLocalChanges && (
+      saveStateRef.current === "saving" ||
+      JSON.stringify(reportRef.current) !== syncedReportRef.current
+    )) {
+      setRemoteConflict(true);
+      return;
+    }
+    setLoadedReportId(matched?.id ?? null);
+    syncedReportRef.current = JSON.stringify(nextReport);
+    reportRef.current = nextReport;
+    setReport(nextReport);
+    setRemoteConflict(false);
+    loadedRef.current = true;
+  }, [fecha, onNotify, supabase, turno]);
+
   useEffect(() => {
     if (skipNextLoadForDateRef.current === fecha) {
       skipNextLoadForDateRef.current = null;
       loadedRef.current = true;
       return;
     }
-    let active = true;
     loadedRef.current = false;
     setPdfBanner(null);
-    async function run() {
-      const { data: rowsData, error } = await supabase
-        .from("daily_cash_reports")
-        .select("*")
-        .limit(200);
+    void loadCashReport(false);
+  }, [fecha, loadCashReport, turno]);
 
-      if (!active) return;
-      const rows = (rowsData ?? []) as Array<Record<string, unknown>>;
-      const matchedNorm = rows
-        .map(normalizeCashReportRow)
-        .find((n) => n.date === fecha && n.turno === turno);
-
-      if (error || !matchedNorm) {
-        setReport(emptyReport(fecha, turno));
-        setLoadedReportId(null);
-      } else {
-        const loaded = matchedNorm.raw as unknown as DailyCashReport & {
-          report_data?: {
-            rows?: CashMesaRow[];
-            maridajes?: CashExtraItem[];
-            vinos?: CashExtraItem[];
-            barPremium?: CashExtraItem[];
-            cortesias?: CashExtraItem[];
-            privado?: number;
-            mesaChef?: number;
-            noShow?: number;
-            cancelaciones?: number;
-          } | null;
-        };
-        const rd = loaded.report_data;
-        setLoadedReportId(matchedNorm.id ?? null);
-        setReport({
-          ...emptyReport(fecha, turno),
-          ...loaded,
-          fecha: matchedNorm.date || fecha,
-          mesas_data: loaded.mesas_data ?? rd?.rows ?? [],
-          maridajes: loaded.maridajes ?? rd?.maridajes ?? [],
-          botellas: loaded.botellas ?? rd?.vinos ?? [],
-          bar_premium: loaded.bar_premium ?? rd?.barPremium ?? [],
-          cortesias: loaded.cortesias ?? rd?.cortesias ?? [],
-          cargos_extra: {
-            privado: Number(loaded.cargos_extra?.privado ?? rd?.privado ?? 0),
-            mesa_chef: Number(loaded.cargos_extra?.mesa_chef ?? rd?.mesaChef ?? 0),
-            no_show: Number(loaded.cargos_extra?.no_show ?? rd?.noShow ?? 0),
-            cancelaciones: Number(loaded.cargos_extra?.cancelaciones ?? rd?.cancelaciones ?? 0),
-          },
-        });
-      }
-      loadedRef.current = true;
-    }
-    void run();
+  useEffect(() => {
+    let active = true;
+    const channel = supabase.channel(`cash-report:${profile.id}:${fecha}:${turno}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "daily_cash_reports" }, () => {
+        if (active) void loadCashReport(true);
+      })
+      .subscribe((status) => {
+        if (active && status === "SUBSCRIBED") void loadCashReport(true);
+      });
     return () => {
       active = false;
+      void supabase.removeChannel(channel);
     };
-  }, [fecha, turno, supabase]);
+  }, [fecha, loadCashReport, profile.id, supabase, turno]);
 
   const persistReport = useCallback(
     async (nextReport: DailyCashReport, manualSave = false) => {
@@ -465,6 +507,8 @@ export function ReporteCajaView({
       }
 
       setSaveState("saved");
+      syncedReportRef.current = JSON.stringify(nextReport);
+      setRemoteConflict(false);
       if (manualSave) {
         await onAudit("daily_cash_report.saved", null, {
           fecha: nextReport.fecha,
@@ -552,12 +596,12 @@ export function ReporteCajaView({
 
   // Auto-guardado en vivo
   useEffect(() => {
-    if (!loadedRef.current) return;
+    if (!loadedRef.current || remoteConflict) return;
     const timer = setTimeout(() => {
       void persistReport(report, false);
     }, 900);
     return () => clearTimeout(timer);
-  }, [report, persistReport]);
+  }, [remoteConflict, report, persistReport]);
 
   async function applyParsedReport(payload: {
     targetDate: string;
@@ -1107,6 +1151,25 @@ export function ReporteCajaView({
         onChange={handleClosingPdfUpload}
         className="hidden"
       />
+
+      {remoteConflict && (
+        <div role="alert" className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+          <p className="font-semibold">Hay cambios remotos en este reporte.</p>
+          <p className="mt-1 text-xs">Tu borrador local se conserva y el autoguardado se pausó para no reemplazar datos de otro dispositivo.</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" onClick={() => {
+              if (window.confirm("¿Reemplazar la versión remota con tu borrador local?")) void persistReport(report, true);
+            }} className="min-h-10 rounded-xl bg-[#18181B] px-3 text-xs font-semibold text-white">
+              Guardar mi borrador
+            </button>
+            <button type="button" onClick={() => {
+              if (window.confirm("¿Descartar tu borrador local y cargar la versión remota?")) void loadCashReport(false);
+            }} className="min-h-10 rounded-xl border border-amber-400 bg-white px-3 text-xs font-semibold">
+              Cargar versión remota
+            </button>
+          </div>
+        </div>
+      )}
 
       {pendingPdfLoad && (
         <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4 print:hidden">
