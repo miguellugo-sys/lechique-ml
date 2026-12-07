@@ -4,7 +4,7 @@ import { unpackShiftComandasRows } from "../src/lib/closureNormalizer.ts";
 
 test("uses each reservation's aggregate dessert board instead of stale nested data", () => {
   const old = { dishes: [{ id: "dish", nombre: "Postre", estado: "pendiente" }] };
-  const fresh = { dishes: [{ id: "dish", nombre: "Postre", estado: "listo" }] };
+  const fresh = { dishes: [{ id: "dish", nombre: "Postre", estado: "listo" }], server_name: "Andrea" };
   const rows = unpackShiftComandasRows([{
     fecha: "2026-12-06",
     comandas: [

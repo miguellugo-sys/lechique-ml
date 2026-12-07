@@ -47,6 +47,9 @@ conservando autoría y privacidad.
 Aplica `supabase/migrations/20261206020000_atomic_dessert_board.sql` antes de
 desplegar la actualización del comandero de postres. La función guarda cada
 mesa por separado y rechaza cambios simultáneos sobre una versión desactualizada.
+En Postres, el nombre del mesero se guarda por mesa al salir del campo o pulsar
+Enter. Las sugerencias provienen de los nombres presentes en las comandas y
+tableros del día; el tablero se sincroniza con los demás dispositivos.
 
 ## Asistente flotante
 

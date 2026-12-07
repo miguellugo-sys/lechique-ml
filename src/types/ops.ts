@@ -58,6 +58,7 @@ export interface DessertBoardDish {
 export interface DessertBoardState {
   dishes: DessertBoardDish[];
   nota_postre?: string | null;
+  server_name?: string | null;
   updated_at?: string | null;
 }
 

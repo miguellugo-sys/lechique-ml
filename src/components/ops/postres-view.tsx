@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   CakeSlice,
@@ -125,6 +125,49 @@ function getComandaAllergies(comanda: ShiftComanda): string[] {
   return sanitizeAllergyList(list);
 }
 
+function DessertServerField({ name, guest, suggestions, onSave }: {
+  name: string;
+  guest: string;
+  suggestions: string[];
+  onSave: (name: string) => Promise<boolean>;
+}) {
+  const listId = useId();
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  async function save() {
+    if (draft === null || saving) return;
+    const next = draft.trim();
+    if (next === name) {
+      setDraft(null);
+      return;
+    }
+    setSaving(true);
+    try {
+      if (await onSave(next)) setDraft(null);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-[#52525B]">
+    Mesero
+    <input
+      aria-label={`Mesero de ${guest}`}
+      className="min-h-11 w-full min-w-0 rounded-lg border border-[#E7E5DE] bg-white px-2 text-base text-[#18181B] disabled:opacity-60"
+      list={listId}
+      maxLength={120}
+      placeholder="Nombre del mesero"
+      value={draft ?? name}
+      disabled={saving}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={() => void save()}
+      onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
+    />
+    <datalist id={listId}>{suggestions.map((suggestion) => <option key={suggestion} value={suggestion} />)}</datalist>
+  </label>;
+}
+
 export function PostresView({
   fecha,
   turno,
@@ -194,6 +237,7 @@ export function PostresView({
             alergia_nota: null,
           })),
           nota_postre: existing?.nota_postre ?? null,
+          server_name: existing?.server_name ?? null,
           updated_at: existing?.updated_at ?? null,
         };
       }
@@ -202,10 +246,16 @@ export function PostresView({
     return merged;
   }, [boardOverrides, comandas, configuredDesserts, fecha]);
 
-  async function persistBoard(comandaId: string, nextBoard: DessertBoardState) {
+  const serverSuggestions = useMemo(() => [...new Set(comandas.flatMap((comanda) =>
+    [comanda.mesero, boards[comanda.id]?.server_name]
+      .filter((name): name is string => typeof name === "string" && name.trim().length > 0)
+      .map((name) => name.trim())
+  ))].sort((a, b) => a.localeCompare(b, "es")), [boards, comandas]);
+
+  async function persistBoard(comandaId: string, nextBoard: DessertBoardState): Promise<boolean> {
     if (savingBoards.current.has(comandaId)) {
       onNotify("info", "Espera a que termine el guardado de esta mesa.");
-      return;
+      return false;
     }
     savingBoards.current.add(comandaId);
     const dateVal =
@@ -222,11 +272,15 @@ export function PostresView({
       });
       if (error) {
         onNotify("error", `No se guardó el tablero: ${error.message}`);
-        return;
+        return false;
       }
       const saved = data as DessertBoardState;
       setBoardOverrides((prev) => ({ ...prev, [comandaId]: saved }));
       writeLocalBoard(dateVal, comandaId, saved);
+      return true;
+    } catch (error) {
+      onNotify("error", `No se guardó el tablero: ${error instanceof Error ? error.message : "Error inesperado."}`);
+      return false;
     } finally {
       savingBoards.current.delete(comandaId);
     }
@@ -571,6 +625,10 @@ export function PostresView({
                       </button>
                     </div>
                   </div>
+                  {board && <div className="mt-2">
+                    <DessertServerField name={board.server_name ?? comanda.mesero ?? ""} guest={surname}
+                      suggestions={serverSuggestions} onSave={(name) => persistBoard(comanda.id, { ...board, server_name: name })} />
+                  </div>}
                   <div className="mt-1"><TableTimerControls reservationId={comanda.id} /></div>
                   <div className="mt-1.5 flex flex-wrap gap-1.5 pb-0.5">
                     {dishes.map((dish) => {
@@ -667,6 +725,8 @@ export function PostresView({
                           </span>
                         )}
                       </div>
+                      {board && <DessertServerField name={board.server_name ?? comanda.mesero ?? ""} guest={shortName}
+                        suggestions={serverSuggestions} onSave={(name) => persistBoard(comanda.id, { ...board, server_name: name })} />}
                       <TableTimerControls reservationId={comanda.id} />
                     </div>
 
