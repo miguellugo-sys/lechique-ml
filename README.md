@@ -15,6 +15,8 @@ Antes de asignar el rol `chef_firma`, aplica la migración
 `supabase/migrations/20261206010000_chef_firma_history.sql`. Esta habilita el
 rol y el acceso de lectura a caja y cierres, y agrega ambas tablas a Realtime.
 El cupo inicial es uno; Administración puede ajustarlo en Equipo & Accesos.
+Para registrar y asignar Chef Firma con validación de cupos en la base de datos,
+aplica también `supabase/migrations/20261207010000_profile_role_quotas.sql`.
 
 ## Modo Domingo
 

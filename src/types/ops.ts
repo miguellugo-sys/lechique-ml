@@ -16,6 +16,7 @@ export const REQUESTABLE_ROLES = [
   "sous_chef",
   "mesero",
   "pasteleria",
+  "chef_firma",
 ] as const;
 
 export const APP_ROLES = [...ACTIVE_ROLES, "pendiente"] as const;

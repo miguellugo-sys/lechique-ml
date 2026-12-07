@@ -55,6 +55,7 @@ export function LoginForm({
 
   const [loading, setLoading] = useState(false);
   const [loginSuccessTransition, setLoginSuccessTransition] = useState(false);
+  const [loginDestination, setLoginDestination] = useState(nextPath);
   const [roleQuotas, setRoleQuotas] = useState<RoleQuotas>(DEFAULT_ROLE_QUOTAS);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -88,11 +89,11 @@ export function LoginForm({
   useEffect(() => {
     if (!loginSuccessTransition) return;
     const timer = setTimeout(() => {
-      router.replace(nextPath);
+      router.replace(loginDestination);
       router.refresh();
     }, 3000);
     return () => clearTimeout(timer);
-  }, [loginSuccessTransition, nextPath, router]);
+  }, [loginSuccessTransition, loginDestination, router]);
 
   function switchTab(nextTab: AuthTab) {
     setTab(nextTab);
@@ -165,6 +166,7 @@ export function LoginForm({
         deduplicateSession: false,
       });
 
+      setLoginDestination(profileData.role === "chef_firma" ? "/comandas" : nextPath);
       setLoginSuccessTransition(true);
     } catch (err) {
       setError(
@@ -260,6 +262,7 @@ export function LoginForm({
             deduplicateSession: false,
           });
 
+          setLoginDestination(profileData.role === "chef_firma" ? "/comandas" : nextPath);
           setLoginSuccessTransition(true);
           return;
         }

@@ -54,7 +54,6 @@ import {
 
 const ASSIGNABLE_ROLES: readonly AppRole[] = [
   ...REQUESTABLE_ROLES,
-  "chef_firma",
   "pendiente",
 ] as const;
 
@@ -396,7 +395,11 @@ export default function AdminPage() {
     if (!supabase || !adminProfile) return;
     if (target.role === "admin") return;
     const nextRole = draftRoles[target.id] ?? target.role;
-    if (nextRole === "admin" || nextRole === target.role) return;
+    if (!ASSIGNABLE_ROLES.includes(nextRole)) {
+      setFeedback({ type: "error", message: "El rol seleccionado no es válido." });
+      return;
+    }
+    if (nextRole === target.role) return;
 
     if (nextRole !== "pendiente") {
       const currentCount = profiles.filter((p) => p.role === nextRole).length;
@@ -413,13 +416,11 @@ export default function AdminPage() {
     setSavingId(target.id);
     setFeedback(null);
     try {
-      const { error } = await supabase
-        .from("profiles")
-        .update({
-          role: nextRole,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", target.id);
+      const { error } = await supabase.rpc("assign_profile_role", {
+        p_target_id: target.id,
+        p_expected_role: target.role,
+        p_new_role: nextRole,
+      });
 
       if (error) {
         setFeedback({ type: "error", message: error.message });
@@ -966,7 +967,7 @@ export default function AdminPage() {
                             >
                               {ASSIGNABLE_ROLES.map((r) => (
                                 <option key={r} value={r}>
-                                  {r} ({ROLE_META[r].label})
+                                  {r.toUpperCase()} ({ROLE_META[r].label})
                                 </option>
                               ))}
                             </select>
