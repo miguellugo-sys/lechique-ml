@@ -19,7 +19,7 @@ import {
 import { sanitizeAllergyList } from "@/lib/allergyResolver";
 import { analyzeDessertAllergies } from "@/lib/allergyResolver";
 import { getSingleSurname } from "@/lib/printTickets";
-import { TableTimerControls } from "@/components/ops/table-timers";
+import { DessertWorkIndicator, TableTimerControls } from "@/components/ops/table-timers";
 import { TURNO_LABELS } from "@/lib/roles";
 import { getSupabaseClient } from "@/lib/supabase";
 import { DEFAULT_TIMEZONE, formatSafeDateEs } from "@/lib/timezone";
@@ -580,27 +580,29 @@ export function PostresView({
                         allergyAnalysis.sweetAffected &&
                         /buñuelo|marquesita|pastel|donita|cítrico|citrico|plátano|platano|tonka|trufa/i.test(dish.nombre);
                       return (
-                        <button
-                          key={dish.id}
-                          type="button"
-                          title={dish.nombre}
-                          onClick={() => cycleDishStatus(comanda.id, dish.id)}
-                          className={`touch-manipulation relative min-h-11 min-w-[72px] rounded-lg border px-2 text-[10px] font-semibold ${
-                            ready
-                              ? "border-emerald-500 bg-emerald-500 text-white"
-                              : working
-                                ? "border-amber-400 bg-amber-100 text-amber-900"
-                                : needsAdjustment
-                                  ? "border-rose-300 bg-rose-50 text-rose-700"
-                                  : "border-[#E7E5DE] bg-[#FAF9F5] text-[#3F3F46]"
-                          }`}
-                        >
-                          {ready ? "✓ " : ""}
-                          {dish.nombre.length > 12 ? `${dish.nombre.slice(0, 11)}…` : dish.nombre}
-                          {needsAdjustment && !ready && (
-                            <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-rose-600" />
-                          )}
-                        </button>
+                        <span key={dish.id} className="flex flex-col items-center gap-1">
+                          <button
+                            type="button"
+                            title={dish.nombre}
+                            onClick={() => cycleDishStatus(comanda.id, dish.id)}
+                            className={`touch-manipulation relative min-h-11 min-w-[72px] rounded-lg border px-2 text-[10px] font-semibold ${
+                              ready
+                                ? "border-emerald-500 bg-emerald-500 text-white"
+                                : working
+                                  ? "border-amber-400 bg-amber-100 text-amber-900"
+                                  : needsAdjustment
+                                    ? "border-rose-300 bg-rose-50 text-rose-700"
+                                    : "border-[#E7E5DE] bg-[#FAF9F5] text-[#3F3F46]"
+                            }`}
+                          >
+                            {ready ? "✓ " : ""}
+                            {dish.nombre.length > 12 ? `${dish.nombre.slice(0, 11)}…` : dish.nombre}
+                            {needsAdjustment && !ready && (
+                              <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-rose-600" />
+                            )}
+                          </button>
+                          <DessertWorkIndicator reservationId={comanda.id} dishId={dish.id} working={working} />
+                        </span>
                       );
                     })}
                   </div>
@@ -759,33 +761,33 @@ export function PostresView({
                           /pastel|celebr/i.test(dish.nombre) &&
                           !celebrationShort;
                         return (
-                          <button
-                            key={dish.id}
-                            type="button"
-                            title={dish.nombre}
-                            onClick={() =>
-                              cycleDishStatus(comanda.id, dish.id)
-                            }
-                            className={`relative min-h-11 rounded-lg border px-2 text-[10px] font-semibold transition ${
-                              ready
-                                ? "border-emerald-500 bg-emerald-500 text-white"
-                                : working
-                                  ? "border-amber-400 bg-amber-100 text-amber-900"
-                                  : needsAdjustment
+                          <span key={dish.id} className="flex flex-col items-center gap-1">
+                            <button
+                              type="button"
+                              title={dish.nombre}
+                              onClick={() => cycleDishStatus(comanda.id, dish.id)}
+                              className={`relative min-h-11 rounded-lg border px-2 text-[10px] font-semibold transition ${
+                                ready
+                                  ? "border-emerald-500 bg-emerald-500 text-white"
+                                  : working
+                                    ? "border-amber-400 bg-amber-100 text-amber-900"
+                                    : needsAdjustment
                                     ? "border-rose-300 bg-rose-50 text-rose-700"
                                     : needsCelebration
                                       ? "border-[#E7E5DE] bg-[#F4F4F5] text-[#A1A1AA]"
-                                    : "border-[#E7E5DE] bg-[#FAF9F5] text-[#3F3F46]"
-                            }`}
-                          >
-                            {ready ? "✓ " : ""}
-                            {dish.nombre.length > 14
-                              ? `${dish.nombre.slice(0, 13)}…`
-                              : dish.nombre}
-                            {needsAdjustment && !ready && (
-                              <span className="absolute right-0 top-0 h-1.5 w-1.5 -translate-y-1/4 translate-x-1/4 rounded-full bg-rose-600" />
-                            )}
-                          </button>
+                                      : "border-[#E7E5DE] bg-[#FAF9F5] text-[#3F3F46]"
+                              }`}
+                            >
+                              {ready ? "✓ " : ""}
+                              {dish.nombre.length > 14
+                                ? `${dish.nombre.slice(0, 13)}…`
+                                : dish.nombre}
+                              {needsAdjustment && !ready && (
+                                <span className="absolute right-0 top-0 h-1.5 w-1.5 -translate-y-1/4 translate-x-1/4 rounded-full bg-rose-600" />
+                              )}
+                            </button>
+                            <DessertWorkIndicator reservationId={comanda.id} dishId={dish.id} working={working} />
+                          </span>
                         );
                       })}
                     </div>
@@ -990,6 +992,7 @@ export function PostresView({
                                 Salió a mesa · {dish.listo_hora} (Cancún)
                               </p>
                             )}
+                            <DessertWorkIndicator reservationId={comanda.id} dishId={dish.id} working={working} />
                           </div>
 
                           <div className="flex items-center gap-1.5">

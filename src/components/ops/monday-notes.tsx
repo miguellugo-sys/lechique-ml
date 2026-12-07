@@ -40,6 +40,8 @@ export function MondayNotes({ profile }: { profile: UserProfile }) {
   const [detail, setDetail] = useState("");
   const [priority, setPriority] = useState<Priority>("normal");
   const [saving, setSaving] = useState(false);
+  const [carryingForward, setCarryingForward] = useState(false);
+  const [carryNotice, setCarryNotice] = useState("");
   const requestId = useRef(0);
 
   const refresh = useCallback(async () => {
@@ -125,6 +127,28 @@ export function MondayNotes({ profile }: { profile: UserProfile }) {
     else { if (editing === id) resetForm(); await refresh(); }
   }
 
+  async function carryForwardUntreated() {
+    if (profile.role !== "admin" || !meetingDate || carryingForward) return;
+    const nextDate = shiftISODate(meetingDate, 7);
+    if (!window.confirm(`¿Mover los puntos no tratados del ${meetingDate} al lunes ${nextDate}?`)) return;
+    setCarryingForward(true);
+    setCarryNotice("");
+    setError("");
+    try {
+      const { data, error: moveError } = await supabase.rpc("carry_forward_unhandled_monday_notes", {
+        p_from: meetingDate,
+        p_to: nextDate,
+      });
+      if (moveError) throw new Error(moveError.message);
+      setCarryNotice(`${Number(data) || 0} pendiente(s) movido(s) al ${nextDate}.`);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudieron mover los pendientes.");
+    } finally {
+      setCarryingForward(false);
+    }
+  }
+
   const visibleNotes = notes.filter((note) => filter === "todos" || note.priority === filter);
   const authorIds = [...new Set(visibleNotes.map((note) => note.author_id))];
 
@@ -181,6 +205,14 @@ export function MondayNotes({ profile }: { profile: UserProfile }) {
               </div>
             </form>
             <h3 className="mt-6 font-bold">{profile.role === "admin" ? "Tablero moderador" : "Mis notas"}</h3>
+            {profile.role === "admin" && meetingDate && <div className="mt-3 rounded-xl border border-[#E7E5DE] bg-white p-3">
+              <button type="button" disabled={carryingForward} onClick={() => void carryForwardUntreated()}
+                className={`${buttonClass} w-full border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] disabled:opacity-50`}>
+                {carryingForward ? "Moviendo pendientes..." : `Arrastrar no tratados al próximo lunes · ${shiftISODate(meetingDate, 7)}`}
+              </button>
+              <p className="mt-1 text-xs text-[#71717A]">Solo moverá notas con “Punto tratado en junta” desmarcado del lunes seleccionado ({meetingDate}).</p>
+              {carryNotice && <p role="status" className="mt-2 text-sm text-emerald-800">{carryNotice}</p>}
+            </div>}
             {visibleNotes.length === 0 && <p className="mt-3 text-sm">No hay notas para este lunes.</p>}
             {authorIds.map((authorId) => {
               const author = authors.find((item) => item.id === authorId);

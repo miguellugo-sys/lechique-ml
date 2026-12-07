@@ -24,3 +24,19 @@ test("formats service timestamps in Cancun and handles no completed tables", () 
   assert.equal(formatTableTime("2026-12-06T05:30:00Z"), "00:30");
   assert.equal(summarizeTableTimings([], {}).average_minutes, null);
 });
+
+test("includes per-dessert work duration in table timing snapshots", () => {
+  const workingAt = new Date(Date.now() - 125_000).toISOString();
+  const result = summarizeTableTimings([{
+    id: "dessert-table", huesped: "Guest", mesa: "4", pax: 2,
+    dessert_board: { dishes: [{ id: "dish-a", nombre: "Petit fours", estado: "en_preparacion" }] },
+  }], {
+    "dessert-table": {
+      status: "EN_CURSO",
+      dessert_timestamps: { "dish-a": { working_at: workingAt } },
+    },
+  });
+  assert.equal(result.rows[0].dessert_timings[0].dish_name, "Petit fours");
+  assert.equal(result.rows[0].dessert_timings[0].is_working, true);
+  assert.ok(result.rows[0].dessert_timings[0].elapsed_seconds >= 125);
+});

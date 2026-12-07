@@ -32,6 +32,14 @@ el historial se conserva al iniciar otra. Aplica también
 persona, incluida administración, a una tirada por domingo. Al regresar se
 recupera su asignación; solo se puede tirar el domingo actual de Cancún.
 
+## Seguimiento operativo
+
+Aplica `supabase/migrations/20261207000000_operational_followups.sql` antes
+de desplegar las mejoras de semáforos, entregas parciales y arrastre de Notas
+Lunes. La migración agrega `PARCIAL` sin contarlo como faltante y habilita al
+moderador admin a mover notas no tratadas del lunes seleccionado al siguiente,
+conservando autoría y privacidad.
+
 ## Sincronización de postres
 
 Aplica `supabase/migrations/20261206020000_atomic_dessert_board.sql` antes de

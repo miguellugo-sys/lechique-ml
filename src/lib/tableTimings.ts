@@ -9,6 +9,16 @@ export interface TableTimingRow {
   started_at: string | null;
   finished_at: string | null;
   total_minutes: number | null;
+  dessert_timings: DessertTimingRow[];
+}
+
+export interface DessertTimingRow {
+  dish_id: string;
+  dish_name: string;
+  working_at: string;
+  served_at: string | null;
+  elapsed_seconds: number;
+  is_working: boolean;
 }
 
 export interface TableTimingsSummary {
@@ -27,12 +37,23 @@ export function readTableTimingsSummary(value: unknown): TableTimingsSummary | n
     typeof row.pax === "number" &&
     (row.started_at === null || typeof row.started_at === "string") &&
     (row.finished_at === null || typeof row.finished_at === "string") &&
-    (row.total_minutes === null || (typeof row.total_minutes === "number" && Number.isFinite(row.total_minutes) && row.total_minutes >= 0))
+    (row.total_minutes === null || (typeof row.total_minutes === "number" && Number.isFinite(row.total_minutes) && row.total_minutes >= 0)) &&
+    (row.dessert_timings === undefined || (Array.isArray(row.dessert_timings) && row.dessert_timings.every((dessert) =>
+      dessert && typeof dessert === "object" && typeof dessert.dish_id === "string" &&
+      typeof dessert.dish_name === "string" && typeof dessert.working_at === "string" &&
+      (dessert.served_at === null || typeof dessert.served_at === "string") &&
+      typeof dessert.elapsed_seconds === "number" && Number.isFinite(dessert.elapsed_seconds) &&
+      typeof dessert.is_working === "boolean"
+    )))
   )) return null;
-  const completed = summary.rows.filter((row) => row.total_minutes !== null)
+  const rows = summary.rows.map((row) => ({
+    ...row,
+    dessert_timings: Array.isArray(row.dessert_timings) ? row.dessert_timings : [],
+  }));
+  const completed = rows.filter((row) => row.total_minutes !== null)
     .sort((a, b) => (a.total_minutes ?? 0) - (b.total_minutes ?? 0));
   return {
-    rows: summary.rows,
+    rows,
     average_minutes: completed.length
       ? Math.round(completed.reduce((sum, row) => sum + (row.total_minutes ?? 0), 0) / completed.length)
       : null,
@@ -47,6 +68,25 @@ export function summarizeTableTimings(
 ): TableTimingsSummary {
   const rows = comandas.map((comanda): TableTimingRow => {
     const timer = timers[comanda.id];
+    const now = Date.now();
+    const dessertTimings = (comanda.dessert_board?.dishes ?? []).flatMap((dish) => {
+      const stamp = timer?.dessert_timestamps?.[dish.id];
+      if (!stamp?.working_at) return [];
+      const workingAt = Date.parse(stamp.working_at);
+      const servedAt = stamp.served_at ? Date.parse(stamp.served_at) : NaN;
+      if (!Number.isFinite(workingAt)) return [];
+      const isWorking = dish.estado === "en_preparacion" && !Number.isFinite(servedAt);
+      const end = Number.isFinite(servedAt) ? servedAt : isWorking ? now : NaN;
+      if (!Number.isFinite(end)) return [];
+      return [{
+        dish_id: dish.id,
+        dish_name: dish.nombre,
+        working_at: stamp.working_at!,
+        served_at: Number.isFinite(servedAt) ? stamp.served_at! : null,
+        elapsed_seconds: Math.max(0, Math.floor((end - workingAt) / 1000)),
+        is_working: isWorking,
+      }];
+    });
     const minutes = timer?.status === "FINALIZADA" && typeof timer.total_minutes === "number"
       && Number.isFinite(timer.total_minutes) && timer.total_minutes >= 0
       ? timer.total_minutes : null;
@@ -58,6 +98,7 @@ export function summarizeTableTimings(
       started_at: timer?.started_at ?? null,
       finished_at: timer?.finished_at ?? null,
       total_minutes: minutes,
+      dessert_timings: dessertTimings,
     };
   });
   const completed = rows.filter((row): row is TableTimingRow & { total_minutes: number } =>

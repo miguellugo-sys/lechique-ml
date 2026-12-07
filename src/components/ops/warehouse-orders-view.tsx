@@ -9,7 +9,8 @@ import type { UserProfile } from "@/types/ops";
 type Order = { id: string; order_date: string; photo_path: string; created_at: string };
 type Item = {
   id: string; order_id: string; product_name: string; requested_qty: number | null;
-  unit: string; status: "PENDIENTE" | "ENTREGADO" | "SIN_EXISTENCIA";
+  unit: string; status: "PENDIENTE" | "ENTREGADO" | "SIN_EXISTENCIA" | "PARCIAL";
+  partial_note: string | null;
   checked_by_name: string | null; checked_at: string | null;
 };
 const inputClass = "min-h-11 w-full rounded-xl border border-[#E7E5DE] bg-white px-3 text-base";
@@ -29,6 +30,8 @@ export function WarehouseOrdersView({ profile, fecha }: { profile: UserProfile; 
   const [name, setName] = useState("");
   const [qty, setQty] = useState("");
   const [unit, setUnit] = useState("");
+  const [partialItemId, setPartialItemId] = useState<string | null>(null);
+  const [partialNote, setPartialNote] = useState("");
   const requestId = useRef(0);
 
   const refresh = useCallback(async () => {
@@ -89,11 +92,15 @@ export function WarehouseOrdersView({ profile, fecha }: { profile: UserProfile; 
     } finally { setBusy(false); }
   }
 
-  async function mark(item: Item, status: Item["status"]) {
+  async function mark(item: Item, status: Item["status"], note: string | null = null) {
     setBusy(true); setError("");
     try {
-      const result = await supabase.from("warehouse_order_items").update({ status }).eq("id", item.id).select("id").single();
+      const result = await supabase.from("warehouse_order_items")
+        .update({ status, partial_note: status === "PARCIAL" ? note?.trim() || null : null })
+        .eq("id", item.id).select("id").single();
       if (result.error) { setError(result.error.message); return; }
+      setPartialItemId(null);
+      setPartialNote("");
       await safeRefresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo actualizar el ingrediente.");
@@ -140,13 +147,20 @@ export function WarehouseOrdersView({ profile, fecha }: { profile: UserProfile; 
       {items.filter((item) => item.order_id === order.id).map((item) => <div key={item.id} className="space-y-2 border-t border-[#E7E5DE] pt-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0"><p className="break-words font-semibold">{item.product_name} · {item.requested_qty ?? "—"} {item.unit}</p>
-            <p className="text-xs text-[#71717A]">{item.status.replace("_", " ")}{item.checked_by_name ? ` · ${item.checked_by_name}` : ""}{item.checked_at ? ` · ${formatCancunDateTime(item.checked_at)}` : ""}</p></div>
+            <p className="text-xs text-[#71717A]">{item.status.replace("_", " ")}{item.checked_by_name ? ` · ${item.checked_by_name}` : ""}{item.checked_at ? ` · ${formatCancunDateTime(item.checked_at)}` : ""}</p>
+            {item.status === "PARCIAL" && item.partial_note && <p className="text-xs text-amber-800">Nota: {item.partial_note}</p>}</div>
           {canManage && <button type="button" className={buttonClass} onClick={() => { setEditing(item.id); setOrderId(item.order_id); setName(item.product_name); setQty(item.requested_qty?.toString() ?? ""); setUnit(item.unit); }}>Editar</button>}
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" disabled={busy || item.status === "ENTREGADO"} onClick={() => void mark(item, "ENTREGADO")} className={`${buttonClass} bg-emerald-600 text-white`}>✓ Entregado</button>
           <button type="button" disabled={busy || item.status === "SIN_EXISTENCIA"} onClick={() => void mark(item, "SIN_EXISTENCIA")} className={`${buttonClass} bg-[#E11D48] text-white`}>✕ Sin existencia</button>
+          <button type="button" disabled={busy} onClick={() => { setPartialItemId(item.id); setPartialNote(item.partial_note ?? ""); }} className={`${buttonClass} ${item.status === "PARCIAL" ? "bg-amber-500 text-white" : "border border-amber-300 bg-amber-50 text-amber-900"}`}>~ Parcial</button>
         </div>
+        {partialItemId === item.id && <form onSubmit={(event) => { event.preventDefault(); void mark(item, "PARCIAL", partialNote); }} className="flex flex-col gap-2 sm:flex-row">
+          <input value={partialNote} onChange={(event) => setPartialNote(event.target.value)} maxLength={240} placeholder="Cantidad recibida o sustitución (opcional)" aria-label={`Nota de entrega parcial de ${item.product_name}`} className={inputClass} />
+          <button type="submit" disabled={busy} className={`${buttonClass} shrink-0 bg-amber-600 text-white`}>{busy ? "Guardando..." : "Guardar parcial"}</button>
+          <button type="button" disabled={busy} onClick={() => { setPartialItemId(null); setPartialNote(""); }} className={buttonClass}>Cancelar</button>
+        </form>}
       </div>)}
     </article>)}
     {canManage && orders.length > 0 && <form onSubmit={saveItem} className="space-y-3 rounded-2xl border border-[#E7E5DE] bg-white p-4">

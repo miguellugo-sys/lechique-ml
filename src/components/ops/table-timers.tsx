@@ -2,6 +2,13 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { getSupabaseClient } from "@/lib/supabase";
+import {
+  DEFAULT_DESSERT_TIMER_THRESHOLDS,
+  DEFAULT_TABLE_TIMER_THRESHOLDS,
+  formatElapsed,
+  getElapsedTone,
+  type ElapsedThresholds,
+} from "@/lib/elapsedIndicators";
 import type { UserProfile } from "@/types/ops";
 
 export interface TableTimer {
@@ -102,7 +109,9 @@ export function useTableTimers() {
   return value;
 }
 
-export function TableTimerControls({ reservationId }: { reservationId: string }) {
+export function TableTimerControls({ reservationId, thresholds = DEFAULT_TABLE_TIMER_THRESHOLDS }: {
+  reservationId: string; thresholds?: ElapsedThresholds;
+}) {
   const { timers, now, canEdit, error, update } = useTableTimers();
   const [busy, setBusy] = useState(false);
   const [writeError, setWriteError] = useState("");
@@ -111,8 +120,8 @@ export function TableTimerControls({ reservationId }: { reservationId: string })
   const runningSince = timer?.running_since ? Date.parse(timer.running_since) : NaN;
   const seconds = Math.max(0, Math.floor((Number(timer?.elapsed_seconds) || 0) +
     (status === "EN_CURSO" && now && Number.isFinite(runningSince) ? Math.max(0, (now - runningSince) / 1000) : 0)));
-  const clock = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
-    .map((part) => String(part).padStart(2, "0")).join(":");
+  const clock = formatElapsed(seconds);
+  const tone = getElapsedTone(seconds, thresholds.attentionSeconds, thresholds.delayedSeconds);
 
   async function act(action: string) {
     if (busy) return;
@@ -129,7 +138,11 @@ export function TableTimerControls({ reservationId }: { reservationId: string })
   return <div className="flex flex-wrap items-center gap-1.5" onClick={(event) => event.stopPropagation()}>
     {status === "SIN_INICIAR" ? <span className="text-xs text-[#71717A]">Sin iniciar</span>
       : status === "FINALIZADA" ? <span className="text-xs font-bold text-emerald-700">✓ {Math.floor((timer?.total_minutes ?? 0) / 60)}h {(timer?.total_minutes ?? 0) % 60}m</span>
-        : <span className="font-mono text-xs font-bold">⏱ {clock}{status === "PAUSADA" ? " · Pausada" : ""}</span>}
+        : <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 font-mono text-xs font-bold ${
+          status === "PAUSADA" ? "bg-[#F6F5F0] text-[#52525B]" :
+            tone === "delayed" ? "bg-rose-100 text-rose-800" :
+              tone === "attention" ? "bg-amber-100 text-amber-800" : "bg-emerald-50 text-emerald-800"
+        }`}>⏱ {clock}{status === "PAUSADA" ? " · Pausada" : tone === "delayed" ? " · Demorado" : tone === "attention" ? " · Atención" : " · Normal"}</span>}
     {canEdit && status === "SIN_INICIAR" && <button type="button" disabled={busy || Boolean(error)} className={`${button} bg-[#E11D48] text-white`} onClick={() => void act("start")}>▶ Iniciar Mesa</button>}
     {canEdit && (status === "EN_CURSO" || status === "PAUSADA") && <>
       <button type="button" disabled={busy} className={button} onClick={() => void act(status === "EN_CURSO" ? "pause" : "resume")}>{status === "EN_CURSO" ? "Pausar" : "Reanudar"}</button>
@@ -138,4 +151,24 @@ export function TableTimerControls({ reservationId }: { reservationId: string })
     {canEdit && status !== "SIN_INICIAR" && <button type="button" disabled={busy} className={button} onClick={() => void act("reset")}>Reiniciar</button>}
     {(writeError || error) && <span role="alert" className="w-full text-xs text-red-700">{writeError || error}</span>}
   </div>;
+}
+
+export function DessertWorkIndicator({ reservationId, dishId, working, thresholds = DEFAULT_DESSERT_TIMER_THRESHOLDS }: {
+  reservationId: string; dishId: string; working: boolean; thresholds?: ElapsedThresholds;
+}) {
+  const { timers, now } = useTableTimers();
+  if (!working) return null;
+  const workingAt = timers[reservationId]?.dessert_timestamps?.[dishId]?.working_at;
+  const started = workingAt ? Date.parse(workingAt) : NaN;
+  if (!Number.isFinite(started) || !now) {
+    return <span className="inline-flex items-center rounded-full bg-[#F6F5F0] px-2 py-1 text-[10px] font-medium text-[#71717A]">Trabajando · sin marca</span>;
+  }
+  const seconds = Math.max(0, Math.floor((now - started) / 1000));
+  const tone = getElapsedTone(seconds, thresholds.attentionSeconds, thresholds.delayedSeconds);
+  const toneClass = tone === "delayed" ? "bg-rose-100 text-rose-800"
+    : tone === "attention" ? "bg-amber-100 text-amber-800" : "bg-emerald-50 text-emerald-800";
+  const label = tone === "delayed" ? "Demorado" : tone === "attention" ? "Atención" : "Normal";
+  return <span className={`inline-flex items-center rounded-full px-2 py-1 font-mono text-[10px] font-semibold ${toneClass}`}>
+    ⏱ {formatElapsed(seconds)} · {label}
+  </span>;
 }

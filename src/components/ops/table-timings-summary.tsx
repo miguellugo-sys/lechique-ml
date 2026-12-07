@@ -1,5 +1,6 @@
 "use client";
 
+import { formatElapsed } from "@/lib/elapsedIndicators";
 import { formatTableDuration, formatTableTime, type TableTimingsSummary } from "@/lib/tableTimings";
 import { getSingleSurname } from "@/lib/printTickets";
 
@@ -16,6 +17,11 @@ export function TableTimingsSummaryView({ summary }: { summary: TableTimingsSumm
       {summary.rows.map((row) => <div key={row.reservation_id} className="rounded-xl border border-[#E7E5DE] p-3 text-sm">
         <p className="font-semibold">{getSingleSurname(row.huesped) || row.huesped} · Mesa {row.mesa} · {row.pax} PAX</p>
         <p>Inicio {formatTableTime(row.started_at)} · Fin {formatTableTime(row.finished_at)} · {formatTableDuration(row.total_minutes)}</p>
+        {row.dessert_timings.length > 0 && <ul className="mt-1 space-y-0.5 border-t border-[#E7E5DE] pt-1 text-xs text-[#52525B]">
+          {row.dessert_timings.map((dessert) => <li key={dessert.dish_id}>
+            {dessert.dish_name}: {formatElapsed(dessert.elapsed_seconds)}{dessert.is_working ? " · En preparación" : ""}
+          </li>)}
+        </ul>}
       </div>)}
     </div>
   </section>;
