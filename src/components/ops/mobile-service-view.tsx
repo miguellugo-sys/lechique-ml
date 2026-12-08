@@ -366,6 +366,7 @@ export function MobileServiceView({
             turno={turno}
             comandas={comandas}
             menuItems={menuItems}
+            canEditModule={moduleAccess.postres === "edit"}
             onOpenPdfUpload={onOpenPdfModal}
             onUpdateComanda={onUpdateComanda}
             onNotify={onNotify}

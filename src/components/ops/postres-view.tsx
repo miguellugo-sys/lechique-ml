@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   CakeSlice,
@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { sanitizeAllergyList } from "@/lib/allergyResolver";
 import { analyzeDessertAllergies } from "@/lib/allergyResolver";
+import { prepareDessertBoard } from "@/lib/dessertBoard";
 import { getSingleSurname } from "@/lib/printTickets";
 import { DessertWorkIndicator, TableTimerControls } from "@/components/ops/table-timers";
 import { TURNO_LABELS } from "@/lib/roles";
@@ -44,6 +45,7 @@ interface PostresViewProps {
   turno: Turno | "todos";
   comandas: ShiftComanda[];
   menuItems: MenuItem[];
+  canEditModule: boolean;
   canEditReservation?: boolean;
   onOpenPdfUpload: () => void;
   onUpdateComanda: (
@@ -53,12 +55,6 @@ interface PostresViewProps {
   ) => Promise<void>;
   onNotify: (type: "error" | "info", message: string) => void;
 }
-
-const DEFAULT_HOUSE_DESSERTS = [
-  "Pre-postre",
-  "Postre Principal",
-  "Petit Fours",
-];
 
 function cleanGuestName(raw: string): string {
   return raw
@@ -173,12 +169,14 @@ export function PostresView({
   turno,
   comandas,
   menuItems,
+  canEditModule,
   onOpenPdfUpload,
   onUpdateComanda,
   onNotify,
 }: PostresViewProps) {
   const supabase = useMemo(() => getSupabaseClient(), []);
   const savingBoards = useRef(new Set<string>());
+  const attemptedCleanup = useRef(new Set<string>());
   const [filter, setFilter] = useState<PostresFilter>("todas");
   const [boardOverrides, setBoardOverrides] = useState<
     Record<string, DessertBoardState>
@@ -211,12 +209,13 @@ export function PostresView({
       .map((m) => m.platillo.trim())
       .filter(Boolean);
 
-    return sweetItems.length > 0 ? sweetItems : DEFAULT_HOUSE_DESSERTS;
+    return sweetItems;
   }, [menuItems]);
 
-  const boards = useMemo(() => {
+  const { boards, cleanupBoards } = useMemo(() => {
     const local = readLocalBoards(fecha);
     const merged: Record<string, DessertBoardState> = {};
+    const cleanup: Record<string, DessertBoardState> = {};
 
     for (const c of comandas) {
       const remote = c.dessert_board;
@@ -225,25 +224,12 @@ export function PostresView({
         ? ((Date.parse(override.updated_at ?? "") || 0) > (Date.parse(remote.updated_at ?? "") || 0)
             ? override : remote)
         : remote ?? override ?? local[c.id];
-      if (existing && Array.isArray(existing.dishes) && existing.dishes.length > 0) {
-        merged[c.id] = existing;
-      } else {
-        merged[c.id] = {
-          dishes: configuredDesserts.map((nombre, idx) => ({
-            id: `${c.id}-d-${idx}`,
-            nombre,
-            estado: "pendiente",
-            listo_hora: null,
-            alergia_nota: null,
-          })),
-          nota_postre: existing?.nota_postre ?? null,
-          server_name: existing?.server_name ?? null,
-          updated_at: existing?.updated_at ?? null,
-        };
-      }
+      const { board, removedLegacyDefaults } = prepareDessertBoard(c.id, existing, configuredDesserts);
+      merged[c.id] = board;
+      if (removedLegacyDefaults) cleanup[c.id] = board;
     }
 
-    return merged;
+    return { boards: merged, cleanupBoards: cleanup };
   }, [boardOverrides, comandas, configuredDesserts, fecha]);
 
   const serverSuggestions = useMemo(() => [...new Set(comandas.flatMap((comanda) =>
@@ -252,7 +238,7 @@ export function PostresView({
       .map((name) => name.trim())
   ))].sort((a, b) => a.localeCompare(b, "es")), [boards, comandas]);
 
-  async function persistBoard(comandaId: string, nextBoard: DessertBoardState): Promise<boolean> {
+  const persistBoard = useCallback(async (comandaId: string, nextBoard: DessertBoardState): Promise<boolean> => {
     if (savingBoards.current.has(comandaId)) {
       onNotify("info", "Espera a que termine el guardado de esta mesa.");
       return false;
@@ -284,7 +270,17 @@ export function PostresView({
     } finally {
       savingBoards.current.delete(comandaId);
     }
-  }
+  }, [boards, comandas, fecha, onNotify, supabase]);
+
+  useEffect(() => {
+    if (!canEditModule) return;
+    for (const [comandaId, board] of Object.entries(cleanupBoards)) {
+      const key = JSON.stringify([fecha, comandaId, board.updated_at]);
+      if (attemptedCleanup.current.has(key)) continue;
+      attemptedCleanup.current.add(key);
+      void persistBoard(comandaId, board);
+    }
+  }, [canEditModule, cleanupBoards, fecha, persistBoard]);
 
   function cycleDishStatus(comandaId: string, dishId: string) {
     const board = boards[comandaId];

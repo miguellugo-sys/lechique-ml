@@ -1849,6 +1849,7 @@ export function ComandasWorkspace({
                 turno={turno}
                 comandas={comandas}
                 menuItems={effectiveMenuItems}
+                canEditModule={moduleAccess.postres === "edit"}
                 onOpenPdfUpload={() => openTablePdfInputRef.current?.click()}
                 onUpdateComanda={handleUpdateComanda}
                 onNotify={notify}
