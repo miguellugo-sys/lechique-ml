@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
@@ -60,6 +60,13 @@ const ASSIGNABLE_ROLES: readonly AppRole[] = [
 ] as const;
 
 type AdminFilter = "todos" | "pendiente" | (typeof ACTIVE_ROLES)[number];
+type AdminTab = "cuentas" | "delegacion" | "auditoria";
+
+const ADMIN_TABS: { id: AdminTab; label: string; icon: typeof Users }[] = [
+  { id: "cuentas", label: "Cupos y Cuentas", icon: Users },
+  { id: "delegacion", label: "Delegación de Accesos", icon: Shield },
+  { id: "auditoria", label: "Auditoría de Accesos", icon: UserCheck },
+];
 
 export default function AdminPage() {
   const router = useRouter();
@@ -69,6 +76,7 @@ export default function AdminPage() {
   );
 
   const [loading, setLoading] = useState(true);
+  const [activeAdminTab, setActiveAdminTab] = useState<AdminTab>("cuentas");
   const [adminProfile, setAdminProfile] = useState<UserProfile | null>(null);
   const realtimeState = useOperationalRealtime(adminProfile?.id ?? "admin-loading");
   const [profiles, setProfiles] = useState<ProfileRow[]>([]);
@@ -94,6 +102,21 @@ export default function AdminPage() {
     type: "error" | "info";
     message: string;
   } | null>(null);
+
+  function handleAdminTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, current: AdminTab) {
+    const currentIndex = ADMIN_TABS.findIndex((tab) => tab.id === current);
+    let nextIndex = currentIndex;
+    if (event.key === "ArrowRight") nextIndex = (currentIndex + 1) % ADMIN_TABS.length;
+    else if (event.key === "ArrowLeft") nextIndex = (currentIndex + ADMIN_TABS.length - 1) % ADMIN_TABS.length;
+    else if (event.key === "Home") nextIndex = 0;
+    else if (event.key === "End") nextIndex = ADMIN_TABS.length - 1;
+    else return;
+
+    event.preventDefault();
+    const nextTab = ADMIN_TABS[nextIndex].id;
+    setActiveAdminTab(nextTab);
+    document.getElementById(`admin-tab-${nextTab}`)?.focus();
+  }
 
   const fetchProfiles = useCallback(async () => {
     if (!supabase) return;
@@ -612,7 +635,7 @@ export default function AdminPage() {
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-[#F6F5F0] text-[#18181B] flex flex-col">
       {/* Header */}
-      <header className="bg-[#FAF9F5] border-b border-[#E7E5DE] px-3 sm:px-6 py-3.5 flex items-center justify-between gap-2" style={{ paddingTop: "calc(env(safe-area-inset-top) + 12px)", paddingBottom: "12px" }}>
+      <header className="bg-[#FAF9F5] border-b border-[#E7E5DE] px-3 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-2" style={{ paddingTop: "calc(env(safe-area-inset-top) + 12px)", paddingBottom: "12px" }}>
         <div className="flex items-center gap-4 min-w-0">
           <div className="bg-[#18181B] rounded-2xl px-3.5 py-2">
             <BrandLogos contextLabel="ADMIN" variant="dark" />
@@ -622,28 +645,30 @@ export default function AdminPage() {
           </span>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 sm:gap-3">
+          <OperationalRealtimeBadge state={realtimeState} />
+
           <Link
             href="/comandas"
-            className="rounded-full border border-[#E7E5DE] bg-white px-4 py-1.5 font-mono text-[11px] uppercase tracking-[0.14em] text-[#18181B] hover:bg-[#EFECE4] transition-all flex items-center gap-1.5"
+            className="min-h-10 rounded-full border border-[#E7E5DE] bg-white px-2.5 sm:px-4 py-1.5 font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.1em] sm:tracking-[0.14em] text-[#18181B] hover:bg-[#EFECE4] transition-all flex items-center gap-1"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>Studio</span>
           </Link>
 
-          <div className="text-right hidden sm:block">
-            <p className="text-xs font-medium leading-tight text-[#18181B]">
+          <div className="max-w-[84px] min-w-0 text-right sm:max-w-none">
+            <p className="truncate text-[10px] sm:text-xs font-medium leading-tight text-[#18181B]">
               {adminProfile.nombre || adminProfile.email}
             </p>
-            <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#71717A]">
-              admin
+            <p className="font-mono text-[9px] sm:text-[10px] uppercase tracking-[0.16em] text-[#71717A]">
+              Admin
             </p>
           </div>
 
           <button
             type="button"
             onClick={handleSignOut}
-            className="rounded-full border border-[#E7E5DE] bg-white px-4 py-1.5 font-mono text-[11px] uppercase tracking-[0.14em] text-[#71717A] hover:text-[#18181B] hover:bg-[#EFECE4] transition-all flex items-center gap-1.5 cursor-pointer"
+            className="min-h-10 rounded-full border border-[#E7E5DE] bg-white px-2.5 sm:px-4 py-1.5 font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.1em] sm:tracking-[0.14em] text-[#71717A] hover:text-[#18181B] hover:bg-[#EFECE4] transition-all flex items-center gap-1"
           >
             <LogOut className="h-3.5 w-3.5" />
             <span>Salir</span>
@@ -651,7 +676,42 @@ export default function AdminPage() {
         </div>
       </header>
 
+      <nav className="sticky top-0 z-30 border-b border-[#E7E5DE] bg-[#F6F5F0]/95 px-3 py-2 backdrop-blur sm:px-6" aria-label="Secciones de Equipo & Accesos">
+        <div className="mx-auto grid max-w-screen-2xl grid-cols-3 gap-1 rounded-2xl border border-[#E7E5DE] bg-white p-1" role="tablist" aria-label="Panel de administración">
+          {ADMIN_TABS.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              id={`admin-tab-${id}`}
+              type="button"
+              role="tab"
+              aria-selected={activeAdminTab === id}
+              aria-controls="admin-tabpanel"
+              tabIndex={activeAdminTab === id ? 0 : -1}
+              onClick={() => setActiveAdminTab(id)}
+              onKeyDown={(event) => handleAdminTabKeyDown(event, id)}
+              className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-1.5 py-2 text-center font-mono text-[10px] uppercase leading-tight tracking-wide transition-colors sm:min-h-12 sm:px-3 sm:text-xs ${
+                activeAdminTab === id
+                  ? "bg-[#E11D48] font-semibold text-white shadow-sm"
+                  : "text-[#71717A] hover:bg-[#F6F5F0] hover:text-[#18181B]"
+              }`}
+            >
+              <Icon className="hidden h-3.5 w-3.5 shrink-0 sm:block" aria-hidden="true" />
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+      </nav>
+
+      <main
+        id="admin-tabpanel"
+        role="tabpanel"
+        aria-labelledby={`admin-tab-${activeAdminTab}`}
+        tabIndex={0}
+        className="flex-1 min-w-0 space-y-4 py-4 sm:py-6"
+      >
       {/* Contadores de cupos */}
+      {activeAdminTab === "cuentas" && (
+        <>
       <section className="px-3 sm:px-6 pt-6">
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
           <div className="rounded-2xl border border-[#18181B] bg-[#18181B] text-white px-4 py-3.5 flex items-baseline justify-between shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
@@ -770,7 +830,7 @@ export default function AdminPage() {
                             ),
                           }))
                         }
-                        className="w-12 rounded-lg border border-[#E7E5DE] bg-white py-1 text-center font-mono text-sm font-bold text-[#18181B] tabular-nums focus:outline-none focus:border-[#18181B]"
+                        className="min-h-11 w-12 rounded-lg border border-[#E7E5DE] bg-white py-1 text-center font-mono text-base font-bold text-[#18181B] tabular-nums focus:outline-none focus:border-[#18181B] sm:text-sm"
                       />
                       <button
                         type="button"
@@ -793,12 +853,15 @@ export default function AdminPage() {
           </div>
         </section>
       )}
+        </>
+      )}
 
-      {adminProfile.role === "admin" && (
+      {activeAdminTab === "delegacion" && adminProfile.role === "admin" && (
         <AccessDelegationPanel userId={adminProfile.id} profiles={profiles} />
       )}
 
       {/* Filter Bar */}
+      {activeAdminTab === "cuentas" && (
       <section className="px-3 sm:px-6 pt-5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-1.5 rounded-full bg-[#EFECE4] p-1 border border-[#E7E5DE]">
           <button
@@ -852,8 +915,9 @@ export default function AdminPage() {
           <span>Actualizar</span>
         </button>
       </section>
+      )}
 
-      {feedback && (
+      {activeAdminTab === "cuentas" && feedback && (
         <div className="px-3 sm:px-6 pt-4">
           <div
             className={`rounded-2xl px-4 py-3 border flex items-center justify-between text-xs ${
@@ -883,10 +947,8 @@ export default function AdminPage() {
       )}
 
       {/* Users Table */}
-      <main className="flex-1 p-6 space-y-4">
-        <div className="flex justify-end">
-          <OperationalRealtimeBadge state={realtimeState} />
-        </div>
+      {activeAdminTab === "cuentas" && (
+        <section className="space-y-4 px-3 sm:px-6">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Users className="h-4 w-4 text-[#18181B]" />
@@ -978,7 +1040,7 @@ export default function AdminPage() {
                                 }))
                               }
                               aria-label={`Rol para ${userRow.email}`}
-                              className="rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider text-[#18181B] focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
+                              className="min-h-11 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-1.5 font-mono text-base uppercase tracking-wider text-[#18181B] focus:outline-none focus:ring-2 focus:ring-[#18181B]/15 sm:text-xs"
                             >
                               {ASSIGNABLE_ROLES.map((r) => (
                                 <option key={r} value={r}>
@@ -991,7 +1053,7 @@ export default function AdminPage() {
                               type="button"
                               disabled={!changed || savingId === userRow.id}
                               onClick={() => void handleSaveRole(userRow)}
-                              className="rounded-full bg-[#18181B] text-white px-4 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider hover:bg-[#27272A] disabled:opacity-30 transition-all flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
+                              className="min-h-11 rounded-full bg-[#18181B] text-white px-4 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider hover:bg-[#27272A] disabled:opacity-30 transition-all flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
                             >
                               <Shield className="h-3 w-3" />
                               <span>
@@ -1012,7 +1074,10 @@ export default function AdminPage() {
         </div>
 
         {/* Registro de Accesos & Actividad (Solo Admin) */}
-        {adminProfile.role === "admin" && (
+        </section>
+      )}
+
+        {activeAdminTab === "auditoria" && adminProfile.role === "admin" && (
           <section className="rounded-3xl border border-[#E7E5DE] bg-white p-5 sm:p-6 shadow-[0_2px_12px_rgba(20,20,20,0.04)] space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E7E5DE] pb-4">
               <div>
@@ -1078,13 +1143,13 @@ export default function AdminPage() {
                       value={activitySearch}
                       onChange={(e) => setActivitySearch(e.target.value)}
                       placeholder="Buscar por nombre o correo..."
-                      className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] pl-8 pr-3 py-2 text-xs text-[#18181B] focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
+                      className="min-h-11 w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] pl-8 pr-3 py-2 text-base text-[#18181B] focus:outline-none focus:ring-2 focus:ring-[#18181B]/15 sm:text-xs"
                     />
                   </div>
                   <select
                     value={activityRoleFilter}
                     onChange={(e) => setActivityRoleFilter(e.target.value)}
-                    className="rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-2 font-mono text-[11px] uppercase tracking-wider text-[#18181B]"
+                    className="min-h-11 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-2 font-mono text-base uppercase tracking-wider text-[#18181B] sm:text-xs"
                   >
                     <option value="todos">Todos los roles</option>
                     {ACTIVE_ROLES.map((r) => (
@@ -1184,7 +1249,7 @@ export default function AdminPage() {
                   <select
                     value={activeUserKey}
                     onChange={(e) => setSelectedUserKey(e.target.value)}
-                    className="rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3.5 py-2 text-xs font-medium text-[#18181B] min-w-[240px]"
+                    className="min-h-11 min-w-[240px] rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3.5 py-2 text-base font-medium text-[#18181B] sm:text-sm"
                   >
                     {uniqueLogUsers.length === 0 ? (
                       <option value="">Sin usuarios registrados</option>
@@ -1298,19 +1363,17 @@ export default function AdminPage() {
         )}
 
         {/* Identidad & Logos de Marca (Solo Admin) */}
-        {adminProfile.role === "admin" && (
-          <section className="rounded-3xl border border-[#E7E5DE] bg-white p-5 sm:p-6 shadow-[0_2px_12px_rgba(20,20,20,0.04)] space-y-5">
-            <div className="border-b border-[#E7E5DE] pb-4">
-              <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold text-[#18181B] flex items-center gap-2">
-                <ImagePlus className="h-4 w-4 text-[#D4AF37]" />
-                <span>Identidad &amp; Logos de Marca (Solo Admin)</span>
-              </h2>
-              <p className="text-xs text-[#71717A] mt-0.5">
-                Sube o reemplaza logos en tiempo real (PNG, JPG, WEBP o SVG). Se reflejan al instante en Login, Splash, cabeceras y Chatbot.
-              </p>
-            </div>
+        {activeAdminTab === "cuentas" && adminProfile.role === "admin" && (
+          <details className="mx-3 rounded-3xl border border-[#E7E5DE] bg-white p-4 shadow-[0_2px_12px_rgba(20,20,20,0.04)] sm:mx-6 sm:p-6">
+            <summary className="flex min-h-11 cursor-pointer items-center gap-2 border-b border-[#E7E5DE] pb-3 font-mono text-xs font-semibold uppercase tracking-[0.16em] text-[#18181B]">
+              <ImagePlus className="h-4 w-4 shrink-0 text-[#D4AF37]" />
+              <span>Identidad &amp; Logos de Marca</span>
+            </summary>
+            <p className="mt-3 text-xs text-[#71717A]">
+              Sube o reemplaza logos en tiempo real (PNG, JPG, WEBP o SVG). Se reflejan al instante en Login, Splash, cabeceras y Chatbot.
+            </p>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {BRAND_LOGO_SLOTS.map((meta) => {
                 const currentUrl =
                   brandLogos[meta.slot] || DEFAULT_BRAND_LOGOS[meta.slot];
@@ -1385,7 +1448,7 @@ export default function AdminPage() {
                 );
               })}
             </div>
-          </section>
+          </details>
         )}
       </main>
       <EditorialFooter />

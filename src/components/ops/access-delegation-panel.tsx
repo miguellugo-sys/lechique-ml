@@ -201,7 +201,7 @@ export function AccessDelegationPanel({
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E7E5DE] pt-4">
         <span className="font-mono text-[10px] text-[#71717A]">{loaded ? "Cambios sincronizados entre sesiones" : "Cargando reglas..."}</span>
         <button type="button" onClick={() => void handleSave()} disabled={!dirty || saving || !loaded} className="min-h-11 rounded-xl bg-[#18181B] px-4 font-mono text-xs font-semibold uppercase tracking-wider text-white disabled:opacity-40">
-          {saving ? "Guardando..." : "Guardar delegación"}
+          {saving ? "Guardando..." : "GUARDAR DELEGACIÓN"}
         </button>
       </div>
     </section>

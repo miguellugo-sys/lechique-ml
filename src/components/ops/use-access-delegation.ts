@@ -11,6 +11,10 @@ import type { ActiveRole } from "@/types/ops";
 
 type SettingsRow = Record<string, unknown> & { updated_at?: string };
 
+function isMissingDelegationRpc(error: { code?: string }) {
+  return error.code === "PGRST202" || error.code === "42883";
+}
+
 export function useAccessDelegation(userId: string, role: ActiveRole) {
   const supabase = useMemo(() => getSupabaseClient(), []);
   const [config, setConfig] = useState<AccessDelegationConfig>(EMPTY_ACCESS_DELEGATION);
@@ -24,23 +28,48 @@ export function useAccessDelegation(userId: string, role: ActiveRole) {
     const request = ++requestId.current;
     const { data, error: loadError } = await supabase.rpc("get_ops_access_delegation");
     if (request !== requestId.current) return;
-    if (loadError) {
+    let rawConfig: unknown = data;
+    let loadedAt = (data as SettingsRow | null)?.updated_at ?? null;
+
+    if (loadError && isMissingDelegationRpc(loadError)) {
+      if (role !== "admin") {
+        setConfig(EMPTY_ACCESS_DELEGATION);
+        setUpdatedAt(null);
+        setError("");
+        setLoaded(true);
+        return;
+      }
+
+      const { data: setting, error: fallbackError } = await supabase
+        .from("app_settings")
+        .select("value, updated_at")
+        .eq("key", "ops_access_delegation")
+        .maybeSingle();
+      if (request !== requestId.current) return;
+      if (fallbackError) {
+        setError(fallbackError.message);
+        setLoaded(true);
+        return;
+      }
+      rawConfig = setting?.value ?? EMPTY_ACCESS_DELEGATION;
+      loadedAt = setting?.updated_at ?? null;
+    } else if (loadError) {
       setError(loadError.message);
       setLoaded(true);
       return;
     }
+
     try {
-      const row = data as SettingsRow | null;
-      const parsed = row ? parseAccessDelegation(row) : EMPTY_ACCESS_DELEGATION;
+      const parsed = rawConfig ? parseAccessDelegation(rawConfig) : EMPTY_ACCESS_DELEGATION;
       setConfig(parsed);
-      setUpdatedAt(row?.updated_at ?? null);
+      setUpdatedAt(loadedAt);
       setError("");
       setLoaded(true);
     } catch (loadErr) {
       setError(loadErr instanceof Error ? loadErr.message : "Configuración de acceso inválida.");
       setLoaded(true);
     }
-  }, [supabase]);
+  }, [role, supabase]);
 
   useEffect(() => {
     let active = true;
