@@ -41,13 +41,6 @@ export function prepareDessertBoard(
   menuReady = true
 ): { board: DessertBoardState; needsMigration: boolean } {
   const previous = Array.isArray(existing?.dishes) ? existing.dishes : [];
-  if (!menuReady) {
-    return {
-      board: { ...existing, dishes: previous.filter((dish) => !excluded(dish.nombre)) },
-      needsMigration: false,
-    };
-  }
-
   const menu = getMenuDesserts(menuItems);
   const excludedIds = new Set(menuItems.filter((item) =>
     excluded(item.platillo) || savorySection(item.seccion ?? "")
@@ -81,6 +74,6 @@ export function prepareDessertBoard(
   });
   return {
     board: { ...existing, dishes },
-    needsMigration: JSON.stringify(previous) !== JSON.stringify(dishes) || !existing,
+    needsMigration: menuReady && (JSON.stringify(previous) !== JSON.stringify(dishes) || !existing),
   };
 }

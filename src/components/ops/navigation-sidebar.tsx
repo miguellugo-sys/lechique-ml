@@ -45,15 +45,17 @@ export function NavigationSidebar({
 }) {
   const tablet = useSyncExternalStore(subscribeTablet, () => window.matchMedia(TABLET_QUERY).matches, () => false);
   const saved = useSyncExternalStore(subscribePreference, readPreference, () => null);
-  const [sessionPreference, setSessionPreference] = useState<boolean | null>(null);
-  const collapsed = sessionPreference ?? saved ?? tablet;
+  const [tabletPreference, setTabletPreference] = useState<boolean | null>(null);
+  const [desktopPreference, setDesktopPreference] = useState<boolean | null>(null);
+  const collapsed = tablet ? tabletPreference ?? true : desktopPreference ?? saved ?? false;
   const userName = profile.nombre || profile.email;
 
   function toggle() {
     const next = !collapsed;
-    setSessionPreference(next);
+    if (tablet) setTabletPreference(next);
+    else setDesktopPreference(next);
     try {
-      window.localStorage.setItem(STORAGE_KEY, String(next));
+      if (!tablet) window.localStorage.setItem(STORAGE_KEY, String(next));
     } catch (error) {
       console.warn("No se pudo guardar la preferencia del panel lateral.", error);
       onNotify("error", "No se pudo guardar la preferencia del panel lateral en este dispositivo.");

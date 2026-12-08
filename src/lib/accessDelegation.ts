@@ -42,7 +42,7 @@ export const DEFAULT_ROLE_ACCESS: Record<ActiveRole, ModulePermissions> = {
   hostess: { ...EMPTY, comandas: "edit", postres: "edit", menu: "read", caja: "edit", cierre: "edit", historico: "read" },
   cocinero: { ...EMPTY, comandas: "read", postres: "edit", menu: "read", pedidos: "edit" },
   mesero: { ...EMPTY, comandas: "read", postres: "edit", menu: "read" },
-  pasteleria: { ...EMPTY, comandas: "read", postres: "edit", menu: "read" },
+  pasteleria: { ...EMPTY, comandas: "read", postres: "edit", menu: "read", pedidos: "edit" },
   chef_firma: { ...EMPTY, historico: "read" },
 };
 

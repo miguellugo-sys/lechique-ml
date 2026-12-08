@@ -51,10 +51,12 @@ test("adds the celebration cake only for celebrating tables and supplies determi
   assert.equal(getMenuDesserts(menu).find((item) => item.platillo === "Buñuelo").id, "bunuelo");
 });
 
-test("hides excluded dishes without migrating an incomplete menu", () => {
+test("provides stable canonical courses without migrating an incomplete menu", () => {
   const previous = { dishes: [dish("a", "Donita"), dish("b", "Escamoles"), dish("c", "Buñuelo", "listo")] };
   const result = prepareDessertBoard("mesa", previous, [], false, false);
-  assert.deepEqual(result.board.dishes.map((item) => item.id), ["c"]);
+  assert.deepEqual(result.board.dishes.map((item) => item.nombre), names);
+  assert.equal(result.board.dishes[2].id, "c");
+  assert.ok(result.board.dishes.every((item) => item.id));
   assert.equal(result.needsMigration, false);
 });
 

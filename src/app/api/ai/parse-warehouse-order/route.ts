@@ -10,9 +10,9 @@ export async function POST(request: Request) {
   if (!supabase) return NextResponse.json({ error: "Supabase no está configurado." }, { status: 500 });
   const { data: { user }, error: authError } = await supabase.auth.getUser();
   if (authError || !user) return NextResponse.json({ error: "Sesión requerida." }, { status: 401 });
-  const { data: profile, error: profileError } = await supabase.from("profiles").select("role").eq("id", user.id).single();
-  if (profileError) return NextResponse.json({ error: profileError.message }, { status: 500 });
-  if (profile?.role !== "admin" && profile?.role !== "sous_chef") {
+  const { data: canEdit, error: accessError } = await supabase.rpc("has_module_access", { p_module: "pedidos", p_required: "edit" });
+  if (accessError) return NextResponse.json({ error: accessError.message }, { status: 500 });
+  if (!canEdit) {
     return NextResponse.json({ error: "Sin permiso para cargar pedidos." }, { status: 403 });
   }
 

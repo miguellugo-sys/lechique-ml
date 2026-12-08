@@ -43,7 +43,7 @@ type PostresFilter =
 type BoardChange = (board: DessertBoardState) => DessertBoardState;
 type BoardQueue = {
   base: DessertBoardState;
-  pending: Array<{ change: BoardChange; resolve: (saved: boolean) => void }>;
+  pending: Array<{ change: BoardChange; finishDishId: string | null; resolve: (saved: boolean) => void }>;
   running: boolean;
 };
 
@@ -237,7 +237,7 @@ export function PostresView({
       .map((name) => name.trim())
   ))].sort((a, b) => a.localeCompare(b, "es")), [boards, comandas]);
 
-  const persistBoard = useCallback((comandaId: string, change: BoardChange): Promise<boolean> => {
+  const persistBoard = useCallback((comandaId: string, change: BoardChange, finishDishId: string | null = null): Promise<boolean> => {
     const comanda = comandas.find((item) => item.id === comandaId);
     const board = boards[comandaId];
     if (!comanda || !board) {
@@ -274,6 +274,9 @@ export function PostresView({
               p_reserva_id: comandaId,
               p_board: nextBoard,
               p_expected_updated_at: queue.base.updated_at ?? null,
+              p_finish_dish_id: operation.finishDishId
+                ? nextBoard.dishes.find((dish) => dish.nombre === "Bombones & Ocultos")?.id ?? null
+                : null,
             }).abortSignal(controller.signal);
             if (!error) {
               if (!data || !Array.isArray(data.dishes)) throw new Error("El servidor devolvió un tablero inválido.");
@@ -313,7 +316,7 @@ export function PostresView({
     }
 
     return new Promise((resolve) => {
-      queue.pending.push({ change, resolve });
+      queue.pending.push({ change, finishDishId, resolve });
       showPending();
       if (!queue.running) void drain();
     });
@@ -350,7 +353,7 @@ export function PostresView({
       dishes: current.dishes.map((dish) =>
         dish.id === dishId || (selected.menu_item_id && dish.menu_item_id === selected.menu_item_id) || dish.nombre === selected.nombre
           ? { ...dish, estado: nextEstado, listo_hora: hora } : dish),
-    }));
+    }), nextEstado === "listo" && selected.nombre === "Bombones & Ocultos" ? selected.id : null);
   }
 
   async function updateInlineField(
@@ -689,7 +692,9 @@ export function PostresView({
                       const working = dish.estado === "en_preparacion";
                       const ready = dish.estado === "listo";
                       const change = dish.menu_item_id ? changesByComanda[comanda.id]?.[dish.menu_item_id] : undefined;
-                      const note = [change, dish.alergia_nota].filter(Boolean).join(" · ");
+                      const note = [change, dish.alergia_nota,
+                        /buñuelo/i.test(dish.nombre) && allergyAnalysis.sweetAffected && !change && !dish.alergia_nota
+                          ? allergyAnalysis.keywords.join(", ") : null].filter(Boolean).join(" · ");
                       const needsAdjustment =
                         Boolean(note) || (allergyAnalysis.sweetAffected &&
                         /buñuelo|marquesita|pastel|donita|cítrico|citrico|plátano|platano|tonka|trufa/i.test(dish.nombre));
@@ -796,7 +801,7 @@ export function PostresView({
                             mesa: event.target.value.trim(),
                           })
                         }
-                        className="h-7 w-[68px] rounded-md border border-[#D6D3C9] bg-white px-2 font-mono text-xs font-bold text-[#18181B] focus:border-[#18181B] focus:outline-none"
+                        className="min-h-11 w-[68px] rounded-md border border-[#D6D3C9] bg-white px-2 font-mono text-base font-bold text-[#18181B] focus:border-[#18181B] focus:outline-none"
                       />
                       <input
                         aria-label={`PAX de ${shortName}`}
@@ -808,7 +813,7 @@ export function PostresView({
                             pax: Math.max(1, Number(event.target.value) || 1),
                           })
                         }
-                        className="h-7 w-10 rounded-md border border-[#D6D3C9] bg-white px-1.5 font-mono text-xs font-bold text-[#18181B] focus:border-[#18181B] focus:outline-none"
+                        className="min-h-11 w-10 rounded-md border border-[#D6D3C9] bg-white px-1.5 font-mono text-base font-bold text-[#18181B] focus:border-[#18181B] focus:outline-none"
                       />
                     </div>
 
@@ -872,7 +877,9 @@ export function PostresView({
                         const working = dish.estado === "en_preparacion";
                         const ready = dish.estado === "listo";
                         const change = dish.menu_item_id ? changesByComanda[comanda.id]?.[dish.menu_item_id] : undefined;
-                        const note = [change, dish.alergia_nota].filter(Boolean).join(" · ");
+                        const note = [change, dish.alergia_nota,
+                          /buñuelo/i.test(dish.nombre) && allergyAnalysis.sweetAffected && !change && !dish.alergia_nota
+                            ? allergyAnalysis.keywords.join(", ") : null].filter(Boolean).join(" · ");
                         const needsAdjustment =
                           Boolean(note) || (allergyAnalysis.sweetAffected &&
                           /buñuelo|marquesita|pastel|donita|citrico|platano|tonka|trufa/i.test(

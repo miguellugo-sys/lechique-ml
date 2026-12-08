@@ -71,14 +71,19 @@ el guardado, se muestra un error. El acceso de solo lectura no permite editar.
 Aplica también `supabase/migrations/20261207030000_dessert_timer_final_course.sql`
 después de la migración de delegación de accesos: restaura las marcas de
 postres y finaliza el cronómetro automáticamente solo al servir Bombones & Ocultos.
+Aplica después `supabase/migrations/20261208000000_delegated_warehouse_and_dessert_cleanup.sql`:
+limpia los tableros existentes, incluidos los datos antiguos anidados. El
+cronómetro solo se detiene al marcar Bombones & Ocultos como listo; ya no se
+puede pausar ni finalizar manualmente. Las mesas pausadas anteriormente se
+pueden reanudar.
 
 ## Navegación adaptable
 
 En móvil, el botón de menú abre un panel que se cierra al elegir una vista o
 tocar fuera. En tabletas de 768 a 1180 px, la barra lateral inicia compacta;
 en pantallas mayores inicia expandida. El control de la barra permite cambiar
-su tamaño y guarda la elección en `lechique_sidebar_collapsed` en el dispositivo,
-por lo que una preferencia guardada prevalece sobre el tamaño predeterminado.
+su tamaño; en escritorio guarda la elección en `lechique_sidebar_collapsed`.
+En tableta inicia compacta independientemente de la preferencia de escritorio.
 
 ## Asistente flotante
 
@@ -94,6 +99,10 @@ Después de la migración de postres, aplica en orden
 el bucket privado `warehouse-orders` y requiere `GEMINI_API_KEY` en el servidor.
 Los cambios de estado de postres y sus marcas de tiempo comparten una transacción;
 el cierre guarda una instantánea de tiempos terminados por mesa.
+La migración `20261208000000_delegated_warehouse_and_dessert_cleanup.sql`
+agrega título, área y notas a los pedidos. El acceso efectivo de edición permite
+cargar, editar y eliminar pedidos e insumos; lectura solo permite consultarlos.
+Pastelería tiene edición por defecto, sujeta a la delegación configurada.
 
 ## Getting Started
 

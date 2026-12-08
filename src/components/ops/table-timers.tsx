@@ -127,8 +127,6 @@ export function TableTimerControls({ reservationId, thresholds = DEFAULT_TABLE_T
   async function act(action: string) {
     if (busy) return;
     if (action === "reset" && !window.confirm("¿Reiniciar el cronómetro de esta mesa?")) return;
-    if (action === "pause" && !window.confirm("¿Pausar el cronómetro de esta mesa?")) return;
-    if (action === "finish" && !window.confirm("¿Cerrar el tiempo de esta mesa?")) return;
     setBusy(true);
     setWriteError("");
     try { await update(reservationId, action); }
@@ -145,10 +143,7 @@ export function TableTimerControls({ reservationId, thresholds = DEFAULT_TABLE_T
               tone === "attention" ? "bg-amber-100 text-amber-800" : "bg-emerald-50 text-emerald-800"
         }`}>⏱ {clock}{status === "PAUSADA" ? " · Pausada" : tone === "delayed" ? " · Demorado" : tone === "attention" ? " · Atención" : " · Normal"}</span>}
     {canEdit && status === "SIN_INICIAR" && <button type="button" disabled={busy || Boolean(error)} className={`${button} bg-[#E11D48] text-white`} onClick={() => void act("start")}>▶ Iniciar Mesa</button>}
-    {canEdit && (status === "EN_CURSO" || status === "PAUSADA") && <>
-      <button type="button" disabled={busy} className={button} onClick={() => void act(status === "EN_CURSO" ? "pause" : "resume")}>{status === "EN_CURSO" ? "Pausar" : "Reanudar"}</button>
-      <button type="button" disabled={busy} className={button} onClick={() => void act("finish")}>⏹ Cerrar tiempo</button>
-    </>}
+    {canEdit && status === "PAUSADA" && <button type="button" disabled={busy} className={button} onClick={() => void act("resume")}>Reanudar</button>}
     {canEdit && status !== "SIN_INICIAR" && <button type="button" disabled={busy} className={button} onClick={() => void act("reset")}>Reiniciar</button>}
     {(writeError || error) && <span role="alert" className="w-full text-xs text-red-700">{writeError || error}</span>}
   </div>;

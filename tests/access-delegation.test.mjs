@@ -39,3 +39,12 @@ test("malformed persisted permission levels are rejected", () => {
     /Permiso inválido/
   );
 });
+
+test("pastelería can edit orders by default and individual access cannot exceed its role", () => {
+  assert.equal(getAccessLevel(EMPTY_ACCESS_DELEGATION, "pasteleria", "p", "pedidos"), "edit");
+  const config = parseAccessDelegation({
+    roles: { pasteleria: { pedidos: "read" } },
+    users: { p: { pedidos: "edit" } },
+  });
+  assert.equal(getAccessLevel(config, "pasteleria", "p", "pedidos"), "read");
+});

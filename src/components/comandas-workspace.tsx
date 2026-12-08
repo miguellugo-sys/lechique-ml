@@ -1768,7 +1768,7 @@ export function ComandasWorkspace({
 
             {moduleAccess.pedidos !== "none" && effectiveActiveSection === "pedidos" && (
               <fieldset disabled={moduleAccess.pedidos !== "edit"} className="min-w-0 border-0 p-0">
-              <WarehouseOrdersView profile={profile} fecha={fecha} />
+              <WarehouseOrdersView canEdit={moduleAccess.pedidos === "edit"} fecha={fecha} />
               </fieldset>
             )}
 
