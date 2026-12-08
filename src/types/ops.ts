@@ -49,6 +49,7 @@ export type DessertItemStatus = "pendiente" | "en_preparacion" | "listo";
 
 export interface DessertBoardDish {
   id: string;
+  menu_item_id?: string;
   nombre: string;
   estado: DessertItemStatus;
   listo_hora?: string | null;

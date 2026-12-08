@@ -643,3 +643,28 @@ export function resolveDishChangesForReservation(
 
   return { byDishId, byDishName, matchedTemplates };
 }
+
+export function getRecordedDessertChanges(
+  reservation: ShiftComanda,
+  menuItems: MenuItem[]
+): Record<string, string> {
+  const direct = resolveDishChangesForReservation(
+    { sustituciones: reservation.sustituciones }, [], menuItems
+  ).byDishId;
+  const guestChanges: Record<string, string[]> = {};
+  for (const guest of reservation.guest_profiles ?? []) {
+    const changes = resolveDishChangesForReservation(
+      { guest_profiles: [{ ...guest, allergy: "" }] }, [], menuItems
+    ).byDishId;
+    for (const [id, change] of Object.entries(changes)) {
+      const label = guest.guest_label ? `${guest.guest_label}: ${change}` : change;
+      const entries = guestChanges[id] ?? [];
+      if (!entries.includes(label)) entries.push(label);
+      guestChanges[id] = entries;
+    }
+  }
+  return {
+    ...Object.fromEntries(Object.entries(guestChanges).map(([id, changes]) => [id, changes.join(" · ")])),
+    ...direct,
+  };
+}

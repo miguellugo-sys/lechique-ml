@@ -59,6 +59,15 @@ mesa por separado y rechaza cambios simultáneos sobre una versión desactualiza
 En Postres, el nombre del mesero se guarda por mesa al salir del campo o pulsar
 Enter. Las sugerencias provienen de los nombres presentes en las comandas y
 tableros del día; el tablero se sincroniza con los demás dispositivos.
+Las mesas se completan con los postres del menú activo, conservando el estado
+de los platos existentes y las notas del tablero. Los cambios registrados por
+comensal se muestran junto al postre; el pastel de celebración solo aparece
+cuando la mesa tiene una celebración. La hidratación se guarda automáticamente
+al abrir Postres con permiso de edición. Bombones & Ocultos se añade como último
+tiempo si falta en el menú, sin sustituir el resto de los postres configurados.
+Aplica también `supabase/migrations/20261207030000_dessert_timer_final_course.sql`
+después de la migración de delegación de accesos: restaura las marcas de
+postres y finaliza el cronómetro automáticamente solo al servir Bombones & Ocultos.
 
 ## Asistente flotante
 

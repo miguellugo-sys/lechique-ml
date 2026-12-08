@@ -17,7 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { sanitizeAllergyList } from "@/lib/allergyResolver";
-import { analyzeDessertAllergies } from "@/lib/allergyResolver";
+import { analyzeDessertAllergies, getRecordedDessertChanges } from "@/lib/allergyResolver";
 import { prepareDessertBoard } from "@/lib/dessertBoard";
 import { getSingleSurname } from "@/lib/printTickets";
 import { DessertWorkIndicator, TableTimerControls } from "@/components/ops/table-timers";
@@ -45,6 +45,7 @@ interface PostresViewProps {
   turno: Turno | "todos";
   comandas: ShiftComanda[];
   menuItems: MenuItem[];
+  menuReady: boolean;
   canEditModule: boolean;
   canEditReservation?: boolean;
   onOpenPdfUpload: () => void;
@@ -169,6 +170,7 @@ export function PostresView({
   turno,
   comandas,
   menuItems,
+  menuReady,
   canEditModule,
   onOpenPdfUpload,
   onUpdateComanda,
@@ -176,7 +178,7 @@ export function PostresView({
 }: PostresViewProps) {
   const supabase = useMemo(() => getSupabaseClient(), []);
   const savingBoards = useRef(new Set<string>());
-  const attemptedCleanup = useRef(new Set<string>());
+  const attemptedMigration = useRef(new Set<string>());
   const [filter, setFilter] = useState<PostresFilter>("todas");
   const [boardOverrides, setBoardOverrides] = useState<
     Record<string, DessertBoardState>
@@ -191,28 +193,7 @@ export function PostresView({
     Record<string, string>
   >({});
 
-  // Detectar postres configurados en Ingeniería de Menú
-  const configuredDesserts = useMemo(() => {
-    const sweetItems = menuItems
-      .filter((m) => {
-        if (m.activo === false) return false;
-        const sec = (m.seccion ?? "").toLowerCase();
-        return (
-          sec.includes("postre") ||
-          sec.includes("dulce") ||
-          sec.includes("reposter") ||
-          sec.includes("petit") ||
-          sec.includes("pastel")
-        );
-      })
-      .sort((a, b) => a.orden - b.orden)
-      .map((m) => m.platillo.trim())
-      .filter(Boolean);
-
-    return sweetItems;
-  }, [menuItems]);
-
-  const { boards, cleanupBoards } = useMemo(() => {
+  const { boards, migrationBoards } = useMemo(() => {
     const local = readLocalBoards(fecha);
     const merged: Record<string, DessertBoardState> = {};
     const cleanup: Record<string, DessertBoardState> = {};
@@ -224,13 +205,23 @@ export function PostresView({
         ? ((Date.parse(override.updated_at ?? "") || 0) > (Date.parse(remote.updated_at ?? "") || 0)
             ? override : remote)
         : remote ?? override ?? local[c.id];
-      const { board, removedLegacyDefaults } = prepareDessertBoard(c.id, existing, configuredDesserts);
+      const { board, needsMigration } = prepareDessertBoard(
+        c.id, existing, menuReady ? menuItems : [], Boolean(c.celebraciones?.trim())
+      );
       merged[c.id] = board;
-      if (removedLegacyDefaults) cleanup[c.id] = board;
+      if (needsMigration) cleanup[c.id] = board;
     }
 
-    return { boards: merged, cleanupBoards: cleanup };
-  }, [boardOverrides, comandas, configuredDesserts, fecha]);
+    return { boards: merged, migrationBoards: cleanup };
+  }, [boardOverrides, comandas, menuItems, menuReady, fecha]);
+
+  const changesByComanda = useMemo(() => {
+    const result: Record<string, Record<string, string>> = {};
+    for (const comanda of comandas) {
+      result[comanda.id] = getRecordedDessertChanges(comanda, menuItems);
+    }
+    return result;
+  }, [comandas, menuItems]);
 
   const serverSuggestions = useMemo(() => [...new Set(comandas.flatMap((comanda) =>
     [comanda.mesero, boards[comanda.id]?.server_name]
@@ -281,13 +272,13 @@ export function PostresView({
 
   useEffect(() => {
     if (!canEditModule) return;
-    for (const [comandaId, board] of Object.entries(cleanupBoards)) {
-      const key = JSON.stringify([fecha, comandaId, board.updated_at]);
-      if (attemptedCleanup.current.has(key)) continue;
-      attemptedCleanup.current.add(key);
+    for (const [comandaId, board] of Object.entries(migrationBoards)) {
+      const key = JSON.stringify([fecha, comandaId, board.updated_at, board.dishes]);
+      if (attemptedMigration.current.has(key)) continue;
+      attemptedMigration.current.add(key);
       void persistBoard(comandaId, board);
     }
-  }, [canEditModule, cleanupBoards, fecha, persistBoard]);
+  }, [canEditModule, migrationBoards, fecha, persistBoard]);
 
   function cycleDishStatus(comandaId: string, dishId: string) {
     const board = boards[comandaId];
@@ -556,7 +547,7 @@ export function PostresView({
         </div>
       ) : (
         <>
-          <div className="xl:hidden overflow-x-hidden rounded-xl border border-[#E7E5DE] bg-white">
+          <div className="xl:hidden rounded-xl border border-[#E7E5DE] bg-white">
             {scopedComandas.map((comanda) => {
               const board = boards[comanda.id];
               const dishes = board?.dishes ?? [];
@@ -634,14 +625,16 @@ export function PostresView({
                   </div>}
                   <div className="mt-1"><TableTimerControls reservationId={comanda.id} /></div>
                   {dishes.length === 0 ? (
-                    <p className="mt-1.5 text-xs text-[#52525B]">Sin postres registrados</p>
-                  ) : <div role="region" aria-label={`Postres de ${surname}`} tabIndex={0} className="mt-1.5 flex w-fit max-w-full min-w-0 gap-1.5 overflow-x-auto scroll-smooth pb-1">
+                    <p className="mt-1.5 text-xs text-[#52525B]">{menuReady ? "No hay postres configurados en el menú activo o no tienes acceso al menú." : "Cargando menú activo..."}</p>
+                  ) : <div role="region" aria-label={`Postres de ${surname}`} className="mt-1.5 flex min-w-0 flex-wrap items-start gap-2">
                     {dishes.map((dish) => {
                       const working = dish.estado === "en_preparacion";
                       const ready = dish.estado === "listo";
+                      const change = dish.menu_item_id ? changesByComanda[comanda.id]?.[dish.menu_item_id] : undefined;
+                      const note = [change, dish.alergia_nota].filter(Boolean).join(" · ");
                       const needsAdjustment =
-                        allergyAnalysis.sweetAffected &&
-                        /buñuelo|marquesita|pastel|donita|cítrico|citrico|plátano|platano|tonka|trufa/i.test(dish.nombre);
+                        Boolean(note) || (allergyAnalysis.sweetAffected &&
+                        /buñuelo|marquesita|pastel|donita|cítrico|citrico|plátano|platano|tonka|trufa/i.test(dish.nombre));
                       return (
                         <span key={dish.id} className="flex w-max max-w-36 shrink-0 flex-col items-center gap-1 sm:max-w-44">
                           <button
@@ -660,6 +653,7 @@ export function PostresView({
                           >
                             {ready ? "✓ " : ""}
                             {dish.nombre}
+                            {note && <span className="mt-1 block text-[11px] font-semibold">{note}</span>}
                             {needsAdjustment && !ready && (
                               <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-rose-600" />
                             )}
@@ -673,8 +667,8 @@ export function PostresView({
               );
             })}
           </div>
-          <div className="hidden xl:block overflow-x-auto rounded-2xl border border-[#E7E5DE] bg-white">
-            <div className="min-w-[1040px]">
+          <div className="hidden xl:block rounded-2xl border border-[#E7E5DE] bg-white">
+            <div>
               {scopedComandas.map((comanda) => {
                 const board = boards[comanda.id];
                 const dishes = board?.dishes ?? [];
@@ -711,7 +705,7 @@ export function PostresView({
                 return (
                   <div
                     key={comanda.id}
-                    className={`grid grid-cols-[minmax(150px,1.15fr)_130px_145px_150px_minmax(410px,2fr)] items-center gap-2 border-b border-[#E7E5DE] px-3 py-2.5 last:border-b-0 ${
+                    className={`grid grid-cols-[minmax(130px,1fr)_112px_minmax(75px,0.8fr)_100px_minmax(0,2fr)] items-center gap-2 border-b border-[#E7E5DE] px-3 py-2.5 last:border-b-0 ${
                       allServed
                         ? "bg-emerald-50/40"
                         : anyWorking
@@ -814,16 +808,18 @@ export function PostresView({
                     </button>
 
                     {dishes.length === 0 ? (
-                      <p className="text-xs text-[#52525B]">Sin postres registrados</p>
-                    ) : <div role="region" aria-label={`Postres de ${shortName}`} tabIndex={0} className="flex w-fit max-w-full min-w-0 items-start gap-1.5 overflow-x-auto scroll-smooth pb-1">
+                      <p className="text-xs text-[#52525B]">{menuReady ? "No hay postres configurados en el menú activo o no tienes acceso al menú." : "Cargando menú activo..."}</p>
+                    ) : <div role="region" aria-label={`Postres de ${shortName}`} className="flex min-w-0 flex-wrap items-start gap-2">
                       {dishes.map((dish) => {
                         const working = dish.estado === "en_preparacion";
                         const ready = dish.estado === "listo";
+                        const change = dish.menu_item_id ? changesByComanda[comanda.id]?.[dish.menu_item_id] : undefined;
+                        const note = [change, dish.alergia_nota].filter(Boolean).join(" · ");
                         const needsAdjustment =
-                          allergyAnalysis.sweetAffected &&
+                          Boolean(note) || (allergyAnalysis.sweetAffected &&
                           /buñuelo|marquesita|pastel|donita|citrico|platano|tonka|trufa/i.test(
                             dish.nombre
-                          );
+                          ));
                         return (
                           <span key={dish.id} className="flex w-max max-w-44 shrink-0 flex-col items-center gap-1">
                             <button
@@ -842,6 +838,7 @@ export function PostresView({
                             >
                               {ready ? "✓ " : ""}
                               {dish.nombre}
+                              {note && <span className="mt-1 block text-[11px] font-semibold">{note}</span>}
                               {needsAdjustment && !ready && (
                                 <span className="absolute right-0 top-0 h-1.5 w-1.5 -translate-y-1/4 translate-x-1/4 rounded-full bg-rose-600" />
                               )}

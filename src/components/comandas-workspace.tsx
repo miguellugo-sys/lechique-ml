@@ -251,6 +251,8 @@ export function ComandasWorkspace({
   );
   const [eventMenuItems, setEventMenuItems] = useState<MenuItem[]>([]);
   const [useEventMenu, setUseEventMenu] = useState(true);
+  const [eventMenuLoadedDate, setEventMenuLoadedDate] = useState("");
+  const eventMenuRequest = useRef(0);
   const [presenceUsers, setPresenceUsers] = useState<PresenceUser[]>([]);
   const [feedback, setFeedback] = useState<{
     type: "error" | "info";
@@ -370,7 +372,7 @@ export function ComandasWorkspace({
   );
 
   const reloadMenuAndAllergies = useCallback(async () => {
-    if (!fullAccess) return;
+    if (moduleAccess.menu === "none") return;
     const [mRes, aRes] = await Promise.all([
       supabase
         .from("menu_items")
@@ -380,31 +382,46 @@ export function ComandasWorkspace({
     ]);
     if (mRes.data) setMenuItems(mRes.data as MenuItem[]);
     if (aRes.data) setAllergyTemplates(aRes.data as AllergyTemplate[]);
-  }, [fullAccess, supabase]);
+    if (mRes.error || aRes.error) {
+      setFeedback({ type: "error", message: `No se pudo actualizar el menú: ${mRes.error?.message ?? aRes.error?.message}` });
+    }
+  }, [moduleAccess.menu, supabase]);
 
   const reloadEventMenuForDate = useCallback(
     async (targetFecha: string) => {
-      const { data: ev } = await supabase
+      const request = ++eventMenuRequest.current;
+      setEventMenuLoadedDate("");
+      const { data: ev, error: eventError } = await supabase
         .from("event_menus")
         .select("*")
         .eq("event_date", targetFecha)
         .eq("active", true)
         .maybeSingle();
 
+      if (request !== eventMenuRequest.current) return;
+      if (eventError) {
+        setFeedback({ type: "error", message: `No se pudo cargar el menú activo: ${eventError.message}` });
+        return;
+      }
       if (!ev) {
         setActiveEventMenu(null);
         setEventMenuItems([]);
+        setEventMenuLoadedDate(targetFecha);
         return;
       }
 
       const evTyped = ev as EventMenu;
-      setActiveEventMenu(evTyped);
-      const { data: items } = await supabase
+      const { data: items, error: itemsError } = await supabase
         .from("event_menu_items")
         .select("*")
         .eq("event_menu_id", evTyped.id)
         .order("orden", { ascending: true });
 
+      if (request !== eventMenuRequest.current) return;
+      if (itemsError) {
+        setFeedback({ type: "error", message: `No se pudo cargar el menú activo: ${itemsError.message}` });
+        return;
+      }
       const mapped: MenuItem[] = ((items as EventMenuItem[]) ?? []).map(
         (it) => ({
           id: it.id,
@@ -416,55 +433,23 @@ export function ComandasWorkspace({
           activo: true,
         })
       );
+      setActiveEventMenu(evTyped);
       setEventMenuItems(mapped);
+      setEventMenuLoadedDate(targetFecha);
     },
     [supabase]
   );
 
   useEffect(() => {
     let active = true;
-    async function run() {
-      const { data: ev } = await supabase
-        .from("event_menus")
-        .select("*")
-        .eq("event_date", fecha)
-        .eq("active", true)
-        .maybeSingle();
-
-      if (!active) return;
-      if (!ev) {
-        setActiveEventMenu(null);
-        setEventMenuItems([]);
-        return;
-      }
-
-      const evTyped = ev as EventMenu;
-      setActiveEventMenu(evTyped);
-      const { data: items } = await supabase
-        .from("event_menu_items")
-        .select("*")
-        .eq("event_menu_id", evTyped.id)
-        .order("orden", { ascending: true });
-
-      if (!active) return;
-      const mapped: MenuItem[] = ((items as EventMenuItem[]) ?? []).map(
-        (it) => ({
-          id: it.id,
-          orden: Number(it.orden) || 1,
-          seccion: `${it.seccion}${it.firma ? ` · ${it.firma}` : ""}`,
-          platillo: it.platillo,
-          alergenos: it.alergenos ?? null,
-          descripcion: null,
-          activo: true,
-        })
-      );
-      setEventMenuItems(mapped);
-    }
-    void run();
+    void Promise.resolve().then(() => {
+      if (active) return reloadEventMenuForDate(fecha);
+    });
     return () => {
       active = false;
+      eventMenuRequest.current += 1;
     };
-  }, [fecha, supabase]);
+  }, [fecha, reloadEventMenuForDate]);
 
   const effectiveMenuItems = useMemo(
     () =>
@@ -473,6 +458,7 @@ export function ComandasWorkspace({
         : menuItems,
     [activeEventMenu, eventMenuItems, menuItems, useEventMenu]
   );
+  const postresMenuItems = activeEventMenu && useEventMenu ? eventMenuItems : menuItems;
 
   function handleFechaChange(nextFecha: string) {
     const safeFecha =
@@ -1512,6 +1498,8 @@ export function ComandasWorkspace({
         comandas={comandas}
         upcomingComandas={upcomingComandas}
         menuItems={effectiveMenuItems}
+        postresMenuItems={postresMenuItems}
+        menuReady={eventMenuLoadedDate === fecha}
         allergyTemplates={allergyTemplates}
         activeEventMenu={activeEventMenu}
         onFechaChange={handleFechaChange}
@@ -1848,8 +1836,9 @@ export function ComandasWorkspace({
                 fecha={fecha}
                 turno={turno}
                 comandas={comandas}
-                menuItems={effectiveMenuItems}
+                menuItems={postresMenuItems}
                 canEditModule={moduleAccess.postres === "edit"}
+                menuReady={eventMenuLoadedDate === fecha}
                 onOpenPdfUpload={() => openTablePdfInputRef.current?.click()}
                 onUpdateComanda={handleUpdateComanda}
                 onNotify={notify}

@@ -70,6 +70,8 @@ interface MobileServiceViewProps {
   comandas: ShiftComanda[];
   upcomingComandas: ShiftComanda[];
   menuItems: MenuItem[];
+  postresMenuItems: MenuItem[];
+  menuReady: boolean;
   allergyTemplates: AllergyTemplate[];
   activeEventMenu: EventMenu | null;
   onFechaChange: (nextFecha: string) => void;
@@ -114,6 +116,8 @@ export function MobileServiceView({
   comandas,
   upcomingComandas,
   menuItems,
+  postresMenuItems,
+  menuReady,
   allergyTemplates,
   activeEventMenu,
   onFechaChange,
@@ -365,8 +369,9 @@ export function MobileServiceView({
             fecha={fecha}
             turno={turno}
             comandas={comandas}
-            menuItems={menuItems}
+            menuItems={postresMenuItems}
             canEditModule={moduleAccess.postres === "edit"}
+            menuReady={menuReady}
             onOpenPdfUpload={onOpenPdfModal}
             onUpdateComanda={onUpdateComanda}
             onNotify={onNotify}

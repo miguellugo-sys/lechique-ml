@@ -110,15 +110,15 @@ export default function ComandasPage() {
       const restricted = isRestrictedPaxRole(verifiedProfile.role);
 
       if (restricted) {
-        const upcomingRes = await supabase
-          .from("shift_comandas")
-          .select("*")
-          .order("created_at", { ascending: false });
+        const [upcomingRes, menuRes] = await Promise.all([
+          supabase.from("shift_comandas").select("*").order("created_at", { ascending: false }),
+          supabase.from("menu_items").select("*").order("orden", { ascending: true }),
+        ]);
 
         if (!active) return;
 
-        if (upcomingRes.error) {
-          setSchemaWarning(upcomingRes.error.message);
+        if (upcomingRes.error || menuRes.error) {
+          setSchemaWarning(upcomingRes.error?.message ?? menuRes.error?.message ?? null);
         } else {
           setSchemaWarning(null);
         }
@@ -152,6 +152,7 @@ export default function ComandasPage() {
         }
         setInitialComandas(restrictedToday);
         setUpcomingComandas(allUpcoming);
+        setInitialMenuItems((menuRes.data as MenuItem[]) ?? []);
         setInitialAuditLogs([]);
         setProfile(verifiedProfile);
         setLoading(false);
@@ -177,9 +178,9 @@ export default function ComandasPage() {
 
       if (!active) return;
 
-      if (comandasRes.error || auditRes.error) {
+      if (comandasRes.error || auditRes.error || menuRes.error) {
         setSchemaWarning(
-          comandasRes.error?.message ?? auditRes.error?.message ?? null
+          comandasRes.error?.message ?? auditRes.error?.message ?? menuRes.error?.message ?? null
         );
       } else {
         setSchemaWarning(null);
