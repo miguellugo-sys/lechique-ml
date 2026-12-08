@@ -146,11 +146,11 @@ function DessertServerField({ name, guest, suggestions, onSave }: {
     }
   }
 
-  return <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-[#52525B]">
-    Mesero
+  return <label aria-busy={saving} className="flex w-full max-w-64 min-w-0 flex-col gap-1 text-xs font-medium text-[#52525B]">
+    <span>Mesero {saving && "· Guardando..."}</span>
     <input
       aria-label={`Mesero de ${guest}`}
-      className="min-h-11 w-full min-w-0 rounded-lg border border-[#E7E5DE] bg-white px-2 text-base text-[#18181B] disabled:opacity-60"
+      className="min-h-11 w-full min-w-0 rounded-lg border border-[#D6D3C9] bg-white px-2 text-base text-[#18181B] placeholder:text-[#52525B] disabled:opacity-100 disabled:[-webkit-text-fill-color:#18181B]"
       list={listId}
       maxLength={120}
       placeholder="Nombre del mesero"
@@ -248,6 +248,8 @@ export function PostresView({
       comandas.find((c) => c.id === comandaId)?.fecha ||
       comandas.find((c) => c.id === comandaId)?.service_date ||
       fecha;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 15000);
 
     try {
       const { data, error } = await supabase.rpc("save_dessert_board", {
@@ -255,9 +257,11 @@ export function PostresView({
         p_reserva_id: comandaId,
         p_board: nextBoard,
         p_expected_updated_at: boards[comandaId]?.updated_at ?? null,
-      });
+      }).abortSignal(controller.signal);
       if (error) {
-        onNotify("error", `No se guardó el tablero: ${error.message}`);
+        onNotify("error", controller.signal.aborted
+          ? "El guardado tardó demasiado. Actualiza y verifica el tablero antes de reintentar."
+          : `No se guardó el tablero: ${error.message}`);
         return false;
       }
       const saved = data as DessertBoardState;
@@ -265,9 +269,12 @@ export function PostresView({
       writeLocalBoard(dateVal, comandaId, saved);
       return true;
     } catch (error) {
-      onNotify("error", `No se guardó el tablero: ${error instanceof Error ? error.message : "Error inesperado."}`);
+      onNotify("error", controller.signal.aborted
+        ? "El guardado tardó demasiado. Actualiza y verifica el tablero antes de reintentar."
+        : `No se guardó el tablero: ${error instanceof Error ? error.message : "Error inesperado."}`);
       return false;
     } finally {
+      window.clearTimeout(timeout);
       savingBoards.current.delete(comandaId);
     }
   }, [boards, comandas, fecha, onNotify, supabase]);
@@ -549,7 +556,7 @@ export function PostresView({
         </div>
       ) : (
         <>
-          <div className="lg:hidden overflow-x-hidden rounded-xl border border-[#E7E5DE] bg-white">
+          <div className="xl:hidden overflow-x-hidden rounded-xl border border-[#E7E5DE] bg-white">
             {scopedComandas.map((comanda) => {
               const board = boards[comanda.id];
               const dishes = board?.dishes ?? [];
@@ -626,7 +633,9 @@ export function PostresView({
                       suggestions={serverSuggestions} onSave={(name) => persistBoard(comanda.id, { ...board, server_name: name })} />
                   </div>}
                   <div className="mt-1"><TableTimerControls reservationId={comanda.id} /></div>
-                  <div role="region" aria-label={`Postres de ${surname}`} tabIndex={0} className="mt-1.5 flex w-fit max-w-full min-w-0 gap-1.5 overflow-x-auto scroll-smooth pb-1">
+                  {dishes.length === 0 ? (
+                    <p className="mt-1.5 text-xs text-[#52525B]">Sin postres registrados</p>
+                  ) : <div role="region" aria-label={`Postres de ${surname}`} tabIndex={0} className="mt-1.5 flex w-fit max-w-full min-w-0 gap-1.5 overflow-x-auto scroll-smooth pb-1">
                     {dishes.map((dish) => {
                       const working = dish.estado === "en_preparacion";
                       const ready = dish.estado === "listo";
@@ -639,9 +648,9 @@ export function PostresView({
                             type="button"
                             title={dish.nombre}
                             onClick={() => cycleDishStatus(comanda.id, dish.id)}
-                            className={`touch-manipulation relative min-h-11 w-full rounded-lg border px-2 py-1.5 text-xs font-semibold whitespace-normal leading-tight [overflow-wrap:anywhere] ${
+                            className={`touch-manipulation relative min-h-11 w-full rounded-lg border px-2 py-1.5 text-xs font-semibold whitespace-normal leading-tight [overflow-wrap:anywhere] disabled:opacity-100 disabled:[-webkit-text-fill-color:currentColor] ${
                               ready
-                                ? "border-emerald-500 bg-emerald-500 text-white"
+                                ? "border-emerald-700 bg-emerald-700 text-white"
                                 : working
                                   ? "border-amber-400 bg-amber-100 text-amber-900"
                                   : needsAdjustment
@@ -659,12 +668,12 @@ export function PostresView({
                         </span>
                       );
                     })}
-                  </div>
+                  </div>}
                 </div>
               );
             })}
           </div>
-          <div className="hidden lg:block overflow-x-auto rounded-2xl border border-[#E7E5DE] bg-white">
+          <div className="hidden xl:block overflow-x-auto rounded-2xl border border-[#E7E5DE] bg-white">
             <div className="min-w-[1040px]">
               {scopedComandas.map((comanda) => {
                 const board = boards[comanda.id];
@@ -804,7 +813,9 @@ export function PostresView({
                         : "+ Celeb"}
                     </button>
 
-                    <div role="region" aria-label={`Postres de ${shortName}`} tabIndex={0} className="flex w-fit max-w-full min-w-0 items-start gap-1.5 overflow-x-auto scroll-smooth pb-1">
+                    {dishes.length === 0 ? (
+                      <p className="text-xs text-[#52525B]">Sin postres registrados</p>
+                    ) : <div role="region" aria-label={`Postres de ${shortName}`} tabIndex={0} className="flex w-fit max-w-full min-w-0 items-start gap-1.5 overflow-x-auto scroll-smooth pb-1">
                       {dishes.map((dish) => {
                         const working = dish.estado === "en_preparacion";
                         const ready = dish.estado === "listo";
@@ -819,9 +830,9 @@ export function PostresView({
                               type="button"
                               title={dish.nombre}
                               onClick={() => cycleDishStatus(comanda.id, dish.id)}
-                              className={`touch-manipulation relative min-h-11 w-full rounded-lg border px-2 py-1.5 text-xs font-semibold whitespace-normal leading-tight [overflow-wrap:anywhere] transition ${
+                              className={`touch-manipulation relative min-h-11 w-full rounded-lg border px-2 py-1.5 text-xs font-semibold whitespace-normal leading-tight [overflow-wrap:anywhere] transition disabled:opacity-100 disabled:[-webkit-text-fill-color:currentColor] ${
                                 ready
-                                  ? "border-emerald-500 bg-emerald-500 text-white"
+                                  ? "border-emerald-700 bg-emerald-700 text-white"
                                   : working
                                     ? "border-amber-400 bg-amber-100 text-amber-900"
                                     : needsAdjustment
@@ -839,7 +850,7 @@ export function PostresView({
                           </span>
                         );
                       })}
-                    </div>
+                    </div>}
                   </div>
                 );
               })}
