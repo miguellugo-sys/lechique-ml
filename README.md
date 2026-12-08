@@ -59,12 +59,15 @@ mesa por separado y rechaza cambios simultáneos sobre una versión desactualiza
 En Postres, el nombre del mesero se guarda por mesa al salir del campo o pulsar
 Enter. Las sugerencias provienen de los nombres presentes en las comandas y
 tableros del día; el tablero se sincroniza con los demás dispositivos.
-Las mesas se completan con los postres del menú activo, conservando el estado
-de los platos existentes y las notas del tablero. Los cambios registrados por
-comensal se muestran junto al postre; el pastel de celebración solo aparece
-cuando la mesa tiene una celebración. La hidratación se guarda automáticamente
-al abrir Postres con permiso de edición. Bombones & Ocultos se añade como último
-tiempo si falta en el menú, sin sustituir el resto de los postres configurados.
+Las mesas muestran Cítricos Oxkutzcab, Marquesita + Trufa Negra, Buñuelo,
+Plátano + cacao + tonka y Bombones & Ocultos; el pastel de celebración se
+intercala solo si la mesa tiene una celebración. Se conservan los estados y
+notas de los tiempos correspondientes, y se muestran los cambios de alergia
+registrados. Al abrir Postres con permiso de edición, se limpian del tablero
+los tiempos antiguos, Donita y los platos salados. Los clics se muestran de
+inmediato y se guardan por mesa; ante un conflicto se vuelve a leer el tablero
+y se reintenta el cambio sin sobrescribir los de otros dispositivos. Si falla
+el guardado, se muestra un error. El acceso de solo lectura no permite editar.
 Aplica también `supabase/migrations/20261207030000_dessert_timer_final_course.sql`
 después de la migración de delegación de accesos: restaura las marcas de
 postres y finaliza el cronómetro automáticamente solo al servir Bombones & Ocultos.

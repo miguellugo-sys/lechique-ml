@@ -30,6 +30,7 @@ interface TimerContextValue {
   canEdit: boolean;
   error: string | null;
   update: (id: string, action: string) => Promise<void>;
+  refresh: () => Promise<void>;
 }
 const TimerContext = createContext<TimerContextValue | null>(null);
 
@@ -98,8 +99,8 @@ export function TableTimersProvider({ fecha, profile, children }: {
 
   const value = useMemo(() => ({
     fecha, timers: loadedDate === fecha ? timers : {}, now, canEdit,
-    error: error ?? connectionError ?? (loadedDate === fecha ? null : "Cargando cronómetros..."), update,
-  }), [fecha, timers, now, canEdit, error, connectionError, loadedDate, update]);
+    error: error ?? connectionError ?? (loadedDate === fecha ? null : "Cargando cronómetros..."), update, refresh,
+  }), [fecha, timers, now, canEdit, error, connectionError, loadedDate, update, refresh]);
   return <TimerContext.Provider value={value}>{children}</TimerContext.Provider>;
 }
 

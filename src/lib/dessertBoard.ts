@@ -1,97 +1,86 @@
 import type { DessertBoardDish, DessertBoardState, MenuItem } from "../types/ops";
 
-const LEGACY_DEFAULTS = ["pre-postre", "postre principal", "petit fours", "dulce final"];
+const COURSES = [
+  { key: "citricos", name: "Cítricos Oxkutzcab", pattern: /c[ií]tricos.*oxkutzcab/i },
+  { key: "marquesita", name: "Marquesita + Trufa Negra", pattern: /marquesita/i },
+  { key: "celebracion", name: "Pastel de celebración", pattern: /pastel.*(celebraci[oó]n|cumplea[nñ]os|aniversario)/i },
+  { key: "bunuelo", name: "Buñuelo", pattern: /bu[ñn]uelo/i },
+  { key: "platano", name: "Plátano + cacao + tonka", pattern: /pl[aá]tano.*cacao.*tonka/i },
+  { key: "bombones", name: "Bombones & Ocultos", pattern: /bombones.*ocultos/i },
+] as const;
 
-function isCelebrationCake(name: string): boolean {
-  return /pastel.*(celebraci[oó]n|cumplea[nñ]os|aniversario)/i.test(name);
+function excluded(name: string): boolean {
+  return /escamoles|chileatole|donita/i.test(name);
+}
+
+function savorySection(section: string): boolean {
+  return /\b(salad[oa]s?|entradas?|platos? fuertes?|tiempos? salad[oa]s?)\b/i.test(section);
 }
 
 export function getMenuDesserts(menuItems: MenuItem[]): MenuItem[] {
-  const active = menuItems.filter((item) => item.activo !== false && item.platillo.trim())
-    .sort((a, b) => a.orden - b.orden);
-  const start = active.findIndex((item) => /c[ií]tricos.*oxkutzcab/i.test(item.platillo));
-  const end = active.findIndex((item) => /bombones.*ocultos/i.test(item.platillo));
-  const desserts = active.filter((item, index) =>
-    (start >= 0 && end >= start && index >= start && index <= end) ||
-    /postre|dulce|reposter|petit|pastel/i.test(item.seccion ?? "") ||
-    /c[ií]tricos.*oxkutzcab|marquesita|pastel de cielo|pastel.*celebraci[oó]n|bu[ñn]uelo|bufum[ií]o|pl[aá]tano.*cacao.*tonka|bombones.*ocultos/i.test(item.platillo)
-  );
-  if (desserts.length > 0 && !desserts.some((item) => /bombones.*ocultos/i.test(item.platillo))) {
-    desserts.push({
-      id: "__bombones_ocultos",
-      orden: Number.MAX_SAFE_INTEGER,
-      seccion: "Postres",
-      platillo: "Bombones & Ocultos",
-      descripcion: null,
-      activo: true,
-    });
-  }
-  return desserts;
-}
+  const active = menuItems.filter((item) =>
+    item.activo !== false && !excluded(item.platillo) && !savorySection(item.seccion ?? "")
+  ).sort((a, b) => a.orden - b.orden);
 
-export function orderDesserts(dishes: DessertBoardDish[]): DessertBoardDish[] {
-  const citrus = dishes.findIndex((dish) => /c[ií]tricos.*oxkutzcab/i.test(dish.nombre));
-  const ordered = citrus > 0
-    ? [dishes[citrus], ...dishes.slice(0, citrus), ...dishes.slice(citrus + 1)]
-    : dishes;
-  const firstPastel = ordered.findIndex(
-    (dish) => /pastel/i.test(dish.nombre) && !/marquesita/i.test(dish.nombre)
-  );
-  const before = firstPastel < 0 ? ordered : ordered.slice(0, firstPastel);
-  const after = firstPastel < 0 ? [] : ordered.slice(firstPastel);
-  const marquesitas = after.filter((dish) => /marquesita/i.test(dish.nombre));
-  const arranged = [...before, ...marquesitas, ...after.filter((dish) => !/marquesita/i.test(dish.nombre))];
-  return [
-    ...arranged.filter((dish) => !/bombones.*ocultos/i.test(dish.nombre)),
-    ...arranged.filter((dish) => /bombones.*ocultos/i.test(dish.nombre)),
-  ];
+  return COURSES.map((course) => {
+    const item = active.find((candidate) => course.pattern.test(candidate.platillo));
+    return {
+      ...(item ?? { id: `__dessert_${course.key}`, descripcion: null, activo: true }),
+      orden: item?.orden ?? Number.MAX_SAFE_INTEGER,
+      seccion: item?.seccion ?? "Postres",
+      platillo: course.name,
+    };
+  });
 }
 
 export function prepareDessertBoard(
   comandaId: string,
   existing: DessertBoardState | null | undefined,
   menuItems: MenuItem[],
-  hasCelebration: boolean
+  hasCelebration: boolean,
+  menuReady = true
 ): { board: DessertBoardState; needsMigration: boolean } {
   const previous = Array.isArray(existing?.dishes) ? existing.dishes : [];
-  const menu = getMenuDesserts(menuItems);
-  if (menu.length === 0) {
+  if (!menuReady) {
     return {
-      board: { ...existing, dishes: orderDesserts(previous) },
+      board: { ...existing, dishes: previous.filter((dish) => !excluded(dish.nombre)) },
       needsMigration: false,
     };
   }
 
-  const selected = menu.filter((item) => hasCelebration || !isCelebrationCake(item.platillo));
-  const menuNames = new Set(menu.map((item) => item.platillo.trim().toLocaleLowerCase("es")));
+  const menu = getMenuDesserts(menuItems);
+  const excludedIds = new Set(menuItems.filter((item) =>
+    excluded(item.platillo) || savorySection(item.seccion ?? "")
+  ).map((item) => item.id));
   const used = new Set<DessertBoardDish>();
-  const dishes = selected.map((item) => {
-    const saved = previous.find((dish) => !used.has(dish) && dish.menu_item_id === item.id)
-      ?? previous.find((dish) => !used.has(dish) &&
-        (!dish.menu_item_id || !menu.some((entry) => entry.id === dish.menu_item_id)) &&
-        (dish.nombre.trim().toLocaleLowerCase("es") === item.platillo.trim().toLocaleLowerCase("es") ||
-          (/bombones.*ocultos/i.test(dish.nombre) && /bombones.*ocultos/i.test(item.platillo))));
-    if (saved) {
-      used.add(saved);
-      return { ...saved, menu_item_id: item.id, nombre: item.platillo.trim() };
-    }
-    return {
-      id: `${comandaId}-menu-${item.id}`,
+  const eligible = (dish: DessertBoardDish) =>
+    !used.has(dish) && !excluded(dish.nombre) && (!dish.menu_item_id || !excludedIds.has(dish.menu_item_id));
+  const ids = new Set<string>();
+  const dishes = menu.flatMap((item, index) => {
+    const course = COURSES[index];
+    if (course.key === "celebracion" && !hasCelebration) return [];
+    const saved = previous.find((dish) =>
+      eligible(dish) && dish.menu_item_id === item.id
+    ) ?? previous.find((dish) =>
+      eligible(dish) && course.pattern.test(dish.nombre)
+    );
+    if (saved) used.add(saved);
+    const savedId = typeof saved?.id === "string" ? saved.id.trim() : "";
+    let id = savedId && !ids.has(savedId) ? savedId : `${comandaId}-dessert-${course.key}`;
+    while (ids.has(id)) id += "-course";
+    ids.add(id);
+    return [{
+      ...saved,
+      id,
       menu_item_id: item.id,
-      nombre: item.platillo.trim(),
-      estado: "pendiente" as const,
-      listo_hora: null,
-      alergia_nota: null,
-    };
+      nombre: course.name,
+      estado: saved?.estado ?? "pendiente",
+      listo_hora: saved?.listo_hora ?? null,
+      alergia_nota: saved?.alergia_nota ?? null,
+    }];
   });
-  const extras = previous.filter((dish) => {
-    if (used.has(dish) || (!hasCelebration && isCelebrationCake(dish.nombre))) return false;
-    const name = dish.nombre.trim().toLocaleLowerCase("es");
-    return !LEGACY_DEFAULTS.includes(name) || menuNames.has(name);
-  });
-  const nextDishes = orderDesserts([...dishes, ...extras]);
   return {
-    board: { ...existing, dishes: nextDishes },
-    needsMigration: JSON.stringify(previous) !== JSON.stringify(nextDishes) || !existing,
+    board: { ...existing, dishes },
+    needsMigration: JSON.stringify(previous) !== JSON.stringify(dishes) || !existing,
   };
 }

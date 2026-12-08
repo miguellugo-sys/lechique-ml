@@ -18,9 +18,9 @@ import {
 } from "lucide-react";
 import { sanitizeAllergyList } from "@/lib/allergyResolver";
 import { analyzeDessertAllergies, getRecordedDessertChanges } from "@/lib/allergyResolver";
-import { prepareDessertBoard } from "@/lib/dessertBoard";
+import { getMenuDesserts, prepareDessertBoard } from "@/lib/dessertBoard";
 import { getSingleSurname } from "@/lib/printTickets";
-import { DessertWorkIndicator, TableTimerControls } from "@/components/ops/table-timers";
+import { DessertWorkIndicator, TableTimerControls, useTableTimers } from "@/components/ops/table-timers";
 import { TURNO_LABELS } from "@/lib/roles";
 import { getSupabaseClient } from "@/lib/supabase";
 import { DEFAULT_TIMEZONE, formatSafeDateEs } from "@/lib/timezone";
@@ -39,6 +39,13 @@ type PostresFilter =
   | "celebraciones"
   | "pendientes"
   | "servidos";
+
+type BoardChange = (board: DessertBoardState) => DessertBoardState;
+type BoardQueue = {
+  base: DessertBoardState;
+  pending: Array<{ change: BoardChange; resolve: (saved: boolean) => void }>;
+  running: boolean;
+};
 
 interface PostresViewProps {
   fecha: string;
@@ -177,11 +184,12 @@ export function PostresView({
   onNotify,
 }: PostresViewProps) {
   const supabase = useMemo(() => getSupabaseClient(), []);
-  const savingBoards = useRef(new Set<string>());
+  const { refresh: refreshTimers } = useTableTimers();
+  const boardQueues = useRef<Record<string, BoardQueue>>({});
   const attemptedMigration = useRef(new Set<string>());
   const [filter, setFilter] = useState<PostresFilter>("todas");
   const [boardOverrides, setBoardOverrides] = useState<
-    Record<string, DessertBoardState>
+    Record<string, { board: DessertBoardState; pending: boolean }>
   >({});
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftMesa, setDraftMesa] = useState("");
@@ -202,11 +210,11 @@ export function PostresView({
       const remote = c.dessert_board;
       const override = boardOverrides[c.id];
       const existing = remote && override
-        ? ((Date.parse(override.updated_at ?? "") || 0) > (Date.parse(remote.updated_at ?? "") || 0)
-            ? override : remote)
-        : remote ?? override ?? local[c.id];
+        ? (override.pending || (Date.parse(override.board.updated_at ?? "") || 0) >= (Date.parse(remote.updated_at ?? "") || 0)
+            ? override.board : remote)
+        : remote ?? override?.board ?? local[c.id];
       const { board, needsMigration } = prepareDessertBoard(
-        c.id, existing, menuReady ? menuItems : [], Boolean(c.celebraciones?.trim())
+        c.id, existing, menuItems, Boolean(c.celebraciones?.trim()), menuReady
       );
       merged[c.id] = board;
       if (needsMigration) cleanup[c.id] = board;
@@ -218,7 +226,7 @@ export function PostresView({
   const changesByComanda = useMemo(() => {
     const result: Record<string, Record<string, string>> = {};
     for (const comanda of comandas) {
-      result[comanda.id] = getRecordedDessertChanges(comanda, menuItems);
+      result[comanda.id] = getRecordedDessertChanges(comanda, getMenuDesserts(menuItems));
     }
     return result;
   }, [comandas, menuItems]);
@@ -229,46 +237,87 @@ export function PostresView({
       .map((name) => name.trim())
   ))].sort((a, b) => a.localeCompare(b, "es")), [boards, comandas]);
 
-  const persistBoard = useCallback(async (comandaId: string, nextBoard: DessertBoardState): Promise<boolean> => {
-    if (savingBoards.current.has(comandaId)) {
-      onNotify("info", "Espera a que termine el guardado de esta mesa.");
-      return false;
+  const persistBoard = useCallback((comandaId: string, change: BoardChange): Promise<boolean> => {
+    const comanda = comandas.find((item) => item.id === comandaId);
+    const board = boards[comandaId];
+    if (!comanda || !board) {
+      onNotify("error", "No se encontró el tablero de esta mesa.");
+      return Promise.resolve(false);
     }
-    savingBoards.current.add(comandaId);
-    const dateVal =
-      comandas.find((c) => c.id === comandaId)?.fecha ||
-      comandas.find((c) => c.id === comandaId)?.service_date ||
-      fecha;
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 15000);
+    const dateVal = comanda.fecha || comanda.service_date || fecha;
+    const hasCelebration = Boolean(comanda.celebraciones?.trim());
+    const queueKey = `${dateVal}:${comandaId}`;
+    const queue = boardQueues.current[queueKey] ?? { base: board, pending: [], running: false };
+    boardQueues.current[queueKey] = queue;
 
-    try {
-      const { data, error } = await supabase.rpc("save_dessert_board", {
-        p_fecha: dateVal,
-        p_reserva_id: comandaId,
-        p_board: nextBoard,
-        p_expected_updated_at: boards[comandaId]?.updated_at ?? null,
-      }).abortSignal(controller.signal);
-      if (error) {
-        onNotify("error", controller.signal.aborted
-          ? "El guardado tardó demasiado. Actualiza y verifica el tablero antes de reintentar."
-          : `No se guardó el tablero: ${error.message}`);
-        return false;
-      }
-      const saved = data as DessertBoardState;
-      setBoardOverrides((prev) => ({ ...prev, [comandaId]: saved }));
-      writeLocalBoard(dateVal, comandaId, saved);
-      return true;
-    } catch (error) {
-      onNotify("error", controller.signal.aborted
-        ? "El guardado tardó demasiado. Actualiza y verifica el tablero antes de reintentar."
-        : `No se guardó el tablero: ${error instanceof Error ? error.message : "Error inesperado."}`);
-      return false;
-    } finally {
-      window.clearTimeout(timeout);
-      savingBoards.current.delete(comandaId);
+    function showPending() {
+      const next = queue.pending.reduce((current, operation) => operation.change(current), queue.base);
+      setBoardOverrides((prev) => ({ ...prev, [comandaId]: { board: next, pending: queue.pending.length > 0 } }));
     }
-  }, [boards, comandas, fecha, onNotify, supabase]);
+
+    async function drain() {
+      queue.running = true;
+      while (queue.pending.length > 0) {
+        const operation = queue.pending[0];
+        let success = false;
+        const controller = new AbortController();
+        const timeout = window.setTimeout(() => controller.abort(), 15000);
+        try {
+          for (let attempt = 0; attempt < 3; attempt++) {
+            const nextBoard = operation.change(queue.base);
+            const timerChanged = nextBoard.dishes.some((dish) =>
+              dish.estado !== "pendiente" &&
+              dish.estado !== (queue.base.dishes.find((previous) => previous.id === dish.id)?.estado ?? "pendiente")
+            );
+            const { data, error } = await supabase.rpc("save_dessert_board", {
+              p_fecha: dateVal,
+              p_reserva_id: comandaId,
+              p_board: nextBoard,
+              p_expected_updated_at: queue.base.updated_at ?? null,
+            }).abortSignal(controller.signal);
+            if (!error) {
+              if (!data || !Array.isArray(data.dishes)) throw new Error("El servidor devolvió un tablero inválido.");
+              queue.base = data as DessertBoardState;
+              writeLocalBoard(dateVal, comandaId, queue.base);
+              if (timerChanged) void refreshTimers();
+              success = true;
+              break;
+            }
+            if (error.code !== "40001" || attempt === 2) throw new Error(error.message || "Error de comunicación con el servidor.");
+            const latest = await supabase.from("shift_comandas").select("dessert_board,comandas")
+              .or(`fecha.eq.${dateVal},service_date.eq.${dateVal}`).abortSignal(controller.signal).maybeSingle();
+            if (latest.error) throw new Error(latest.error.message);
+            if (!latest.data) throw new Error("No se encontró el turno para actualizar el tablero.");
+            const aggregate = latest.data.dessert_board as Record<string, DessertBoardState> | null;
+            const nested = Array.isArray(latest.data.comandas)
+              ? (latest.data.comandas as ShiftComanda[]).find((item) => item.id === comandaId)?.dessert_board
+              : null;
+            queue.base = prepareDessertBoard(
+              comandaId, aggregate?.[comandaId] ?? nested, menuItems,
+              hasCelebration, menuReady
+            ).board;
+          }
+        } catch (error) {
+          onNotify("error", controller.signal.aborted
+            ? "El guardado tardó demasiado. Actualiza y verifica el tablero antes de reintentar."
+            : `No se guardó el tablero: ${error instanceof Error ? error.message : "Error inesperado."}`);
+        } finally {
+          window.clearTimeout(timeout);
+        }
+        queue.pending.shift();
+        showPending();
+        operation.resolve(success);
+      }
+      queue.running = false;
+      delete boardQueues.current[queueKey];
+    }
+
+    return new Promise((resolve) => {
+      queue.pending.push({ change, resolve });
+      showPending();
+      if (!queue.running) void drain();
+    });
+  }, [boards, comandas, fecha, menuItems, menuReady, onNotify, refreshTimers, supabase]);
 
   useEffect(() => {
     if (!canEditModule) return;
@@ -276,29 +325,32 @@ export function PostresView({
       const key = JSON.stringify([fecha, comandaId, board.updated_at, board.dishes]);
       if (attemptedMigration.current.has(key)) continue;
       attemptedMigration.current.add(key);
-      void persistBoard(comandaId, board);
+      const comanda = comandas.find((item) => item.id === comandaId);
+      void persistBoard(comandaId, (current) => prepareDessertBoard(
+        comandaId, current, menuItems, Boolean(comanda?.celebraciones?.trim()), menuReady
+      ).board);
     }
-  }, [canEditModule, migrationBoards, fecha, persistBoard]);
+  }, [canEditModule, comandas, migrationBoards, fecha, menuItems, menuReady, persistBoard]);
 
   function cycleDishStatus(comandaId: string, dishId: string) {
-    const board = boards[comandaId];
+    const comanda = comandas.find((item) => item.id === comandaId);
+    const queue = boardQueues.current[`${comanda?.fecha || comanda?.service_date || fecha}:${comandaId}`];
+    const board = queue ? queue.pending.reduce((current, operation) => operation.change(current), queue.base) : boards[comandaId];
     if (!board) return;
-    const nextDishes = board.dishes.map((dish) => {
-      if (dish.id !== dishId) return dish;
-      const nextEstado: DessertItemStatus =
-        dish.estado === "pendiente"
-          ? "en_preparacion"
-          : dish.estado === "en_preparacion"
-            ? "listo"
-            : "pendiente";
-      return {
-        ...dish,
-        estado: nextEstado,
-        listo_hora:
-          nextEstado === "listo" ? getCancunTimeNow() : null,
-      };
-    });
-    void persistBoard(comandaId, { ...board, dishes: nextDishes });
+    const selected = board.dishes.find((dish) => dish.id === dishId);
+    if (!selected) {
+      onNotify("error", "No se encontró el postre de esta mesa.");
+      return;
+    }
+    const nextEstado: DessertItemStatus = selected.estado === "pendiente"
+      ? "en_preparacion" : selected.estado === "en_preparacion" ? "listo" : "pendiente";
+    const hora = nextEstado === "listo" ? getCancunTimeNow() : null;
+    void persistBoard(comandaId, (current) => ({
+      ...current,
+      dishes: current.dishes.map((dish) =>
+        dish.id === dishId || (selected.menu_item_id && dish.menu_item_id === selected.menu_item_id) || dish.nombre === selected.nombre
+          ? { ...dish, estado: nextEstado, listo_hora: hora } : dish),
+    }));
   }
 
   async function updateInlineField(
@@ -321,18 +373,16 @@ export function PostresView({
     if (!board) return;
 
     const hora = targetStatus === "listo" ? getCancunTimeNow() : null;
-    const nextDishes = board.dishes.map((d) => {
-      if (d.id !== dishId) return d;
-      const nextEstado: DessertItemStatus =
-        d.estado === targetStatus ? "pendiente" : targetStatus;
-      return {
-        ...d,
-        estado: nextEstado,
-        listo_hora: nextEstado === "listo" ? hora ?? getCancunTimeNow() : null,
-      };
-    });
+    const selected = board.dishes.find((dish) => dish.id === dishId);
+    if (!selected) return;
+    const nextEstado: DessertItemStatus = selected.estado === targetStatus ? "pendiente" : targetStatus;
 
-    void persistBoard(comandaId, { ...board, dishes: nextDishes });
+    void persistBoard(comandaId, (current) => ({
+      ...current,
+      dishes: current.dishes.map((dish) => dish.id === dishId
+        ? { ...dish, estado: nextEstado, listo_hora: nextEstado === "listo" ? hora : null }
+        : dish),
+    }));
   }
 
   function toggleWholeTable(comandaId: string, targetStatus: DessertItemStatus) {
@@ -349,7 +399,10 @@ export function PostresView({
       listo_hora: hora,
     }));
 
-    void persistBoard(comandaId, { ...board, dishes: nextDishes });
+    void persistBoard(comandaId, (current) => ({
+      ...current,
+      dishes: current.dishes.map((dish) => nextDishes.find((next) => next.id === dish.id) ?? dish),
+    }));
   }
 
   function handleAddDish(comandaId: string) {
@@ -368,7 +421,7 @@ export function PostresView({
       },
     ];
     setNewDishTextByComanda((prev) => ({ ...prev, [comandaId]: "" }));
-    void persistBoard(comandaId, { ...board, dishes: nextDishes });
+    void persistBoard(comandaId, (current) => ({ ...current, dishes: [...current.dishes, nextDishes[nextDishes.length - 1]] }));
   }
 
   function startEditing(comanda: ShiftComanda) {
@@ -462,6 +515,11 @@ export function PostresView({
 
   return (
     <div className="space-y-4">
+      {!canEditModule && (
+        <p role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          Postres está en modo de solo lectura. Solicita permiso de edición para cambiar los estados.
+        </p>
+      )}
       {/* Encabezado y botón de PDF OpenTable */}
       <div className="rounded-3xl border border-[#E7E5DE] bg-white p-5 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -621,7 +679,7 @@ export function PostresView({
                   </div>
                   {board && <div className="mt-2">
                     <DessertServerField name={board.server_name ?? comanda.mesero ?? ""} guest={surname}
-                      suggestions={serverSuggestions} onSave={(name) => persistBoard(comanda.id, { ...board, server_name: name })} />
+                      suggestions={serverSuggestions} onSave={(name) => persistBoard(comanda.id, (current) => ({ ...current, server_name: name }))} />
                   </div>}
                   <div className="mt-1"><TableTimerControls reservationId={comanda.id} /></div>
                   {dishes.length === 0 ? (
@@ -725,7 +783,7 @@ export function PostresView({
                         )}
                       </div>
                       {board && <DessertServerField name={board.server_name ?? comanda.mesero ?? ""} guest={shortName}
-                        suggestions={serverSuggestions} onSave={(name) => persistBoard(comanda.id, { ...board, server_name: name })} />}
+                        suggestions={serverSuggestions} onSave={(name) => persistBoard(comanda.id, (current) => ({ ...current, server_name: name }))} />}
                       <TableTimerControls reservationId={comanda.id} />
                     </div>
 
