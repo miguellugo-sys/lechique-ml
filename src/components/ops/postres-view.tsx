@@ -630,7 +630,7 @@ export function PostresView({
                       suggestions={serverSuggestions} onSave={(name) => persistBoard(comanda.id, { ...board, server_name: name })} />
                   </div>}
                   <div className="mt-1"><TableTimerControls reservationId={comanda.id} /></div>
-                  <div className="mt-1.5 flex flex-wrap gap-1.5 pb-0.5">
+                  <div role="region" aria-label={`Postres de ${surname}`} tabIndex={0} className="mt-1.5 flex min-w-0 gap-1.5 overflow-x-auto scroll-smooth pb-1">
                     {dishes.map((dish) => {
                       const working = dish.estado === "en_preparacion";
                       const ready = dish.estado === "listo";
@@ -638,23 +638,23 @@ export function PostresView({
                         allergyAnalysis.sweetAffected &&
                         /buñuelo|marquesita|pastel|donita|cítrico|citrico|plátano|platano|tonka|trufa/i.test(dish.nombre);
                       return (
-                        <span key={dish.id} className="flex flex-col items-center gap-1">
+                        <span key={dish.id} className="flex w-36 shrink-0 flex-col items-center gap-1 sm:w-44">
                           <button
                             type="button"
                             title={dish.nombre}
                             onClick={() => cycleDishStatus(comanda.id, dish.id)}
-                            className={`touch-manipulation relative min-h-11 min-w-[72px] rounded-lg border px-2 text-[10px] font-semibold ${
+                            className={`touch-manipulation relative min-h-11 w-full rounded-lg border px-2 py-1.5 text-xs font-semibold whitespace-normal leading-tight [overflow-wrap:anywhere] ${
                               ready
                                 ? "border-emerald-500 bg-emerald-500 text-white"
                                 : working
                                   ? "border-amber-400 bg-amber-100 text-amber-900"
                                   : needsAdjustment
                                     ? "border-rose-300 bg-rose-50 text-rose-700"
-                                    : "border-[#E7E5DE] bg-[#FAF9F5] text-[#3F3F46]"
+                                    : "border-[#D6D3C9] bg-[#F6F5F0] text-[#18181B]"
                             }`}
                           >
                             {ready ? "✓ " : ""}
-                            {dish.nombre.length > 12 ? `${dish.nombre.slice(0, 11)}…` : dish.nombre}
+                            {dish.nombre}
                             {needsAdjustment && !ready && (
                               <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-rose-600" />
                             )}
@@ -808,7 +808,7 @@ export function PostresView({
                         : "+ Celeb"}
                     </button>
 
-                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <div role="region" aria-label={`Postres de ${shortName}`} tabIndex={0} className="flex min-w-0 items-start gap-1.5 overflow-x-auto scroll-smooth pb-1">
                       {dishes.map((dish) => {
                         const working = dish.estado === "en_preparacion";
                         const ready = dish.estado === "listo";
@@ -817,31 +817,24 @@ export function PostresView({
                           /buñuelo|marquesita|pastel|donita|citrico|platano|tonka|trufa/i.test(
                             dish.nombre
                           );
-                        const needsCelebration =
-                          /pastel|celebr/i.test(dish.nombre) &&
-                          !celebrationShort;
                         return (
-                          <span key={dish.id} className="flex flex-col items-center gap-1">
+                          <span key={dish.id} className="flex w-44 shrink-0 flex-col items-center gap-1">
                             <button
                               type="button"
                               title={dish.nombre}
                               onClick={() => cycleDishStatus(comanda.id, dish.id)}
-                              className={`relative min-h-11 rounded-lg border px-2 text-[10px] font-semibold transition ${
+                              className={`touch-manipulation relative min-h-11 w-full rounded-lg border px-2 py-1.5 text-xs font-semibold whitespace-normal leading-tight [overflow-wrap:anywhere] transition ${
                                 ready
                                   ? "border-emerald-500 bg-emerald-500 text-white"
                                   : working
                                     ? "border-amber-400 bg-amber-100 text-amber-900"
                                     : needsAdjustment
                                     ? "border-rose-300 bg-rose-50 text-rose-700"
-                                    : needsCelebration
-                                      ? "border-[#E7E5DE] bg-[#F4F4F5] text-[#A1A1AA]"
-                                      : "border-[#E7E5DE] bg-[#FAF9F5] text-[#3F3F46]"
+                                    : "border-[#D6D3C9] bg-[#F6F5F0] text-[#18181B]"
                               }`}
                             >
                               {ready ? "✓ " : ""}
-                              {dish.nombre.length > 14
-                                ? `${dish.nombre.slice(0, 13)}…`
-                                : dish.nombre}
+                              {dish.nombre}
                               {needsAdjustment && !ready && (
                                 <span className="absolute right-0 top-0 h-1.5 w-1.5 -translate-y-1/4 translate-x-1/4 rounded-full bg-rose-600" />
                               )}
