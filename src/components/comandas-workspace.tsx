@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import {
   useCallback,
   useEffect,
@@ -24,15 +23,12 @@ import {
   DollarSign,
   FileUp,
   Loader2,
-  LogOut,
   Plus,
   Printer,
-  Shield,
   Trash2,
   UtensilsCrossed,
   X,
 } from "lucide-react";
-import { BrandLogos } from "@/components/brand-logos";
 import { EditorialFooter } from "@/components/editorial-footer";
 import {
   clearLocalComandasForDate,
@@ -61,6 +57,7 @@ import { ComandasDiaView } from "@/components/ops/comandas-dia-view";
 import { DashboardHistoricoView } from "@/components/ops/dashboard-historico-view";
 import { MenuAlergiasView } from "@/components/ops/menu-alergias-view";
 import { MobileServiceView } from "@/components/ops/mobile-service-view";
+import { NavigationSidebar } from "@/components/ops/navigation-sidebar";
 import { MondayNotes } from "@/components/ops/monday-notes";
 import { PostresView } from "@/components/ops/postres-view";
 import { ReporteCajaView } from "@/components/ops/reporte-caja-view";
@@ -68,7 +65,7 @@ import { TableTimersProvider } from "@/components/ops/table-timers";
 import { WarehouseOrdersView } from "@/components/ops/warehouse-orders-view";
 import { StockoutAlerts } from "@/components/ops/stockout-alerts";
 import { SundayOffDuty } from "@/components/ops/sunday-off-duty";
-import { OperationalRealtimeBadge, useOperationalRealtime } from "@/components/ops/operational-realtime";
+import { useOperationalRealtime } from "@/components/ops/operational-realtime";
 import { useAccessDelegation } from "@/components/ops/use-access-delegation";
 import { ACCESS_MODULES, getAccessLevel, type AccessLevel, type AccessModule } from "@/lib/accessDelegation";
 import { isSundayInCancun } from "@/lib/sundayOffDuty";
@@ -1518,93 +1515,16 @@ export function ComandasWorkspace({
 
       {/* Vista Escritorio (>= 768px) Sticky App Shell */}
       <div className="hidden md:flex h-screen w-screen overflow-hidden bg-[#F3F4F8] text-[#18181B] print:block print:h-auto print:w-auto print:overflow-visible print:bg-white">
-        {/* Sidebar Izquierdo Grafito Noche (#11131A) */}
-        <aside className="w-[216px] h-screen shrink-0 bg-[#11131A] text-white flex flex-col justify-between p-3.5 overflow-y-auto border-r border-white/10 print:hidden">
-          <div className="space-y-6">
-            {/* Logo Le Chique grande + Estrella Michelin en rojo oficial */}
-            <div className="rounded-2xl bg-[#181B24] border border-white/10 px-3.5 py-3 shadow-lg">
-              <BrandLogos variant="dark" size="sidebar" />
-            </div>
-
-            <nav className="space-y-1.5">
-              {navItems
-                .filter(
-                  (item) => moduleAccess[item.id] !== "none"
-                )
-                .map((item) => {
-                  const Icon = item.icon;
-                  const active = effectiveActiveSection === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setActiveSection(item.id)}
-                      className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-medium tracking-tight transition-all cursor-pointer ${
-                        active
-                          ? "bg-[#E11D48] text-white shadow-md shadow-[#E11D48]/25"
-                          : "text-slate-300 hover:bg-white/10 hover:text-white"
-                      }`}
-                    >
-                      <Icon className="h-4 w-4 shrink-0" />
-                      <span>{item.label}</span>
-                    </button>
-                  );
-                })}
-
-              {profile.role === "admin" && (
-                <Link
-                  href="/admin"
-                  className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-medium tracking-tight text-slate-300 hover:bg-white/10 hover:text-white transition-all"
-                >
-                  <Shield className="h-4 w-4 shrink-0" />
-                  <span>Equipo &amp; Accesos</span>
-                </Link>
-              )}
-            </nav>
-          </div>
-
-          <div className="space-y-3 pt-4 border-t border-white/10">
-            <div className="px-1">
-              <OperationalRealtimeBadge state={realtimeState} dark />
-            </div>
-            {fullAccess && (
-              <div className="flex items-center gap-2 px-2 text-[11px] font-mono text-slate-300">
-                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span>{presenceUsers.length} en vivo</span>
-              </div>
-            )}
-
-            <div className="rounded-2xl border border-white/10 bg-[#181B24] p-3 space-y-2">
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-white truncate">
-                  {profile.nombre || profile.email}
-                </p>
-                <span
-                  className={`inline-block mt-1 rounded-full border px-2.5 py-0.5 font-mono text-xs uppercase tracking-wide ${
-                    profile.role === "sous_chef"
-                      ? "bg-indigo-500/20 border-indigo-400/30 text-indigo-200"
-                      : "bg-white/10 border-white/10 text-slate-300"
-                  }`}
-                >
-                  {profile.role === "sous_chef" ? "SOUS CHEF" : profile.role}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={handleSignOut}
-                className="w-full rounded-xl border border-white/10 bg-white/5 py-1.5 font-mono text-xs uppercase tracking-wide text-slate-300 hover:text-white hover:bg-white/10 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                <span>Salir</span>
-              </button>
-            </div>
-
-            <div className="flex items-center justify-between px-2 font-mono text-xs uppercase tracking-wide text-slate-400">
-              <span>Le Chique</span>
-              <span className="font-semibold text-white">by ML</span>
-            </div>
-          </div>
-        </aside>
+        <NavigationSidebar
+          items={navItems.filter((item) => moduleAccess[item.id] !== "none")}
+          activeSection={effectiveActiveSection}
+          onSelect={setActiveSection}
+          profile={profile}
+          realtimeState={realtimeState}
+          presenceCount={fullAccess ? presenceUsers.length : null}
+          onSignOut={handleSignOut}
+          onNotify={notify}
+        />
 
         {/* Contenedor derecho fijo */}
         <div className="flex-1 flex flex-col h-screen overflow-hidden min-w-0 print:h-auto print:overflow-visible">
@@ -1777,7 +1697,7 @@ export function ComandasWorkspace({
           </header>
 
           {/* Área de contenido con scroll exclusivo */}
-          <main className="flex-1 overflow-y-auto p-4 flex flex-col gap-3.5 print:overflow-visible print:p-0">
+          <main className="flex-1 min-w-0 overflow-y-auto p-4 flex flex-col gap-3.5 print:overflow-visible print:p-0">
             {feedback && (
               <div
                 className={`rounded-2xl px-4 py-3 border flex items-center justify-between text-xs print:hidden ${

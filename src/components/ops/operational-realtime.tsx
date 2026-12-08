@@ -48,13 +48,13 @@ export function useOperationalRealtime(userId: string) {
   return state;
 }
 
-export function OperationalRealtimeBadge({ state, dark = false }: { state: ConnectionState; dark?: boolean }) {
+export function OperationalRealtimeBadge({ state, dark = false, compact = false }: { state: ConnectionState; dark?: boolean; compact?: boolean }) {
   const text = state === "connected" ? "En vivo" : state === "connecting" ? "Conectando" : "Sin conexión";
   const colors = state === "connected"
     ? dark ? "border-emerald-300/20 bg-emerald-400/10 text-emerald-200" : "border-emerald-200 bg-emerald-50 text-emerald-800"
     : dark ? "border-amber-300/20 bg-amber-400/10 text-amber-100" : "border-amber-200 bg-amber-50 text-amber-800";
-  return <span aria-live="polite" className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-1 font-mono text-[10px] uppercase tracking-wide ${colors}`}>
+  return <span aria-live="polite" title={text} className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-1 font-mono text-[10px] uppercase tracking-wide ${colors}`}>
     <span className={`h-1.5 w-1.5 rounded-full ${state === "connected" ? "animate-pulse bg-emerald-500" : "bg-amber-500"}`} />
-    {text}
+    <span className={compact ? "sr-only" : undefined}>{text}</span>
   </span>;
 }

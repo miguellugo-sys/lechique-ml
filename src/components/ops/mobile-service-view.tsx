@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   BarChart3,
@@ -137,6 +137,7 @@ export function MobileServiceView({
 
   const [tab, setTab] = useState<MobileTab>("servicio");
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const drawerRef = useRef<HTMLElement>(null);
   const [filter, setFilter] = useState<MobileFilter>("todas");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [gestionView, setGestionView] = useState<GestionSubView>("menu_list");
@@ -144,6 +145,32 @@ export function MobileServiceView({
     ? tab
     : (Object.keys(MOBILE_ACCESS_MODULE) as MobileTab[])
       .find((candidate) => moduleAccess[MOBILE_ACCESS_MODULE[candidate]] !== "none") ?? tab;
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const previous = document.activeElement;
+    drawerRef.current?.focus();
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setDrawerOpen(false);
+      if (event.key !== "Tab" || !drawerRef.current) return;
+      const controls = drawerRef.current.querySelectorAll<HTMLElement>("button:not(:disabled), a[href]");
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (!first || !last) return;
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === drawerRef.current)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      if (previous instanceof HTMLElement) previous.focus();
+    };
+  }, [drawerOpen]);
 
   const activeMenu = useMemo(
     () =>
@@ -223,8 +250,10 @@ export function MobileServiceView({
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
-            className="touch-manipulation flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#E7E5DE] bg-white"
+            className="touch-manipulation flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#E7E5DE] bg-white"
             aria-label="Abrir menú"
+            aria-expanded={drawerOpen}
+            aria-controls="mobile-navigation"
           >
             <Menu className="h-5 w-5" />
           </button>
@@ -287,32 +316,38 @@ export function MobileServiceView({
         </div>
       </header>
 
-      {drawerOpen && (
-        <div className="fixed inset-0 z-50 md:hidden">
+        <div aria-hidden={!drawerOpen} inert={!drawerOpen}
+          className={`fixed inset-0 z-50 md:hidden ${drawerOpen ? "" : "pointer-events-none"}`}>
           <button
             type="button"
             aria-label="Cerrar menú"
             onClick={() => setDrawerOpen(false)}
-            className="absolute inset-0 bg-black/35"
+            className={`absolute inset-0 bg-black/35 transition-opacity duration-200 ${drawerOpen ? "opacity-100" : "opacity-0"}`}
           />
           <aside
-            className="absolute left-0 top-0 h-full w-[82%] max-w-[320px] bg-[#11131A] p-4 text-white"
+            id="mobile-navigation"
+            ref={drawerRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Navegación principal"
+            tabIndex={-1}
+            className={`fixed inset-y-0 left-0 z-50 w-[82%] max-w-[320px] overflow-y-auto bg-[#141413] p-4 text-white transition-transform duration-200 motion-reduce:transition-none ${drawerOpen ? "translate-x-0" : "-translate-x-full"}`}
             style={{ paddingTop: "calc(env(safe-area-inset-top) + 16px)", paddingBottom: "calc(env(safe-area-inset-bottom) + 16px)" }}
           >
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <BrandLogos variant="dark" />
-              <button type="button" onClick={() => setDrawerOpen(false)} className="touch-manipulation flex h-10 w-10 items-center justify-center rounded-xl border border-white/10">
+              <button type="button" onClick={() => setDrawerOpen(false)} aria-label="Cerrar menú" className="touch-manipulation flex h-11 w-11 items-center justify-center rounded-xl border border-white/10">
                 <X className="h-5 w-5" />
               </button>
             </div>
             <nav className="mt-4 space-y-2">
               {[
-                { id: "servicio" as MobileTab, label: "Comandas", icon: UtensilsCrossed },
+                { id: "servicio" as MobileTab, label: "Pase & Comandas", icon: UtensilsCrossed },
                 { id: "postres" as MobileTab, label: "Postres", icon: CakeSlice },
                 { id: "caja" as MobileTab, label: "Caja", icon: DollarSign },
                 { id: "cierre" as MobileTab, label: "Cierre", icon: ClipboardCheck },
                 { id: "historico" as MobileTab, label: "Histórico", icon: BarChart3 },
-                { id: "gestion" as MobileTab, label: "Más / Gestión", icon: Settings },
+                { id: "gestion" as MobileTab, label: "Ingeniería de Menú", icon: Settings },
                 { id: "pedidos" as MobileTab, label: "Pedidos", icon: Boxes },
               ].filter((item) => moduleAccess[MOBILE_ACCESS_MODULE[item.id]] !== "none").map((item) => {
                 const Icon = item.icon;
@@ -322,8 +357,10 @@ export function MobileServiceView({
                     type="button"
                     onClick={() => {
                       setTab(item.id);
+                      if (item.id === "gestion") setGestionView("menu_alergias");
                       setDrawerOpen(false);
                     }}
+                    aria-current={effectiveTab === item.id ? "page" : undefined}
                     className="touch-manipulation flex h-12 w-full items-center gap-3 rounded-xl border border-white/10 bg-white/5 px-3 text-left text-sm font-semibold"
                   >
                     <Icon className="h-5 w-5" />
@@ -332,17 +369,16 @@ export function MobileServiceView({
                 );
               })}
               {profile.role === "admin" && (
-                <Link href="/admin" className="touch-manipulation flex h-12 w-full items-center gap-3 rounded-xl border border-white/10 bg-white/5 px-3 text-sm font-semibold">
+                <Link href="/admin" onClick={() => setDrawerOpen(false)} className="touch-manipulation flex h-12 w-full items-center gap-3 rounded-xl border border-white/10 bg-white/5 px-3 text-sm font-semibold">
                   <Shield className="h-5 w-5" /> Equipo & Accesos
                 </Link>
               )}
             </nav>
-            <button type="button" onClick={() => void onSignOut()} className="touch-manipulation absolute bottom-[calc(env(safe-area-inset-bottom)+16px)] left-4 right-4 flex h-12 items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/10 font-mono text-xs uppercase">
+            <button type="button" onClick={() => void onSignOut()} className="touch-manipulation mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/10 font-mono text-xs uppercase">
               <LogOut className="h-4 w-4" /> SALIR
             </button>
           </aside>
         </div>
-      )}
 
       {/* Pill de Menú Evento activo */}
       {activeEventMenu && (
@@ -357,7 +393,7 @@ export function MobileServiceView({
       )}
 
       {/* Contenido por Tab móvil */}
-      <main className="flex-1 p-3.5 space-y-4">
+      <main className="flex-1 min-w-0 p-3.5 space-y-4">
         {effectiveTab === "pedidos" && moduleAccess.pedidos !== "none" && (
           <fieldset disabled={moduleAccess.pedidos !== "edit"} className="min-w-0 border-0 p-0">
             <WarehouseOrdersView profile={profile} fecha={fecha} />

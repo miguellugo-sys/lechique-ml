@@ -69,6 +69,14 @@ Aplica también `supabase/migrations/20261207030000_dessert_timer_final_course.s
 después de la migración de delegación de accesos: restaura las marcas de
 postres y finaliza el cronómetro automáticamente solo al servir Bombones & Ocultos.
 
+## Navegación adaptable
+
+En móvil, el botón de menú abre un panel que se cierra al elegir una vista o
+tocar fuera. En tabletas de 768 a 1180 px, la barra lateral inicia compacta;
+en pantallas mayores inicia expandida. El control de la barra permite cambiar
+su tamaño y guarda la elección en `lechique_sidebar_collapsed` en el dispositivo,
+por lo que una preferencia guardada prevalece sobre el tamaño predeterminado.
+
 ## Asistente flotante
 
 Arrastra el asa del asistente para colocarlo dentro de la pantalla; la posición
