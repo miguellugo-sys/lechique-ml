@@ -626,7 +626,7 @@ export function PostresView({
                       suggestions={serverSuggestions} onSave={(name) => persistBoard(comanda.id, { ...board, server_name: name })} />
                   </div>}
                   <div className="mt-1"><TableTimerControls reservationId={comanda.id} /></div>
-                  <div role="region" aria-label={`Postres de ${surname}`} tabIndex={0} className="mt-1.5 flex min-w-0 gap-1.5 overflow-x-auto scroll-smooth pb-1">
+                  <div role="region" aria-label={`Postres de ${surname}`} tabIndex={0} className="mt-1.5 flex w-fit max-w-full min-w-0 gap-1.5 overflow-x-auto scroll-smooth pb-1">
                     {dishes.map((dish) => {
                       const working = dish.estado === "en_preparacion";
                       const ready = dish.estado === "listo";
@@ -634,7 +634,7 @@ export function PostresView({
                         allergyAnalysis.sweetAffected &&
                         /buñuelo|marquesita|pastel|donita|cítrico|citrico|plátano|platano|tonka|trufa/i.test(dish.nombre);
                       return (
-                        <span key={dish.id} className="flex w-36 shrink-0 flex-col items-center gap-1 sm:w-44">
+                        <span key={dish.id} className="flex w-max max-w-36 shrink-0 flex-col items-center gap-1 sm:max-w-44">
                           <button
                             type="button"
                             title={dish.nombre}
@@ -804,7 +804,7 @@ export function PostresView({
                         : "+ Celeb"}
                     </button>
 
-                    <div role="region" aria-label={`Postres de ${shortName}`} tabIndex={0} className="flex min-w-0 items-start gap-1.5 overflow-x-auto scroll-smooth pb-1">
+                    <div role="region" aria-label={`Postres de ${shortName}`} tabIndex={0} className="flex w-fit max-w-full min-w-0 items-start gap-1.5 overflow-x-auto scroll-smooth pb-1">
                       {dishes.map((dish) => {
                         const working = dish.estado === "en_preparacion";
                         const ready = dish.estado === "listo";
@@ -814,7 +814,7 @@ export function PostresView({
                             dish.nombre
                           );
                         return (
-                          <span key={dish.id} className="flex w-44 shrink-0 flex-col items-center gap-1">
+                          <span key={dish.id} className="flex w-max max-w-44 shrink-0 flex-col items-center gap-1">
                             <button
                               type="button"
                               title={dish.nombre}
