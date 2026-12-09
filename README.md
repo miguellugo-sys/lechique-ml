@@ -158,6 +158,12 @@ consultar Pedidos después del vencimiento y registra la medianoche siguiente
 en America/Cancun; la restricción de acceso no depende de ese campo ni de un
 trabajo programado.
 
+Si una columna opcional no existe o PostgREST no la reconoce, Pedidos muestra
+el mensaje original y carga las columnas disponibles; importes desconocidos
+quedan pendientes. La fecha de surtido sigue siendo necesaria para filtrar
+activos y archivados. Las escrituras no omiten columnas para aparentar éxito:
+requieren las migraciones completas, incluidas sus funciones, triggers y RLS.
+
 El importe solicitado es cantidad solicitada por precio unitario; el recibido
 usa la cantidad solicitada para entregas completas, la cantidad recibida para
 parciales y cero para insumos pendientes o sin existencia. Si faltan datos

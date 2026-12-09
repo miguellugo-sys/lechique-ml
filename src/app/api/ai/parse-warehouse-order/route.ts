@@ -88,8 +88,7 @@ Para una requisición no SAP también extrae los insumos legibles; omite valores
     const parsedOrder = normalizeRequisition(rows, "document_total" in parsed ? parsed.document_total : null);
 
     const schema = await supabase.from("warehouse_order_items").select("material_code,segment").limit(1);
-    if (schema.error) throw new Error(schema.error.code === "42703" || schema.error.code === "PGRST204"
-      ? "Falta aplicar supabase/pedidos-sap-cierre.sql." : schema.error.message);
+    if (schema.error) throw new Error(schema.error.message);
     const extension = image.type === "image/png" ? "png" : image.type === "image/webp" ? "webp" : "jpg";
     const path = `${user.id}/${crypto.randomUUID()}.${extension}`;
     const upload = await supabase.storage.from("warehouse-orders").upload(path, bytes, { contentType: image.type });
@@ -99,9 +98,7 @@ Para una requisición no SAP también extrae los insumos legibles; omite valores
     });
     if (created.error) {
       const cleanup = await supabase.storage.from("warehouse-orders").remove([path]);
-      const message = created.error.code === "PGRST202" || created.error.code === "42883" || created.error.code === "42703"
-        ? "Falta aplicar supabase/pedidos-sap-cierre.sql." : created.error.message;
-      throw new Error(`No se pudo crear el pedido: ${message}${cleanup.error ? `; no se pudo retirar la foto: ${cleanup.error.message}` : ""}`);
+      throw new Error(`No se pudo crear el pedido: ${created.error.message}${cleanup.error ? `; no se pudo retirar la foto: ${cleanup.error.message}` : ""}`);
     }
     return NextResponse.json({ order_id: created.data, items: parsedOrder.items, total_validated: parsedOrder.totalValidated });
   } catch (error) {

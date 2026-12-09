@@ -6,13 +6,22 @@ import { getSupabaseClient } from "@/lib/supabase";
 import { formatCancunDateTime } from "@/lib/loginLogs";
 import { getTodayInTimeZone } from "@/lib/timezone";
 import { collectHistoryPages } from "@/lib/historyPagination";
+import { createOptionalColumnSelector, missingOptionalColumn } from "@/lib/warehouseOptionalColumns";
 
 type Order = {
-  id: string; order_date: string; loaded_date: string; delivery_date: string | null;
-  coverage_start: string | null; coverage_end: string | null; coverage_days: number;
+  id: string; order_date: string; loaded_date: string | null; delivery_date: string | null;
+  coverage_start: string | null; coverage_end: string | null; coverage_days: number | null;
   order_total_amount: number | null; delivered_total_amount: number | null;
   photo_path: string; created_at: string; title: string; area: string; notes: string;
 };
+type OrderRow = Omit<Order, "loaded_date" | "coverage_start" | "coverage_end" | "coverage_days" | "order_total_amount" | "delivered_total_amount" | "title" | "area" | "notes">
+  & Partial<Pick<Order, "loaded_date" | "coverage_start" | "coverage_end" | "coverage_days" | "order_total_amount" | "delivered_total_amount" | "title" | "area" | "notes">>;
+type ItemRow = Omit<Item, "partial_note" | "unit_price" | "line_total" | "material_code" | "segment" | "received_qty" | "status_note" | "checked_by_name" | "checked_at">
+  & Partial<Pick<Item, "partial_note" | "unit_price" | "line_total" | "material_code" | "segment" | "received_qty" | "status_note" | "checked_by_name" | "checked_at">>;
+const orderRequired = ["id", "order_date", "delivery_date", "photo_path", "created_at"];
+const orderOptional = ["loaded_date", "coverage_start", "coverage_end", "coverage_days", "order_total_amount", "delivered_total_amount", "title", "area", "notes"];
+const itemRequired = ["id", "order_id", "product_name", "requested_qty", "unit", "status"];
+const itemOptional = ["partial_note", "unit_price", "line_total", "material_code", "segment", "received_qty", "status_note", "checked_by_name", "checked_at"];
 type Item = {
   id: string; order_id: string; product_name: string; requested_qty: number | null;
   unit: string; status: "PENDIENTE" | "ENTREGADO" | "SIN_EXISTENCIA" | "PARCIAL";
@@ -38,6 +47,7 @@ export function WarehouseOrdersView({ canEdit, isAdmin }: { canEdit: boolean; is
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [connectionError, setConnectionError] = useState("");
+  const [schemaWarning, setSchemaWarning] = useState("");
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [orderId, setOrderId] = useState("");
@@ -67,22 +77,27 @@ export function WarehouseOrdersView({ canEdit, isAdmin }: { canEdit: boolean; is
 
   const refresh = useCallback(async () => {
     const request = ++requestId.current;
+    const warnings = new Set<string>();
+    const orderSelector = createOptionalColumnSelector(orderRequired, orderOptional);
+    const itemSelector = createOptionalColumnSelector(itemRequired, itemOptional);
     const archiveResult = await supabase.rpc("archive_expired_warehouse_orders");
-    if (archiveResult.error) throw new Error(archiveResult.error.code === "PGRST202" || archiveResult.error.code === "42883"
-      ? "Falta aplicar supabase/pedidos-cobertura-importes.sql." : archiveResult.error.message);
-    const nextOrders = await collectHistoryPages<Order>(async (offset, pageSize) => {
+    if (archiveResult.error) {
+      const { code, message } = archiveResult.error;
+      const missingFunction = (code === "PGRST202" || code === "42883") && message.includes("archive_expired_warehouse_orders");
+      const missingColumn = missingOptionalColumn(archiveResult.error, [...orderOptional, ...itemOptional, "archived_at"]);
+      if (!missingFunction && !missingColumn) throw new Error(message);
+      warnings.add(message);
+    }
+    const nextOrders = await collectHistoryPages<OrderRow>(async (offset, pageSize) => {
       if (request !== requestId.current) return [];
-      const query = supabase.from("warehouse_orders")
-        .select("id,order_date,loaded_date,delivery_date,coverage_start,coverage_end,coverage_days,order_total_amount,delivered_total_amount,photo_path,created_at,title,area,notes")
-        .order("created_at").order("id").range(offset, offset + pageSize - 1);
-      const result = archived && isAdmin
-        ? await query.lt("delivery_date", today)
-        : await query.or(`delivery_date.is.null,delivery_date.gte.${today}`);
-      if (result.error) {
-        throw new Error(result.error.code === "42703" || result.error.code === "PGRST204"
-          ? "Falta aplicar supabase/pedidos-cobertura-importes.sql." : result.error.message);
-      }
-      return result.data as Order[];
+      return orderSelector.read<OrderRow[]>(async (columns) => {
+        const query = supabase.from("warehouse_orders").select(columns)
+          .order("created_at").order("id").range(offset, offset + pageSize - 1);
+        const result = archived && isAdmin
+          ? await query.lt("delivery_date", today)
+          : await query.or(`delivery_date.is.null,delivery_date.gte.${today}`);
+        return { data: result.data as OrderRow[] | null, error: result.error };
+      });
     });
     if (request !== requestId.current) return;
     const nextItems: Item[] = [];
@@ -90,16 +105,28 @@ export function WarehouseOrdersView({ canEdit, isAdmin }: { canEdit: boolean; is
       const ids = nextOrders.slice(index, index + 100).map((order) => order.id);
       const pageItems = await collectHistoryPages<Item>(async (offset, pageSize) => {
         if (request !== requestId.current) return [];
-        const result = await supabase.from("warehouse_order_items").select("*").in("order_id", ids)
-          .order("created_at").order("id").range(offset, offset + pageSize - 1);
-        if (result.error) throw new Error(result.error.message);
-        return result.data as Item[];
+        const rows = await itemSelector.read<ItemRow[]>(async (columns) => {
+          const result = await supabase.from("warehouse_order_items").select(columns).in("order_id", ids)
+            .order("created_at").order("id").range(offset, offset + pageSize - 1);
+          return { data: result.data as ItemRow[] | null, error: result.error };
+        });
+        return rows.map((item): Item => ({
+          ...item, partial_note: item.partial_note ?? null, unit_price: item.unit_price ?? null, line_total: item.line_total ?? null,
+          material_code: item.material_code ?? null, segment: item.segment ?? null, received_qty: item.received_qty ?? null,
+          status_note: item.status_note ?? item.partial_note ?? null, checked_by_name: item.checked_by_name ?? null, checked_at: item.checked_at ?? null,
+        }));
       });
       if (request !== requestId.current) return;
       nextItems.push(...pageItems);
     }
-    setOrders(nextOrders);
+    setOrders(nextOrders.map((order): Order => ({
+      ...order, loaded_date: order.loaded_date ?? null, coverage_start: order.coverage_start ?? null, coverage_end: order.coverage_end ?? null, coverage_days: order.coverage_days ?? null,
+      order_total_amount: order.order_total_amount ?? null, delivered_total_amount: order.delivered_total_amount ?? null,
+      title: order.title ?? "", area: order.area ?? "", notes: order.notes ?? "",
+    })));
     setItems(nextItems);
+    for (const warning of [...orderSelector.warnings, ...itemSelector.warnings]) warnings.add(warning);
+    setSchemaWarning([...warnings].join(" · "));
     setError("");
   }, [archived, isAdmin, supabase, today]);
 
@@ -222,7 +249,7 @@ export function WarehouseOrdersView({ canEdit, isAdmin }: { canEdit: boolean; is
     setBusy(true); setError("");
     try {
       const result = await supabase.from("warehouse_orders").delete().eq("id", order.id).select("id").single();
-      if (result.error) throw result.error;
+      if (result.error) throw new Error(result.error.message);
       setEditingOrder(null); setOrderId(""); setEditing(null);
       await safeRefresh();
     } catch (err) {
@@ -235,7 +262,7 @@ export function WarehouseOrdersView({ canEdit, isAdmin }: { canEdit: boolean; is
     setBusy(true); setError("");
     try {
       const result = await supabase.from("warehouse_order_items").delete().eq("id", item.id).select("id").single();
-      if (result.error) throw result.error;
+      if (result.error) throw new Error(result.error.message);
       if (editing === item.id) { setEditing(null); setOrderId(""); }
       await safeRefresh();
     } catch (err) {
@@ -265,14 +292,15 @@ export function WarehouseOrdersView({ canEdit, isAdmin }: { canEdit: boolean; is
       <label className="text-sm">Días de cobertura<input type="number" min="1" step="1" inputMode="numeric" required className={inputClass} value={coverageDays} onChange={(event) => setCoverageDays(event.target.value)} /></label>
     </div>}
     {(error || connectionError) && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{error || connectionError}</p>}
+    {schemaWarning && <p role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Advertencia de esquema o archivo: {schemaWarning}</p>}
     {notice && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{notice}</p>}
-    {visibleOrders.length === 0 && <p className="rounded-xl bg-white p-4 text-sm">No hay pedidos {archived ? "archivados" : "activos"}.</p>}
+    {!error && visibleOrders.length === 0 && <p className="rounded-xl bg-white p-4 text-sm">No hay pedidos {archived ? "archivados" : "activos"}.</p>}
     {visibleOrders.map((order) => <article key={order.id} className="space-y-3 rounded-2xl border border-[#E7E5DE] bg-white p-4">
       <div className="flex items-center justify-between gap-3">
         <div><h3 className="font-bold">{order.title || "Requisición"} · {formatCancunDateTime(order.created_at)}</h3>
           {order.area && <p className="text-sm">{order.area}</p>}
-          <p className="text-sm">Cargado: {order.loaded_date} · Surtido: {order.delivery_date ?? "Pendiente de confirmar"}</p>
-          <p className="text-sm">Cobertura: {order.coverage_start && order.coverage_end ? `${order.coverage_start} al ${order.coverage_end} (${order.coverage_days} días)` : "Pendiente de fecha de surtido"}</p>
+          <p className="text-sm">Cargado: {order.loaded_date ?? "Pendiente"} · Surtido: {order.delivery_date ?? "Pendiente de confirmar"}</p>
+          <p className="text-sm">Cobertura: {order.coverage_start && order.coverage_end ? `${order.coverage_start} al ${order.coverage_end}${order.coverage_days === null ? "" : ` (${order.coverage_days} días)`}` : "Pendiente"}</p>
           <p className="text-sm">Importe solicitado: {amount(order.order_total_amount)} · Recibido: {amount(order.delivered_total_amount)}</p>
           {order.notes && <p className="whitespace-pre-wrap text-sm">{order.notes}</p>}</div>
         {order.photo_path && <a href={`/api/warehouse-photo/${encodeURIComponent(order.id)}`} target="_blank" rel="noopener noreferrer" className="shrink-0">
@@ -284,7 +312,7 @@ export function WarehouseOrdersView({ canEdit, isAdmin }: { canEdit: boolean; is
       </div>
       {canEdit && <div className="flex flex-wrap gap-2">
         <button type="button" disabled={busy} className={`${buttonClass} border border-[#E7E5DE]`} onClick={() => {
-          setEditingOrder(order.id); setOrderTitle(order.title); setOrderArea(order.area); setOrderNotes(order.notes); setOrderDate(order.loaded_date); setOrderDelivery(order.delivery_date ?? ""); setOrderCoverageDays(String(order.coverage_days));
+          setEditingOrder(order.id); setOrderTitle(order.title); setOrderArea(order.area); setOrderNotes(order.notes); setOrderDate(order.loaded_date ?? ""); setOrderDelivery(order.delivery_date ?? ""); setOrderCoverageDays(order.coverage_days?.toString() ?? "");
         }}>Editar pedido</button>
         <button type="button" disabled={busy} className={`${buttonClass} text-[#E11D48]`} onClick={() => void removeOrder(order)}>Eliminar pedido</button>
       </div>}

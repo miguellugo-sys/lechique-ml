@@ -9,5 +9,5 @@ test("compara el importe recibido contra el presupuesto y conserva pendientes", 
   assert.equal(warehouseCostBudget(cost, 2).balance, 834.4);
   assert.equal(warehouseCostBudget({ orderCount: 1, incompleteCount: 1, amount: null }, 2).balance, null);
   await assert.rejects(() => fetchWarehouseClosureCost({ rpc: async () => ({ data: { order_count: null, incomplete_count: 0, amount: 0 } }) }, "2026-12-09"), /inválida/);
-  await assert.rejects(() => fetchWarehouseClosureCost({ rpc: async () => ({ data: null, error: { code: "PGRST202" } }) }, "2026-12-09"), /pedidos-sap-cierre/);
+  await assert.rejects(() => fetchWarehouseClosureCost({ rpc: async () => ({ data: null, error: { code: "PGRST202", message: "RPC no disponible en caché" } }) }, "2026-12-09"), /RPC no disponible en caché/);
 });

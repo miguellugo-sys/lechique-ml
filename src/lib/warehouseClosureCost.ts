@@ -4,8 +4,7 @@ export type WarehouseClosureCost = { orderCount: number; incompleteCount: number
 
 export async function fetchWarehouseClosureCost(supabase: SupabaseClient, date: string): Promise<WarehouseClosureCost> {
   const { data, error } = await supabase.rpc("get_warehouse_closure_cost", { p_date: date });
-  if (error) throw new Error(error.code === "PGRST202" || error.code === "42883"
-    ? "Falta aplicar supabase/pedidos-sap-cierre.sql." : `No se pudo consultar el costo de pedidos: ${error.message}`);
+  if (error) throw new Error(`No se pudo consultar el costo de pedidos: ${error.message}`);
   if (!data || typeof data !== "object" || data.order_count == null || data.incomplete_count == null || data.amount === undefined) {
     throw new Error("Respuesta inválida del costo de pedidos.");
   }
