@@ -25,6 +25,13 @@ function database(initialRows, onFirstUpdate) {
   };
   let updates = 0;
   const client = {
+    async rpc(name, { p_fecha, p_payload }) {
+      assert.equal(name, "create_shift_comandas");
+      await new Promise((resolve) => setImmediate(resolve));
+      if (state) return { data: null, error: { code: "23505", message: "duplicate key" } };
+      state = { id: "turno", ...structuredClone(p_payload), fecha: p_fecha };
+      return { data: state.id, error: null };
+    },
     from() {
       return {
         select() {
@@ -46,18 +53,6 @@ function database(initialRows, onFirstUpdate) {
             },
           };
           return query;
-        },
-        insert(payload) {
-          return {
-            select() {
-              return {
-                async maybeSingle() {
-                  state = { id: "turno", ...structuredClone(payload) };
-                  return { data: { id: state.id }, error: null };
-                },
-              };
-            },
-          };
         },
       };
     },
@@ -112,4 +107,23 @@ test("adds the first reservation when no turn exists", async () => {
     { kind: "add", rows: [row("new", "cena", "3")] }, "user", "Usuario");
   assert.equal(result.error, null);
   assert.deepEqual(db.getState().comandas.map(({ id }) => id), ["new"]);
+});
+
+test("retries simultaneous first reservations after a unique-date conflict", async () => {
+  const db = database(null);
+  const results = await Promise.all([
+    modifyShiftComandasInCloud(db.client, fecha, { kind: "add", rows: [row("first", "comida", "1")] }, "u1", "Uno"),
+    modifyShiftComandasInCloud(db.client, fecha, { kind: "add", rows: [row("second", "cena", "2")] }, "u2", "Dos"),
+  ]);
+  assert.deepEqual(results.map((result) => result.error), [null, null]);
+  assert.deepEqual(db.getState().comandas.map(({ id }) => id), ["first", "second"]);
+});
+
+test("reports a missing creation RPC instead of inserting without the uniqueness safeguard", async () => {
+  const db = database(null);
+  db.client.rpc = async () => ({ data: null, error: { code: "PGRST202", message: "Función no disponible" } });
+  const result = await modifyShiftComandasInCloud(db.client, fecha,
+    { kind: "add", rows: [row("new", "cena", "3")] }, "user", "Usuario");
+  assert.match(result.error, /unicidad-turnos-operativos\.sql/);
+  assert.equal(db.getState(), null);
 });

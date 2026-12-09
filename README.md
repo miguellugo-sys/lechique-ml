@@ -90,6 +90,23 @@ Al agregar, editar o eliminar una comanda se carga el día completo y, si el
 turno ya existe, se reintenta el cambio ante conflictos de versión, incluso con
 un turno filtrado.
 
+Para evitar dos turnos creados simultáneamente en una fecha, aplica también
+`supabase/unicidad-turnos-operativos.sql` antes de desplegar esta versión.
+El script se detiene sin modificar datos si existen fechas inconsistentes o
+varias filas para el mismo día; esos casos deben revisarse y consolidarse
+manualmente antes de reintentar. Hasta aplicar el script, la creación del
+primer turno mostrará un error y no se guardará.
+
+Para localizar los conflictos sin modificar datos:
+
+```sql
+select id, fecha, service_date from public.shift_comandas
+where fecha is null or (service_date is not null and service_date <> fecha);
+
+select fecha, count(*) from public.shift_comandas
+group by fecha having count(*) > 1;
+```
+
 ## Navegación adaptable
 
 En móvil, el botón de menú abre un panel que se cierra al elegir una vista o

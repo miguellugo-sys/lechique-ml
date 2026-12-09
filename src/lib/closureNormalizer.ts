@@ -722,7 +722,7 @@ export function unpackShiftComandasRows(
       (Array.isArray(row.data) && row.data) ||
       null;
 
-    if (nestedArray && nestedArray.length > 0) {
+    if (nestedArray) {
       const dessertBoards =
         row.dessert_board && typeof row.dessert_board === "object" && !Array.isArray(row.dessert_board)
           ? row.dessert_board as Record<string, unknown>

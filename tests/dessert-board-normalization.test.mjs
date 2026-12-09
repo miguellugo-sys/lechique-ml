@@ -17,3 +17,10 @@ test("uses each reservation's aggregate dessert board instead of stale nested da
   assert.deepEqual(rows.find((row) => row.id === "a")?.dessert_board, fresh);
   assert.deepEqual(rows.find((row) => row.id === "b")?.dessert_board, old);
 });
+
+test("does not revive the parent row when its aggregate reservation list is empty", () => {
+  const rows = unpackShiftComandasRows([{
+    fecha: "2026-12-09", comandas: [], huesped: "Turno operativo", mesa: "S/M", pax: 2,
+  }]);
+  assert.deepEqual(rows, []);
+});
