@@ -119,9 +119,7 @@ export function formatGeminiErrorMessage(
   return buildFriendlyGeminiError(err).message;
 }
 
-export async function generateWithFallback(
-  request: GenerateFallbackRequest
-): Promise<Awaited<ReturnType<GoogleGenAI["models"]["generateContent"]>>> {
+function createGeminiClient(singleAttempt = false): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     throw new GeminiClientError(
@@ -130,7 +128,16 @@ export async function generateWithFallback(
     );
   }
 
-  const ai = new GoogleGenAI({ apiKey });
+  return new GoogleGenAI({
+    apiKey,
+    ...(singleAttempt ? { httpOptions: { retryOptions: { attempts: 1 } } } : {}),
+  });
+}
+
+export async function generateWithFallback(
+  request: GenerateFallbackRequest
+): Promise<Awaited<ReturnType<GoogleGenAI["models"]["generateContent"]>>> {
+  const ai = createGeminiClient();
   const { models = GEMINI_FALLBACK_MODELS, ...baseRequest } = request;
 
   let lastError: unknown = null;
@@ -159,4 +166,58 @@ export async function generateWithFallback(
 
   console.error("[geminiClient] Todos los modelos Gemini fallaron:", lastError);
   throw buildFriendlyGeminiError(lastError);
+}
+
+export async function retryWarehouseGemini<T>(
+  generate: (model: string) => Promise<T>,
+  wait: (milliseconds: number) => Promise<void> = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds))
+): Promise<T> {
+  const delays = [1200, 2500];
+  let lastNotFound: unknown;
+
+  for (const model of GEMINI_FALLBACK_MODELS) {
+    for (let attempt = 0; attempt <= delays.length; attempt++) {
+      try {
+        return await generate(model);
+      } catch (error) {
+        const { status, message } = extractStatusAndMessage(error);
+        const is404 = status === 404 || (status === undefined && /not found|no longer available/i.test(message));
+        const code = status ?? (/UNAVAILABLE|high demand|overloaded/i.test(message) ? 503
+          : /RESOURCE_EXHAUSTED|rate limit|quota/i.test(message) ? 429 : undefined);
+        console.warn(`[geminiClient] OCR de Pedidos: falló ${model} (${code ?? "error"}), intento ${attempt + 1}.`);
+        if (is404) {
+          lastNotFound = error;
+          break;
+        }
+        if (code !== 429 && code !== 500 && code !== 503) throw buildFriendlyGeminiError(error);
+        if (attempt < delays.length) {
+          await wait(delays[attempt]);
+          continue;
+        }
+        if (code !== 503) throw buildFriendlyGeminiError(error);
+        try {
+          return await generate("gemini-2.5-flash-lite");
+        } catch (fallbackError) {
+          console.error("[geminiClient] Falló el modelo de respaldo del OCR de Pedidos.");
+          throw buildFriendlyGeminiError(fallbackError);
+        }
+      }
+    }
+  }
+  console.error("[geminiClient] No hay modelos principales disponibles para el OCR de Pedidos.");
+  throw buildFriendlyGeminiError(lastNotFound);
+}
+
+export async function generateWarehouseWithRetry(
+  request: Omit<GenerateContentParams, "model">
+): Promise<Awaited<ReturnType<GoogleGenAI["models"]["generateContent"]>>> {
+  const ai = createGeminiClient(true);
+  return retryWarehouseGemini((model) => ai.models.generateContent({
+    ...request,
+    model,
+    config: {
+      ...request.config,
+      httpOptions: { ...request.config?.httpOptions, retryOptions: { attempts: 1 } },
+    },
+  }));
 }

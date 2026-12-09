@@ -176,6 +176,10 @@ Se validan los totales de las partidas y, cuando se detecta, **TOTAL DEL
 GASTO**; una discrepancia o un separador ambiguo impide la carga. Si no se
 detecta el total del documento se muestra un aviso y hay que revisar los
 importes. El OCR puede equivocarse: revisa los datos extraídos antes de usarlos.
+Ante respuestas temporales 429, 500 o 503, el OCR de Pedidos intenta hasta
+tres veces el modelo disponible, con pausas de 1.2 y 2.5 segundos. Si el
+último intento devuelve 503, prueba `gemini-2.5-flash-lite`; si también falla,
+se muestra el error. Los modelos no disponibles (404) se omiten.
 
 El costo en Cierre y en su PDF es el importe realmente recibido repartido entre
 los días de cobertura, comparado con $1,400 por PAX. Los centavos sobrantes se

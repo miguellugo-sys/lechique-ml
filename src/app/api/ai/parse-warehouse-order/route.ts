@@ -1,7 +1,7 @@
 import { Type } from "@google/genai";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { formatGeminiErrorMessage, GeminiClientError, generateWithFallback } from "@/lib/geminiClient";
+import { formatGeminiErrorMessage, GeminiClientError, generateWarehouseWithRetry } from "@/lib/geminiClient";
 import { normalizeRequisition, type RequisitionRow } from "@/lib/warehouseRequisition";
 
 export const maxDuration = 60;
@@ -39,7 +39,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Indica un número entero de días de cobertura mayor que cero." }, { status: 400 });
     }
     const bytes = Buffer.from(await image.arrayBuffer());
-    const response = await generateWithFallback({
+    const response = await generateWarehouseWithRetry({
       contents: [
         { inlineData: { mimeType: image.type, data: bytes.toString("base64") } },
         `Lee la requisición de almacén. En una tabla SAP extrae cada fila: material_code de Material, item_name de Texto breve de material,
