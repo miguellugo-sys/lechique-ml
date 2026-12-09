@@ -150,6 +150,23 @@ se consultan mediante una ruta autenticada sin caché. Los enlaces firmados
 emitidos por versiones anteriores antes del archivo siguen siendo válidos hasta
 su vencimiento; la política de Supabase no revoca enlaces ya emitidos.
 
+Para cobertura e importes, aplica después `supabase/pedidos-cobertura-importes.sql`
+antes de desplegar esta versión. La cobertura cuenta desde la fecha de surtido,
+incluyéndola, y por defecto dura dos días. El archivo sigue dependiendo de la
+fecha de surtido, no del fin de cobertura. `archived_at` se materializa al
+consultar Pedidos después del vencimiento y registra la medianoche siguiente
+en America/Cancun; la restricción de acceso no depende de ese campo ni de un
+trabajo programado.
+
+El importe solicitado es cantidad solicitada por precio unitario; el recibido
+usa la cantidad solicitada para entregas completas, la cantidad recibida para
+parciales y cero para insumos pendientes o sin existencia. Si faltan datos
+para calcular un importe, se muestra **Pendiente**. Los precios de fotografías
+y registros anteriores sin columna de precio quedan pendientes hasta capturarlos;
+si ya se había agregado la columna con valor cero, verifica esos precios
+históricos manualmente. Las notas parciales anteriores se conservan como notas,
+sin convertirlas automáticamente en cantidades.
+
 Después de la migración de postres, aplica en orden
 `supabase/migrations/20261206030000_table_timers.sql` y
 `supabase/migrations/20261206040000_warehouse_orders.sql`. El pedido utiliza
