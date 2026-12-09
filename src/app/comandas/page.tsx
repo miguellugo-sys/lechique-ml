@@ -8,6 +8,7 @@ import { isActiveRole, isRestrictedPaxRole } from "@/lib/roles";
 import {
   readLocalComandasForDate,
   saveLocalComandasForDate,
+  selectComandasSnapshot,
   unpackShiftComandasRows,
 } from "@/lib/closureNormalizer";
 import { recordLoginEvent } from "@/lib/loginLogs";
@@ -131,13 +132,14 @@ export default function ComandasPage() {
           .sort((a, b) => (a.fecha || "").localeCompare(b.fecha || ""));
 
         setInitialDate(today);
-        let restrictedToday = allUpcoming.filter(
-          (c) => (c.fecha || c.service_date) === today
+        const restrictedToday = selectComandasSnapshot(
+          allUpcoming.filter((c) => (c.fecha || c.service_date) === today),
+          Boolean(upcomingRes.error),
+          () => readLocalComandasForDate(today)
         );
-        if (restrictedToday.length === 0) {
-          restrictedToday = readLocalComandasForDate(today);
-          if (restrictedToday.length > 0) setSchemaWarning((current) => current ?? "Se muestran comandas del respaldo local; no se restauraron en la nube.");
-        } else {
+        if (upcomingRes.error) {
+          if (restrictedToday.length > 0) setSchemaWarning(`${upcomingRes.error.message} Se muestra el respaldo local, que puede estar desactualizado.`);
+        } else if (restrictedToday.length > 0) {
           saveLocalComandasForDate(today, restrictedToday);
         }
         setInitialComandas(restrictedToday);
@@ -180,14 +182,11 @@ export default function ComandasPage() {
         (comandasRes.data as Array<Record<string, unknown>>) ?? [],
         ""
       ).filter((c) => (c.fecha || c.service_date) === today);
-      const fallbackRows =
-        initialRows.length > 0
-          ? initialRows
-          : readLocalComandasForDate(today);
+      const fallbackRows = selectComandasSnapshot(initialRows, Boolean(comandasRes.error), () => readLocalComandasForDate(today));
       if (initialRows.length > 0) {
         saveLocalComandasForDate(today, initialRows);
-      } else if (fallbackRows.length > 0) {
-        setSchemaWarning((current) => current ?? "Se muestran comandas del respaldo local; no se restauraron en la nube.");
+      } else if (comandasRes.error && fallbackRows.length > 0) {
+        setSchemaWarning(`${comandasRes.error.message} Se muestra el respaldo local, que puede estar desactualizado.`);
       }
       setInitialDate(today);
       setInitialComandas(fallbackRows);

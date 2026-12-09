@@ -777,6 +777,14 @@ export function unpackShiftComandasRows(
 
 const LOCAL_COMANDAS_PREFIX = "lechique_comandas_v2_";
 
+export function selectComandasSnapshot(
+  remoteRows: ShiftComanda[],
+  remoteFailed: boolean,
+  readBackup: () => ShiftComanda[]
+): ShiftComanda[] {
+  return remoteFailed ? readBackup() : remoteRows;
+}
+
 export function saveLocalComandasForDate(
   date: string,
   rows: ShiftComanda[]

@@ -36,6 +36,7 @@ import {
   normalizeComandaItem,
   readLocalComandasForDate,
   saveLocalComandasForDate,
+  selectComandasSnapshot,
   unpackShiftComandasRows,
 } from "@/lib/closureNormalizer";
 import {
@@ -317,43 +318,22 @@ export function ComandasWorkspace({
         .or(`fecha.eq.${safeFecha},service_date.eq.${safeFecha}`)
         .limit(500);
 
-      if (error) {
-        const cached = readLocalComandasForDate(safeFecha).filter(
-          (comanda) =>
-            targetTurno === "todos" || comanda.turno === targetTurno
-        );
-        if (cached.length > 0) setComandas(cached);
-        setFeedback({ type: "error", message: error.message });
-        return;
-      }
-
       const normalized = unpackShiftComandasRows(
         (data as Array<Record<string, unknown>>) ?? [],
         safeFecha
       );
 
-      const filteredForDate = normalized.filter(
-        (c) =>
-          (c.fecha || c.service_date) === safeFecha &&
-          (targetTurno === "todos" || c.turno === targetTurno)
+      const rowsForDate = selectComandasSnapshot(
+        normalized.filter((c) => (c.fecha || c.service_date) === safeFecha),
+        Boolean(error),
+        () => readLocalComandasForDate(safeFecha)
       );
-
-      if (filteredForDate.length > 0) {
-        saveLocalComandasForDate(safeFecha, filteredForDate);
-        setComandas(filteredForDate);
-      } else {
-        const cached = readLocalComandasForDate(safeFecha).filter(
-          (comanda) =>
-            targetTurno === "todos" || comanda.turno === targetTurno
-        );
-        setComandas(cached);
-        if (cached.length > 0) {
-          setFeedback({
-            type: "info",
-            message: `Mostrando ${cached.length} comanda(s) del respaldo local para ${safeFecha}; no se restauraron automáticamente en la nube.`,
-          });
-        }
+      setComandas(rowsForDate.filter((c) => targetTurno === "todos" || c.turno === targetTurno));
+      if (error) {
+        setFeedback({ type: "error", message: `${error.message}${rowsForDate.length > 0 ? " Se muestra el respaldo local, que puede estar desactualizado." : ""}` });
+        return;
       }
+      if (rowsForDate.length > 0) saveLocalComandasForDate(safeFecha, rowsForDate);
       setFeedback((prev) => (prev?.type === "error" ? null : prev));
 
       if (restrictedPax) {
@@ -1267,24 +1247,18 @@ export function ComandasWorkspace({
           normalizeComandaItem(row as Record<string, unknown>, targetDate)
         )
         .filter((row): row is ShiftComanda => row !== null);
-      const existingRows = [
-        ...comandas.filter(
-          (comanda) => (comanda.fecha || comanda.service_date) === targetDate
-        ),
-        ...readLocalComandasForDate(targetDate),
-      ].filter((item, index, array) =>
-        array.findIndex((other) => other.id === item.id) === index
-      );
-
-      const { data: cancelledRow } = await supabase
+      const { data: currentRow, error: currentRowError } = await supabase
         .from("shift_comandas")
-        .select("cancelled_comandas")
+        .select("*")
         .or(`fecha.eq.${targetDate},service_date.eq.${targetDate}`)
         .maybeSingle();
+      if (currentRowError) throw new Error(`No se pudo consultar el turno antes de importar: ${currentRowError.message}`);
+      const existingRows = unpackShiftComandasRows(currentRow ? [currentRow] : [], targetDate)
+        .filter((comanda) => (comanda.fecha || comanda.service_date) === targetDate);
       let cancelledComandas: CancelledComanda[] = [
         ...readCancelledForDate(targetDate),
-        ...((Array.isArray(cancelledRow?.cancelled_comandas)
-          ? cancelledRow.cancelled_comandas
+        ...((Array.isArray(currentRow?.cancelled_comandas)
+          ? currentRow.cancelled_comandas
           : []) as CancelledComanda[]),
       ].filter((item, index, array) =>
         array.findIndex((other) => cancelledKey(other) === cancelledKey(item)) === index

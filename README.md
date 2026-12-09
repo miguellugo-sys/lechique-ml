@@ -82,6 +82,11 @@ Después de todas las migraciones, aplica también el script idempotente
 finalizar la mesa y permite a administración eliminar sus propias notas.
 La finalización sigue reservada a Bombones & Ocultos.
 
+Si falla la consulta de comandas se muestra el respaldo local con un aviso;
+una consulta exitosa sin resultados no recupera comandas antiguas. Al importar
+OpenTable se consulta el turno completo en Supabase antes de combinarlo, sin
+incorporar automáticamente las comandas del respaldo local.
+
 ## Navegación adaptable
 
 En móvil, el botón de menú abre un panel que se cierra al elegir una vista o

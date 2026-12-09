@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { registerHooks } from "node:module";
-import { cleanRoomValue, firstAssignedTable, firstRoomValue, normalizeComandaItem } from "../src/lib/closureNormalizer.ts";
+import { cleanRoomValue, firstAssignedTable, firstRoomValue, normalizeComandaItem, selectComandasSnapshot } from "../src/lib/closureNormalizer.ts";
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
@@ -12,6 +12,18 @@ registerHooks({
   },
 });
 const { parseOpenTableReservationsDeterministic } = await import("../src/lib/openTableParser.ts");
+
+test("uses a local backup only when the remote query fails", () => {
+  const cached = [{ id: "old" }];
+  const remote = [{ id: "current" }];
+  let reads = 0;
+  const readBackup = () => { reads++; return cached; };
+  assert.deepEqual(selectComandasSnapshot([], false, readBackup), []);
+  assert.deepEqual(selectComandasSnapshot(remote, false, readBackup), remote);
+  assert.equal(reads, 0);
+  assert.deepEqual(selectComandasSnapshot([], true, readBackup), cached);
+  assert.equal(reads, 1);
+});
 
 test("chooses an assigned table over placeholders, including numeric values", () => {
   for (const table of ["52", "50", "51", "Chef", "14", "11", "30", "41", "20", "40", "21", "53", "Priv"]) {
