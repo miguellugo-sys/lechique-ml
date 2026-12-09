@@ -195,12 +195,19 @@ export async function retryWarehouseGemini<T>(
           continue;
         }
         if (code !== 503) throw buildFriendlyGeminiError(error);
-        try {
-          return await generate("gemini-2.5-flash-lite");
-        } catch (fallbackError) {
-          console.error("[geminiClient] Falló el modelo de respaldo del OCR de Pedidos.");
-          throw buildFriendlyGeminiError(fallbackError);
+        let backupError: unknown = error;
+        for (const backup of GEMINI_FALLBACK_MODELS.filter((candidate) => candidate !== model)) {
+          try {
+            return await generate(backup);
+          } catch (fallbackError) {
+            const { status: backupStatus, message: backupMessage } = extractStatusAndMessage(fallbackError);
+            backupError = fallbackError;
+            if (backupStatus === 404 || (backupStatus === undefined && /not found|no longer available/i.test(backupMessage))) continue;
+            break;
+          }
         }
+        console.error("[geminiClient] Falló el modelo de respaldo del OCR de Pedidos.");
+        throw buildFriendlyGeminiError(backupError);
       }
     }
   }

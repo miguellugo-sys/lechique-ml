@@ -13,7 +13,7 @@ test("reintenta 500, 429 y 503 con pausas progresivas y usa respaldo tras satura
   }, async (ms) => { waits.push(ms); });
   assert.equal(result, "correcto");
   assert.deepEqual(waits, [1200, 2500]);
-  assert.deepEqual(calls, [GEMINI_FALLBACK_MODELS[0], GEMINI_FALLBACK_MODELS[0], GEMINI_FALLBACK_MODELS[0], "gemini-2.5-flash-lite"]);
+  assert.deepEqual(calls, [GEMINI_FALLBACK_MODELS[0], GEMINI_FALLBACK_MODELS[0], GEMINI_FALLBACK_MODELS[0], GEMINI_FALLBACK_MODELS[1]]);
 });
 
 test("deja de reintentar al recuperar el modelo principal", async () => {
@@ -88,7 +88,7 @@ test("el SDK envía solo tres solicitudes principales y una de respaldo con el m
     });
     assert.equal(response.text, "ok");
     assert.equal(calls.length, 4);
-    assert.match(calls[3].url, /gemini-2\.5-flash-lite/);
+    assert.match(calls[3].url, /gemini-3\.0-flash/);
     for (const call of calls) assert.deepEqual(call.body, calls[0].body);
   } finally {
     globalThis.fetch = originalFetch;
