@@ -171,7 +171,7 @@ export async function generateWithFallback(
 export async function retryWarehouseGemini<T>(
   generate: (model: string) => Promise<T>,
   wait: (milliseconds: number) => Promise<void> = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
-  budgetMs = 45000
+  budgetMs = 25000
 ): Promise<T> {
   const delays = [1200, 2500];
   const deadline = Date.now() + budgetMs;
@@ -187,7 +187,7 @@ export async function retryWarehouseGemini<T>(
         if (error instanceof GeminiClientError) throw error;
         const { status, message } = extractStatusAndMessage(error);
         const is404 = status === 404 || (status === undefined && /not found|no longer available/i.test(message));
-        const code = status ?? (/UNAVAILABLE|high demand|overloaded|timeout|timed out|abort/i.test(message) ? 503
+        const code = (status === 504 ? 503 : status) ?? (/UNAVAILABLE|high demand|overloaded|timeout|timed out|abort/i.test(message) ? 503
           : /RESOURCE_EXHAUSTED|rate limit|quota/i.test(message) ? 429 : undefined);
         console.warn(`[geminiClient] OCR de Pedidos: falló ${model} (${code ?? "error"}), intento ${attempt + 1}.`);
         if (is404) {
@@ -230,7 +230,7 @@ export async function generateWarehouseWithRetry(
     model,
     config: {
       ...request.config,
-      httpOptions: { ...request.config?.httpOptions, timeout: 18000, retryOptions: { attempts: 1 } },
+      httpOptions: { ...request.config?.httpOptions, timeout: 30000, retryOptions: { attempts: 1 } },
     },
   }));
 }
