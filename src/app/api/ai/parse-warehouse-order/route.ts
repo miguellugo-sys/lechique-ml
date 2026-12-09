@@ -2,7 +2,6 @@ import { Type } from "@google/genai";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { formatGeminiErrorMessage, GeminiClientError, generateWithFallback } from "@/lib/geminiClient";
-import { readWarehouseExcel } from "@/lib/warehouseExcel";
 import { normalizeRequisition, type RequisitionRow } from "@/lib/warehouseRequisition";
 
 export const maxDuration = 60;
@@ -24,11 +23,9 @@ export async function POST(request: Request) {
     const loadedDate = form.get("loaded_date");
     const deliveryDate = form.get("delivery_date");
     const coverageDays = form.get("coverage_days") ?? "2";
-    const isExcel = image instanceof File && /\.xlsx$/i.test(image.name)
-      && ["", "application/octet-stream", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"].includes(image.type);
-    if (!(image instanceof File) || (!isExcel && !["image/jpeg", "image/png", "image/webp"].includes(image.type))
+    if (!(image instanceof File) || !["image/jpeg", "image/png", "image/webp"].includes(image.type)
       || image.size === 0 || image.size > 3 * 1024 * 1024) {
-      return NextResponse.json({ error: "Selecciona una imagen JPEG, PNG o WebP o un Excel .xlsx de hasta 3 MB." }, { status: 400 });
+      return NextResponse.json({ error: "Selecciona una imagen JPEG, PNG o WebP de hasta 3 MB." }, { status: 400 });
     }
     const validDate = (value: FormDataEntryValue | null): value is string =>
       typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
@@ -42,11 +39,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Indica un número entero de días de cobertura mayor que cero." }, { status: 400 });
     }
     const bytes = Buffer.from(await image.arrayBuffer());
-    let parsedOrder;
-    if (isExcel) {
-      parsedOrder = normalizeRequisition(await readWarehouseExcel(bytes), null);
-    } else {
-      const response = await generateWithFallback({
+    const response = await generateWithFallback({
       contents: [
         { inlineData: { mimeType: image.type, data: bytes.toString("base64") } },
         `Lee la requisición de almacén. En una tabla SAP extrae cada fila: material_code de Material, item_name de Texto breve de material,
@@ -82,26 +75,24 @@ Para una requisición no SAP también extrae los insumos legibles; omite valores
         },
       },
     });
-      if (!response.text) throw new Error("Gemini no devolvió resultados.");
-      const parsed: unknown = JSON.parse(response.text);
-      if (!parsed || typeof parsed !== "object" || !("items" in parsed) || !Array.isArray(parsed.items)) {
-        throw new Error("No se pudieron identificar ingredientes en la imagen.");
-      }
-      const rawRows: unknown[] = parsed.items;
-      const rows = rawRows.map((entry): RequisitionRow => {
-        if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error("Gemini devolvió una fila inválida.");
-        return entry as RequisitionRow;
-      });
-      parsedOrder = normalizeRequisition(rows, "document_total" in parsed ? parsed.document_total : null);
+    if (!response.text) throw new Error("Gemini no devolvió resultados.");
+    const parsed: unknown = JSON.parse(response.text);
+    if (!parsed || typeof parsed !== "object" || !("items" in parsed) || !Array.isArray(parsed.items)) {
+      throw new Error("No se pudieron identificar ingredientes en la imagen.");
     }
+    const rawRows: unknown[] = parsed.items;
+    const rows = rawRows.map((entry): RequisitionRow => {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error("Gemini devolvió una fila inválida.");
+      return entry as RequisitionRow;
+    });
+    const parsedOrder = normalizeRequisition(rows, "document_total" in parsed ? parsed.document_total : null);
 
     const schema = await supabase.from("warehouse_order_items").select("material_code,segment").limit(1);
     if (schema.error) throw new Error(schema.error.code === "42703" || schema.error.code === "PGRST204"
       ? "Falta aplicar supabase/pedidos-sap-cierre.sql." : schema.error.message);
-    const extension = isExcel ? "xlsx" : image.type === "image/png" ? "png" : image.type === "image/webp" ? "webp" : "jpg";
-    const contentType = isExcel ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : image.type;
+    const extension = image.type === "image/png" ? "png" : image.type === "image/webp" ? "webp" : "jpg";
     const path = `${user.id}/${crypto.randomUUID()}.${extension}`;
-    const upload = await supabase.storage.from("warehouse-orders").upload(path, bytes, { contentType });
+    const upload = await supabase.storage.from("warehouse-orders").upload(path, bytes, { contentType: image.type });
     if (upload.error) throw new Error(`No se pudo subir la foto: ${upload.error.message}`);
     const created = await supabase.rpc("create_warehouse_order_v3", {
       p_loaded: loadedDate, p_delivery: deliveryDate, p_photo_path: path, p_items: parsedOrder.items, p_coverage_days: Number(coverageDays),

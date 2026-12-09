@@ -168,10 +168,10 @@ históricos manualmente. Las notas parciales anteriores se conservan como notas,
 sin convertirlas automáticamente en cantidades.
 
 Para el lector SAP y el costo en Cierre, aplica después
-`supabase/pedidos-sap-cierre.sql` antes de desplegar. Pedidos acepta fotos y
-archivos Excel `.xlsx` de hasta 3 MB (no el formato antiguo `.xls`). La tabla
-Excel debe tener las columnas Material, Texto breve de material, UM, Precio,
-Segmentos, Columna1 o Cantidad y Total; se admite una tabla por archivo.
+`supabase/pedidos-sap-cierre.sql` antes de desplegar. Pedidos acepta capturas
+o fotografías comprimidas de la tabla SAP con las columnas Material, Texto
+breve de material, UM, Precio, Segmentos, Columna1 o Cantidad y Total. Los
+archivos Excel que se subieron anteriormente siguen disponibles para descarga.
 Se validan los totales de las partidas y, cuando se detecta, **TOTAL DEL
 GASTO**; una discrepancia o un separador ambiguo impide la carga. Si no se
 detecta el total del documento se muestra un aviso y hay que revisar los

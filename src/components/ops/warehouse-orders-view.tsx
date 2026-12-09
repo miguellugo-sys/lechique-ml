@@ -132,7 +132,7 @@ export function WarehouseOrdersView({ canEdit, isAdmin }: { canEdit: boolean; is
     if (!validDays(coverageDays)) { setError("Indica un número entero de días de cobertura mayor que cero."); return; }
     setBusy(true); setError(""); setNotice("");
     try {
-      const source = /\.xlsx$/i.test(file.name) ? file : await compressEvidenceImage(file);
+      const source = await compressEvidenceImage(file);
       const form = new FormData();
       form.set("image", source);
       form.set("loaded_date", loadedDate);
@@ -252,11 +252,6 @@ export function WarehouseOrdersView({ canEdit, isAdmin }: { canEdit: boolean; is
       {canEdit && !archived && <label className={`${buttonClass} cursor-pointer bg-[#18181B] text-white`}>
         {busy ? "Procesando..." : "Tomar o subir foto"}
         <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" disabled={busy} className="sr-only"
-          onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void upload(file); }} />
-      </label>}
-      {canEdit && !archived && <label className={`${buttonClass} cursor-pointer border border-[#E7E5DE] bg-white`}>
-        Subir Excel (.xlsx)
-        <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={busy} className="sr-only"
           onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void upload(file); }} />
       </label>}
     </div>
