@@ -10,6 +10,13 @@ export interface TableTimingRow {
   finished_at: string | null;
   total_minutes: number | null;
   dessert_timings: DessertTimingRow[];
+  segments?: TimingSegments;
+}
+
+export interface TimingSegments {
+  mezcal_to_mandarina_seconds: number | null;
+  mandarina_to_postres_seconds: number | null;
+  postres_to_bombones_seconds: number | null;
 }
 
 export interface DessertTimingRow {
@@ -26,6 +33,28 @@ export interface TableTimingsSummary {
   average_minutes: number | null;
   fastest: TableTimingRow | null;
   longest: TableTimingRow | null;
+  segment_averages: TimingSegments;
+}
+
+export function averageTimingSegments(rows: TableTimingRow[]): TimingSegments {
+  const average = (key: keyof TimingSegments) => {
+    const values = rows.flatMap((row) => {
+      const value = row.segments?.[key];
+      return typeof value === "number" && Number.isFinite(value) && value >= 0 ? [value] : [];
+    });
+    return values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : null;
+  };
+  return {
+    mezcal_to_mandarina_seconds: average("mezcal_to_mandarina_seconds"),
+    mandarina_to_postres_seconds: average("mandarina_to_postres_seconds"),
+    postres_to_bombones_seconds: average("postres_to_bombones_seconds"),
+  };
+}
+
+function difference(start: unknown, end: unknown): number | null {
+  return typeof start === "number" && Number.isFinite(start) && start >= 0
+    && typeof end === "number" && Number.isFinite(end) && end >= start
+    ? Math.floor(end - start) : null;
 }
 
 export function readTableTimingsSummary(value: unknown): TableTimingsSummary | null {
@@ -59,6 +88,7 @@ export function readTableTimingsSummary(value: unknown): TableTimingsSummary | n
       : null,
     fastest: completed[0] ?? null,
     longest: completed[completed.length - 1] ?? null,
+    segment_averages: averageTimingSegments(rows),
   };
 }
 
@@ -99,6 +129,12 @@ export function summarizeTableTimings(
       finished_at: timer?.finished_at ?? null,
       total_minutes: minutes,
       dessert_timings: dessertTimings,
+      segments: {
+        mezcal_to_mandarina_seconds: difference(timer?.mezcal_elapsed_seconds, timer?.mandarina_elapsed_seconds),
+        mandarina_to_postres_seconds: difference(timer?.mandarina_elapsed_seconds, timer?.postres_elapsed_seconds),
+        postres_to_bombones_seconds: difference(timer?.postres_elapsed_seconds,
+          timer?.status === "FINALIZADA" ? timer.elapsed_seconds : null),
+      },
     };
   });
   const completed = rows.filter((row): row is TableTimingRow & { total_minutes: number } =>
@@ -111,6 +147,7 @@ export function summarizeTableTimings(
       : null,
     fastest: completed[0] ?? null,
     longest: completed[completed.length - 1] ?? null,
+    segment_averages: averageTimingSegments(rows),
   };
 }
 

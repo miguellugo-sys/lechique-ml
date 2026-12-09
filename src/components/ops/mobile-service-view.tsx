@@ -86,7 +86,7 @@ interface MobileServiceViewProps {
     id: string,
     patch: Partial<ShiftComanda>,
     auditAction?: string
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   onAudit: (
     action: string,
     entityId: string | null,
@@ -396,7 +396,7 @@ export function MobileServiceView({
       <main className="flex-1 min-w-0 p-3.5 space-y-4">
         {effectiveTab === "pedidos" && moduleAccess.pedidos !== "none" && (
           <fieldset disabled={moduleAccess.pedidos !== "edit"} className="min-w-0 border-0 p-0">
-            <WarehouseOrdersView canEdit={moduleAccess.pedidos === "edit"} fecha={fecha} />
+            <WarehouseOrdersView canEdit={moduleAccess.pedidos === "edit"} isAdmin={profile.role === "admin"} />
           </fieldset>
         )}
         {effectiveTab === "postres" && moduleAccess.postres !== "none" && (

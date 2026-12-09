@@ -23,6 +23,8 @@ import {
 import { BrandLogos } from "@/components/brand-logos";
 import { EditorialFooter } from "@/components/editorial-footer";
 import { AccessDelegationPanel } from "@/components/ops/access-delegation-panel";
+import { WaiterRotationPanel } from "@/components/ops/waiter-rotation-panel";
+import { AdminShiftComandasPanel } from "@/components/ops/admin-shift-comandas-panel";
 import { OperationalRealtimeBadge, useOperationalRealtime } from "@/components/ops/operational-realtime";
 import {
   BRAND_LOGO_SLOTS,
@@ -60,12 +62,13 @@ const ASSIGNABLE_ROLES: readonly AppRole[] = [
 ] as const;
 
 type AdminFilter = "todos" | "pendiente" | (typeof ACTIVE_ROLES)[number];
-type AdminTab = "cuentas" | "delegacion" | "auditoria";
+type AdminTab = "cuentas" | "delegacion" | "auditoria" | "meseros";
 
 const ADMIN_TABS: { id: AdminTab; label: string; icon: typeof Users }[] = [
   { id: "cuentas", label: "Cupos y Cuentas", icon: Users },
   { id: "delegacion", label: "Delegación de Accesos", icon: Shield },
   { id: "auditoria", label: "Auditoría de Accesos", icon: UserCheck },
+  { id: "meseros", label: "Comandas & Meseros", icon: Users },
 ];
 
 export default function AdminPage() {
@@ -681,7 +684,7 @@ export default function AdminPage() {
       </header>
 
       <nav className="sticky top-0 z-30 border-b border-[#E7E5DE] bg-[#F6F5F0]/95 px-3 py-2 backdrop-blur sm:px-6" aria-label="Secciones de Equipo & Accesos">
-        <div className="mx-auto grid max-w-screen-2xl grid-cols-3 gap-1 rounded-2xl border border-[#E7E5DE] bg-white p-1" role="tablist" aria-label="Panel de administración">
+        <div className="mx-auto grid max-w-screen-2xl grid-cols-2 gap-1 rounded-2xl border border-[#E7E5DE] bg-white p-1 sm:grid-cols-4" role="tablist" aria-label="Panel de administración">
           {ADMIN_TABS.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
@@ -863,6 +866,10 @@ export default function AdminPage() {
       {activeAdminTab === "delegacion" && adminProfile.role === "admin" && (
         <AccessDelegationPanel userId={adminProfile.id} profiles={profiles} />
       )}
+      {activeAdminTab === "meseros" && adminProfile.role === "admin" && <>
+        <WaiterRotationPanel userId={adminProfile.id} />
+        <AdminShiftComandasPanel profile={adminProfile} />
+      </>}
 
       {/* Filter Bar */}
       {activeAdminTab === "cuentas" && (

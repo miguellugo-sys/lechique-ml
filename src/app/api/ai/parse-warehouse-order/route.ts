@@ -19,15 +19,18 @@ export async function POST(request: Request) {
   try {
     const form = await request.formData();
     const image = form.get("image");
-    const fecha = form.get("fecha");
+    const loadedDate = form.get("loaded_date");
+    const deliveryDate = form.get("delivery_date");
     if (!(image instanceof File) || !["image/jpeg", "image/png", "image/webp"].includes(image.type)
       || image.size === 0 || image.size > 3 * 1024 * 1024) {
       return NextResponse.json({ error: "Selecciona una imagen JPEG, PNG o WebP de hasta 3 MB." }, { status: 400 });
     }
-    if (typeof fecha !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(fecha)
-      || Number.isNaN(Date.parse(`${fecha}T00:00:00Z`))
-      || new Date(`${fecha}T00:00:00Z`).toISOString().slice(0, 10) !== fecha) {
-      return NextResponse.json({ error: "Fecha inválida." }, { status: 400 });
+    const validDate = (value: FormDataEntryValue | null): value is string =>
+      typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
+      && !Number.isNaN(Date.parse(`${value}T00:00:00Z`))
+      && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+    if (!validDate(loadedDate) || !validDate(deliveryDate)) {
+      return NextResponse.json({ error: "Indica fechas válidas de carga y surtido." }, { status: 400 });
     }
     const bytes = Buffer.from(await image.arrayBuffer());
     const response = await generateWithFallback({
@@ -84,12 +87,14 @@ export async function POST(request: Request) {
     const path = `${user.id}/${crypto.randomUUID()}.${extension}`;
     const upload = await supabase.storage.from("warehouse-orders").upload(path, bytes, { contentType: image.type });
     if (upload.error) throw new Error(`No se pudo subir la foto: ${upload.error.message}`);
-    const created = await supabase.rpc("create_warehouse_order", {
-      p_date: fecha, p_photo_path: path, p_items: items,
+    const created = await supabase.rpc("create_warehouse_order_v2", {
+      p_loaded: loadedDate, p_delivery: deliveryDate, p_photo_path: path, p_items: items,
     });
     if (created.error) {
       const cleanup = await supabase.storage.from("warehouse-orders").remove([path]);
-      throw new Error(`No se pudo crear el pedido: ${created.error.message}${cleanup.error ? `; no se pudo retirar la foto: ${cleanup.error.message}` : ""}`);
+      const message = created.error.code === "PGRST202" || created.error.code === "42883"
+        ? "Falta aplicar supabase/mejoras-operativas.sql." : created.error.message;
+      throw new Error(`No se pudo crear el pedido: ${message}${cleanup.error ? `; no se pudo retirar la foto: ${cleanup.error.message}` : ""}`);
     }
     return NextResponse.json({ order_id: created.data, items });
   } catch (error) {

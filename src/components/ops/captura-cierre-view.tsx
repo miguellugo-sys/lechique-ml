@@ -1252,7 +1252,7 @@ export function CapturaCierreView({
   return (
     <div className="space-y-6">
       {timerState.fecha === closure.fecha && !timerState.error
-        ? <TableTimingsSummaryView summary={liveTimings} />
+        ? <TableTimingsSummaryView summary={liveTimings} showDetails={false} />
         : <p role="alert" className="text-sm text-red-700">{timerState.error || "Selecciona la fecha del cierre para consultar los tiempos."}</p>}
       {/* Banner superior + subida PDF */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E7E5DE] pb-4 print:hidden">

@@ -19,7 +19,8 @@ import {
 import { getSupabaseClient } from "@/lib/supabase";
 import { waitForPrintImages } from "@/lib/waitForPrintImages";
 import { collectHistoryPages } from "@/lib/historyPagination";
-import { formatTableDuration, readTableTimingsSummary } from "@/lib/tableTimings";
+import { averageTimingSegments, formatTableDuration, readTableTimingsSummary } from "@/lib/tableTimings";
+import { formatElapsed } from "@/lib/elapsedIndicators";
 import { TableTimingsSummaryView } from "@/components/ops/table-timings-summary";
 import { safeSupabaseWrite } from "@/lib/supabaseSafeWrite";
 import { TURNO_LABELS } from "@/lib/roles";
@@ -234,6 +235,7 @@ export function DashboardHistoricoView({
       .flatMap((row) => row.total_minutes === null ? [] : [row.total_minutes]);
     return values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : null;
   }, [timingHistory]);
+  const averageSegments = useMemo(() => averageTimingSegments(timingHistory.flatMap(({ summary }) => summary.rows)), [timingHistory]);
 
   const executiveCategories = useMemo(() => {
     const categories = new Map<string, { pax: number; alimentos: number }>();
@@ -664,8 +666,13 @@ export function DashboardHistoricoView({
 
       {/* KPIs globales */}
       <section className="rounded-2xl border border-[#E7E5DE] bg-white p-4">
-        <h2 className="font-semibold">Tiempo Promedio de Mesa</h2>
-        <p className="mt-1 text-xl font-bold">{formatTableDuration(averageTableMinutes)}</p>
+        <h2 className="font-semibold">Resumen de Tiempos</h2>
+        <p className="mt-1 text-xl font-bold">Total: {formatTableDuration(averageTableMinutes)}</p>
+        <div className="mt-2 grid gap-2 text-sm sm:grid-cols-3">
+          <p>Mezcal → Mandarina: <strong>{averageSegments.mezcal_to_mandarina_seconds === null ? "—" : formatElapsed(averageSegments.mezcal_to_mandarina_seconds)}</strong></p>
+          <p>Mandarina → Postres: <strong>{averageSegments.mandarina_to_postres_seconds === null ? "—" : formatElapsed(averageSegments.mandarina_to_postres_seconds)}</strong></p>
+          <p>Postres → Bombones &amp; Ocultos: <strong>{averageSegments.postres_to_bombones_seconds === null ? "—" : formatElapsed(averageSegments.postres_to_bombones_seconds)}</strong></p>
+        </div>
         {timingHistory.map(({ fecha, summary }, index) => <details key={`${fecha}-${index}`} className="mt-2">
           <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">{fecha} · {formatTableDuration(summary.average_minutes)}</summary>
           <TableTimingsSummaryView summary={summary} />

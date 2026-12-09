@@ -126,6 +126,30 @@ abrirlo desde el botón Bot del Studio.
 
 ## Cronómetros y almacén
 
+### Mejoras operativas y orden de despliegue
+
+Después de todas las migraciones, `supabase/auditoria-integridad-operativa.sql`
+y `supabase/unicidad-turnos-operativos.sql`, aplica
+`supabase/mejoras-operativas.sql` en una ventana de mantenimiento y despliega
+esta versión inmediatamente después. El script es transaccional y repetible;
+el cliente anterior no puede seguir guardando postres ni creando pedidos durante
+el intervalo entre la aplicación del SQL y el despliegue.
+
+Administración configura la secuencia en **Comandas & Meseros**. Al seleccionar
+un mesero se asignan las mesas posteriores sin asignación en orden de hora y
+mesa; las asignaciones existentes se conservan. Si falta Mandarina en el menú
+activo, se muestra un aviso y no se inventan tiempos. Los promedios por tramo
+utilizan los segundos efectivos del cronómetro, sin contar pausas; los cierres
+anteriores sin hitos no producen promedios inventados.
+
+Los pedidos anteriores conservan su fecha de carga y permanecen activos con
+fecha de surtido pendiente hasta que administración la confirme. Los nuevos
+requieren ambas fechas. Después de la fecha de surtido en America/Cancun, RLS
+restringe pedidos, insumos y fotos a administración. Las fotos de esta versión
+se consultan mediante una ruta autenticada sin caché. Los enlaces firmados
+emitidos por versiones anteriores antes del archivo siguen siendo válidos hasta
+su vencimiento; la política de Supabase no revoca enlaces ya emitidos.
+
 Después de la migración de postres, aplica en orden
 `supabase/migrations/20261206030000_table_timers.sql` y
 `supabase/migrations/20261206040000_warehouse_orders.sql`. El pedido utiliza

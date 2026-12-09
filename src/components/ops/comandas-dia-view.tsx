@@ -21,7 +21,9 @@ import {
   X,
 } from "lucide-react";
 import { BrandLogos } from "@/components/brand-logos";
-import { TableTimerControls } from "@/components/ops/table-timers";
+import { MenuProgress, TableTimerControls } from "@/components/ops/table-timers";
+import { useWaiterRotation } from "@/components/ops/use-waiter-rotation";
+import { WaiterSelect } from "@/components/ops/waiter-select";
 import { getSingleSurname } from "@/lib/printTickets";
 import { waitForPrintImages } from "@/lib/waitForPrintImages";
 import {
@@ -70,7 +72,7 @@ interface ComandasDiaViewProps {
     id: string,
     patch: Partial<ShiftComanda>,
     auditAction?: string
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   onDeleteComanda: (comanda: ShiftComanda) => Promise<void>;
   onClearAll: () => Promise<void>;
   onOpenPdf: (comanda: ShiftComanda) => Promise<void>;
@@ -109,10 +111,15 @@ export function ComandasDiaView({
   const restrictedPax = isRestrictedPaxRole(profile.role) && accessLevel !== "edit";
   const fullAccess = accessLevel ? accessLevel === "edit" : hasFullComandasAccess(profile.role);
   const allowDelete = canDeleteComanda(profile.role);
+  const rotation = useWaiterRotation();
 
   const [draftEdits, setDraftEdits] = useState<
     Record<string, Partial<ShiftComanda>>
   >({});
+  const [appliedCards, setAppliedCards] = useState<Record<string, boolean>>({});
+  const [savingCards, setSavingCards] = useState<Record<string, boolean>>({});
+  const draftRevisions = useRef<Record<string, number>>({});
+  const savingCardsRef = useRef<Set<string>>(new Set());
   const [resolvingOne, setResolvingOne] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [filterTab, setFilterTab] = useState<
@@ -552,6 +559,8 @@ export function ComandasDiaView({
   }
 
   function updateDraft(id: string, patch: Partial<ShiftComanda>) {
+    draftRevisions.current[id] = (draftRevisions.current[id] ?? 0) + 1;
+    setAppliedCards((prev) => ({ ...prev, [id]: false }));
     setDraftEdits((prev) => ({
       ...prev,
       [id]: { ...(prev[id] ?? {}), ...patch },
@@ -559,6 +568,10 @@ export function ComandasDiaView({
   }
 
   async function handleSaveCard(comanda: ShiftComanda) {
+    if (savingCardsRef.current.has(comanda.id)) return;
+    savingCardsRef.current.add(comanda.id);
+    setSavingCards((prev) => ({ ...prev, [comanda.id]: true }));
+    const revision = draftRevisions.current[comanda.id] ?? 0;
     const draft = getDraft(comanda);
     const subs = draft.sustituciones ?? {};
     const appliedCount = Object.values(subs).filter(
@@ -569,32 +582,39 @@ export function ComandasDiaView({
       ", "
     );
 
-    await onUpdateComanda(
-      comanda.id,
-      {
-        mesa: draft.mesa,
-        pax: Math.max(1, Number(draft.pax) || comanda.pax),
-        hora: draft.hora ?? null,
-        categoria: draft.categoria ?? "HUÉSPED XCARET",
-        habitacion: draft.habitacion ?? null,
-        mesero: draft.mesero ?? null,
-        celebraciones: draft.celebraciones ?? null,
-        allergies: cleanAllergiesStr || null,
-        alergias: cleanAllergiesStr || null,
-        guest_profiles: draft.guest_profiles ?? [],
-        estado: draft.estado,
-        notas: draft.notas ?? null,
-        sustituciones: subs,
-        cambios_aplicados: appliedCount,
-      } as Partial<ShiftComanda>,
-      "shift_comanda.updated"
-    );
+    try {
+      const saved = await onUpdateComanda(
+        comanda.id,
+        {
+          mesa: draft.mesa,
+          pax: Math.max(1, Number(draft.pax) || comanda.pax),
+          hora: draft.hora ?? null,
+          categoria: draft.categoria ?? "HUÉSPED XCARET",
+          habitacion: draft.habitacion ?? null,
+          celebraciones: draft.celebraciones ?? null,
+          allergies: cleanAllergiesStr || null,
+          alergias: cleanAllergiesStr || null,
+          guest_profiles: draft.guest_profiles ?? [],
+          estado: draft.estado,
+          notas: draft.notas ?? null,
+          sustituciones: subs,
+          cambios_aplicados: appliedCount,
+        } as Partial<ShiftComanda>,
+        "shift_comanda.updated"
+      );
 
-    setDraftEdits((prev) => {
-      const copy = { ...prev };
-      delete copy[comanda.id];
-      return copy;
-    });
+      if (saved && (draftRevisions.current[comanda.id] ?? 0) === revision) {
+        setDraftEdits((prev) => {
+          const copy = { ...prev };
+          delete copy[comanda.id];
+          return copy;
+        });
+        setAppliedCards((prev) => ({ ...prev, [comanda.id]: true }));
+      }
+    } finally {
+      savingCardsRef.current.delete(comanda.id);
+      setSavingCards((prev) => ({ ...prev, [comanda.id]: false }));
+    }
   }
 
   async function handleRecalculate() {
@@ -980,7 +1000,7 @@ export function ComandasDiaView({
                         ? `${modCount} cambios en menú`
                         : "Sin cambios"}
                     </td>
-                    <td className="py-3 px-4"><TableTimerControls reservationId={c.id} readOnly={!fullAccess} /></td>
+                    <td className="py-3 px-4"><TableTimerControls reservationId={c.id} readOnly={!fullAccess} /><MenuProgress reservationId={c.id} menuItems={activeMenu} readOnly={!fullAccess} /></td>
                   </tr>
                 );
               })}
@@ -1119,7 +1139,7 @@ export function ComandasDiaView({
                             </div>
                           </button>
 
-                          <div className="px-4 pb-2"><TableTimerControls reservationId={c.id} readOnly={!fullAccess} /></div>
+                          <div className="px-4 pb-2"><TableTimerControls reservationId={c.id} readOnly={!fullAccess} /><MenuProgress reservationId={c.id} menuItems={activeMenu} readOnly={!fullAccess} /></div>
 
                           {/* Estado Desplegado (inline debajo de la barra) */}
                           {isExpanded && (
@@ -1145,6 +1165,7 @@ export function ComandasDiaView({
                                   </label>
                                   <input
                                     type="number"
+                                    inputMode="numeric"
                                     min={1}
                                     max={30}
                                     value={draft.pax}
@@ -1156,7 +1177,7 @@ export function ComandasDiaView({
                                         ),
                                       })
                                     }
-                                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-mono font-semibold text-slate-900 tabular-nums"
+                                    className="pax-input w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-mono font-semibold text-slate-900 tabular-nums"
                                   />
                                 </div>
                                 <div className="space-y-1">
@@ -1212,15 +1233,9 @@ export function ComandasDiaView({
                                   <label className="block font-mono text-[9px] uppercase text-slate-500">
                                     Mesero
                                   </label>
-                                  <input
-                                    type="text"
-                                    value={draft.mesero ?? ""}
-                                    onChange={(e) =>
-                                      updateDraft(c.id, { mesero: e.target.value })
-                                    }
-                                    placeholder="Asignado"
-                                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
-                                  />
+                                  <WaiterSelect fecha={fecha} reservationId={c.id} guest={c.huesped} name={c.mesero ?? ""}
+                                    waiters={rotation.waiters} loaded={rotation.loaded} error={rotation.error}
+                                    onAssigned={() => updateDraft(c.id, {})} />
                                 </div>
                                 <div className="space-y-1 col-span-2 sm:col-span-1">
                                   <div className="flex items-center justify-between gap-1">
@@ -1508,9 +1523,10 @@ export function ComandasDiaView({
                                 <button
                                   type="button"
                                   onClick={() => void handleSaveCard(c)}
-                                  className="rounded-full bg-[#11131A] text-white px-5 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider hover:bg-slate-800 transition-all cursor-pointer shadow-xs"
+                                  disabled={savingCards[c.id]}
+                                  className={`rounded-full text-white px-5 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider transition-colors duration-300 disabled:opacity-60 cursor-pointer shadow-xs ${appliedCards[c.id] ? "bg-emerald-600" : "bg-[#11131A] hover:bg-slate-800"}`}
                                 >
-                                  Guardar Cambios
+                                  {savingCards[c.id] ? "Guardando..." : appliedCards[c.id] ? "✓ Aplicado" : "Guardar"}
                                 </button>
                               </div>
                             </div>

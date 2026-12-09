@@ -10,6 +10,8 @@ import {
   type ElapsedThresholds,
 } from "@/lib/elapsedIndicators";
 import type { ShiftComanda, UserProfile } from "@/types/ops";
+import type { MenuItem } from "@/types/ops";
+import { getMenuDesserts } from "@/lib/dessertBoard";
 
 export interface TableTimer {
   status?: "SIN_INICIAR" | "EN_CURSO" | "PAUSADA" | "FINALIZADA";
@@ -20,6 +22,13 @@ export interface TableTimer {
   elapsed_seconds?: number;
   total_minutes?: number;
   last_plated_at?: string;
+  mezcal_at?: string;
+  mezcal_elapsed_seconds?: number;
+  mandarina_at?: string;
+  mandarina_elapsed_seconds?: number;
+  postres_at?: string;
+  postres_elapsed_seconds?: number;
+  menu_progress?: Record<string, { name: string; at: string; elapsed_seconds: number }>;
   dessert_timestamps?: Record<string, { working_at?: string; served_at?: string }>;
 }
 
@@ -30,6 +39,7 @@ interface TimerContextValue {
   canEdit: boolean;
   error: string | null;
   update: (id: string, action: string) => Promise<void>;
+  markCourse: (id: string, dishId: string) => Promise<void>;
   refresh: () => Promise<void>;
 }
 const TimerContext = createContext<TimerContextValue | null>(null);
@@ -95,12 +105,28 @@ export function TableTimersProvider({ fecha, profile, children }: {
     setTimers((current) => ({ ...current, [id]: data as TableTimer }));
     setError(null);
     void refresh();
+    if ((action === "start" || action === "reset") && !(data as TableTimer | null)?.mezcal_at) {
+      throw new Error("El cronómetro inició, pero falta aplicar supabase/mejoras-operativas.sql para registrar Mezcal.");
+    }
+  }, [fecha, refresh, supabase]);
+
+  const markCourse = useCallback(async (id: string, dishId: string) => {
+    const currentGeneration = generation.current;
+    const { data, error: writeError } = await supabase.rpc("mark_menu_course", {
+      p_fecha: fecha, p_reserva_id: id, p_dish_id: dishId,
+    });
+    if (writeError) throw new Error(writeError.code === "PGRST202" || writeError.code === "42883"
+      ? "Falta aplicar supabase/mejoras-operativas.sql." : writeError.message);
+    if (currentGeneration !== generation.current) return;
+    request.current += 1;
+    setTimers((current) => ({ ...current, [id]: data as TableTimer }));
+    void refresh();
   }, [fecha, refresh, supabase]);
 
   const value = useMemo(() => ({
     fecha, timers: loadedDate === fecha ? timers : {}, now, canEdit,
-    error: error ?? connectionError ?? (loadedDate === fecha ? null : "Cargando cronómetros..."), update, refresh,
-  }), [fecha, timers, now, canEdit, error, connectionError, loadedDate, update, refresh]);
+    error: error ?? connectionError ?? (loadedDate === fecha ? null : "Cargando cronómetros..."), update, markCourse, refresh,
+  }), [fecha, timers, now, canEdit, error, connectionError, loadedDate, update, markCourse, refresh]);
   return <TimerContext.Provider value={value}>{children}</TimerContext.Provider>;
 }
 
@@ -142,12 +168,48 @@ export function TableTimerControls({ reservationId, thresholds = DEFAULT_TABLE_T
             tone === "delayed" ? "bg-rose-100 text-rose-800" :
               tone === "attention" ? "bg-amber-100 text-amber-800" : "bg-emerald-50 text-emerald-800"
         }`}>⏱ {clock}{status === "PAUSADA" ? " · Pausada" : tone === "delayed" ? " · Demorado" : tone === "attention" ? " · Atención" : " · Normal"}</span>}
-    {canEdit && !readOnly && status === "SIN_INICIAR" && <button type="button" disabled={busy} className={`${button} bg-[#E11D48] text-white`} onClick={() => void act("start")}>▶ Iniciar Mesa</button>}
+    {canEdit && !readOnly && status === "SIN_INICIAR" && <button type="button" disabled={busy} className={`${button} bg-[#E11D48] text-white`} onClick={() => void act("start")}>▶ Iniciar Mesa · Mezcal</button>}
     {canEdit && !readOnly && status === "EN_CURSO" && <button type="button" disabled={busy} className={button} onClick={() => void act("pause")}>Pausar</button>}
     {canEdit && !readOnly && status === "PAUSADA" && <button type="button" disabled={busy} className={button} onClick={() => void act("resume")}>Reanudar</button>}
     {canEdit && !readOnly && status !== "SIN_INICIAR" && <button type="button" disabled={busy} className={button} onClick={() => void act("reset")}>Reiniciar</button>}
     {(writeError || error) && <span role="alert" className="w-full text-xs text-red-700">{writeError || error}</span>}
   </div>;
+}
+
+export function MenuProgress({ reservationId, menuItems, readOnly = false }: {
+  reservationId: string; menuItems: MenuItem[]; readOnly?: boolean;
+}) {
+  const { timers, canEdit, markCourse } = useTableTimers();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const timer = timers[reservationId];
+  const ordered = menuItems.filter((item) => item.activo).sort((a, b) => a.orden - b.orden);
+  const start = ordered.findIndex((item) => item.platillo.toLocaleLowerCase("es").includes("mandarina"));
+  const dessertIds = new Set(getMenuDesserts(ordered).map((item) => item.id));
+  const dessertStart = ordered.findIndex((item, index) => index > start && dessertIds.has(item.id));
+  const remaining = start < 0 ? [] : ordered.slice(start, dessertStart < 0 ? undefined : dessertStart);
+  const running = timer?.status === "EN_CURSO" || timer?.status === "PAUSADA";
+  async function mark(id: string) {
+    setBusy(true);
+    setError("");
+    try { await markCourse(reservationId, id); }
+    catch (err) { setError(err instanceof Error ? err.message : "No se pudo marcar el tiempo."); }
+    finally { setBusy(false); }
+  }
+  return <details className="mt-2 text-xs">
+    <summary className="min-h-10 cursor-pointer py-2 font-semibold">Menú restante · {Object.keys(timer?.menu_progress ?? {}).length}/{remaining.length}</summary>
+    {start < 0 ? <p role="alert" className="text-amber-800">Mandarina no está configurada en el menú activo.</p>
+      : <div className="flex flex-wrap gap-1">{remaining.map((item, index) => {
+        const marked = Boolean(timer?.menu_progress?.[item.id]);
+        return <button key={item.id} type="button" aria-pressed={marked}
+          disabled={busy || marked || !canEdit || readOnly || !running || (index > 0 && !timer?.mandarina_at)}
+          onClick={() => void mark(item.id)}
+          className={`min-h-10 rounded-lg border px-2 text-left disabled:opacity-60 ${marked ? "border-emerald-500 bg-emerald-50 text-emerald-800" : "border-[#E7E5DE]"}`}>
+          {marked ? "✓ " : ""}{item.platillo}
+        </button>;
+      })}</div>}
+    {error && <p role="alert" className="text-red-700">{error}</p>}
+  </details>;
 }
 
 export function ReadOnlyComandasTimers({ comandas }: { comandas: ShiftComanda[] }) {

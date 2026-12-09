@@ -1,11 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { compressEvidenceImage } from "@/lib/imageCompression";
 import { getSupabaseClient } from "@/lib/supabase";
 import { formatCancunDateTime } from "@/lib/loginLogs";
+import { getTodayInTimeZone } from "@/lib/timezone";
+import { collectHistoryPages } from "@/lib/historyPagination";
 
-type Order = { id: string; order_date: string; photo_path: string; created_at: string; title: string; area: string; notes: string };
+type Order = { id: string; order_date: string; loaded_date: string; delivery_date: string | null; photo_path: string; created_at: string; title: string; area: string; notes: string };
 type Item = {
   id: string; order_id: string; product_name: string; requested_qty: number | null;
   unit: string; status: "PENDIENTE" | "ENTREGADO" | "SIN_EXISTENCIA" | "PARCIAL";
@@ -15,12 +17,14 @@ type Item = {
 const inputClass = "min-h-11 w-full rounded-xl border border-[#E7E5DE] bg-white px-3 text-base";
 const buttonClass = "min-h-11 rounded-xl px-3 py-2 text-sm font-semibold touch-manipulation disabled:opacity-50";
 
-export function WarehouseOrdersView({ canEdit, fecha }: { canEdit: boolean; fecha: string }) {
+export function WarehouseOrdersView({ canEdit, isAdmin }: { canEdit: boolean; isAdmin: boolean }) {
   const supabase = useMemo(() => getSupabaseClient(), []);
-  const instanceId = useId();
   const [orders, setOrders] = useState<Order[]>([]);
   const [items, setItems] = useState<Item[]>([]);
-  const [photos, setPhotos] = useState<Record<string, string>>({});
+  const [today, setToday] = useState(() => getTodayInTimeZone());
+  const [archived, setArchived] = useState(false);
+  const [loadedDate, setLoadedDate] = useState(() => getTodayInTimeZone());
+  const [deliveryDate, setDeliveryDate] = useState("");
   const [error, setError] = useState("");
   const [connectionError, setConnectionError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -31,44 +35,67 @@ export function WarehouseOrdersView({ canEdit, fecha }: { canEdit: boolean; fech
   const [orderArea, setOrderArea] = useState("");
   const [orderNotes, setOrderNotes] = useState("");
   const [orderDate, setOrderDate] = useState("");
+  const [orderDelivery, setOrderDelivery] = useState("");
   const [name, setName] = useState("");
   const [qty, setQty] = useState("");
   const [unit, setUnit] = useState("");
   const [partialItemId, setPartialItemId] = useState<string | null>(null);
   const [partialNote, setPartialNote] = useState("");
+  const [excelMode, setExcelMode] = useState(false);
+  const [excelNotes, setExcelNotes] = useState<Record<string, string>>({});
   const requestId = useRef(0);
+  const visibleOrders = orders.filter((order) => archived && isAdmin
+    ? order.delivery_date !== null && order.delivery_date < today
+    : order.delivery_date === null || order.delivery_date >= today);
 
   const refresh = useCallback(async () => {
     const request = ++requestId.current;
-    const result = await supabase.from("warehouse_orders").select("*").eq("order_date", fecha).order("created_at");
+    const nextOrders = await collectHistoryPages<Order>(async (offset, pageSize) => {
+      if (request !== requestId.current) return [];
+      const query = supabase.from("warehouse_orders")
+        .select("id,order_date,loaded_date,delivery_date,photo_path,created_at,title,area,notes")
+        .order("created_at").order("id").range(offset, offset + pageSize - 1);
+      const result = archived && isAdmin
+        ? await query.lt("delivery_date", today)
+        : await query.or(`delivery_date.is.null,delivery_date.gte.${today}`);
+      if (result.error) {
+        throw new Error(result.error.code === "42703" || result.error.code === "PGRST204"
+          ? "Falta aplicar supabase/mejoras-operativas.sql." : result.error.message);
+      }
+      return result.data as Order[];
+    });
     if (request !== requestId.current) return;
-    if (result.error) { setError(result.error.message); return; }
-    const nextOrders = (result.data ?? []) as Order[];
-    const itemResult = nextOrders.length
-      ? await supabase.from("warehouse_order_items").select("*").in("order_id", nextOrders.map((order) => order.id)).order("created_at")
-      : { data: [], error: null };
-    if (request !== requestId.current) return;
-    if (itemResult.error) { setError(itemResult.error.message); return; }
-    const signed = await Promise.all(nextOrders.map(async (order) => {
-      const { data, error: signedError } = await supabase.storage.from("warehouse-orders").createSignedUrl(order.photo_path, 3600);
-      if (signedError) throw signedError;
-      return [order.id, data.signedUrl] as const;
-    }));
-    if (request !== requestId.current) return;
+    const nextItems: Item[] = [];
+    for (let index = 0; index < nextOrders.length; index += 100) {
+      const ids = nextOrders.slice(index, index + 100).map((order) => order.id);
+      const pageItems = await collectHistoryPages<Item>(async (offset, pageSize) => {
+        if (request !== requestId.current) return [];
+        const result = await supabase.from("warehouse_order_items").select("*").in("order_id", ids)
+          .order("created_at").order("id").range(offset, offset + pageSize - 1);
+        if (result.error) throw new Error(result.error.message);
+        return result.data as Item[];
+      });
+      if (request !== requestId.current) return;
+      nextItems.push(...pageItems);
+    }
     setOrders(nextOrders);
-    setItems((itemResult.data ?? []) as Item[]);
-    setPhotos(Object.fromEntries(signed));
+    setItems(nextItems);
     setError("");
-  }, [fecha, supabase]);
+  }, [archived, isAdmin, supabase, today]);
 
   const safeRefresh = useCallback(async () => {
+    const expected = requestId.current + 1;
     try { await refresh(); }
-    catch (err) { setError(err instanceof Error ? err.message : "No se pudieron cargar las fotos."); }
+    catch (err) {
+      if (expected === requestId.current) setError(err instanceof Error ? err.message : "No se pudieron cargar los pedidos.");
+    }
   }, [refresh]);
 
   useEffect(() => {
     let active = true;
-    const channel = supabase.channel(`lechique-ops:warehouse:${fecha}:${instanceId}`)
+    const interval = window.setInterval(() => setToday(getTodayInTimeZone()), 1000);
+    const channel = supabase.channel("warehouse-archive-changes")
+      .on("broadcast", { event: "warehouse_archive_changed" }, () => { if (active) void safeRefresh(); })
       .on("postgres_changes", { event: "*", schema: "public", table: "warehouse_orders" }, () => { if (active) void safeRefresh(); })
       .on("postgres_changes", { event: "*", schema: "public", table: "warehouse_order_items" }, () => { if (active) void safeRefresh(); })
       .subscribe((status) => {
@@ -77,16 +104,18 @@ export function WarehouseOrdersView({ canEdit, fecha }: { canEdit: boolean; fech
         if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") setConnectionError("No se pudo conectar Pedidos en tiempo real.");
       });
     void Promise.resolve().then(() => { if (active) return safeRefresh(); });
-    return () => { active = false; requestId.current += 1; void supabase.removeChannel(channel); };
-  }, [fecha, instanceId, safeRefresh, supabase]);
+    return () => { active = false; requestId.current += 1; window.clearInterval(interval); void supabase.removeChannel(channel); };
+  }, [safeRefresh, supabase]);
 
   async function upload(file: File) {
+    if (!loadedDate || !deliveryDate) { setError("Indica la fecha de carga y la fecha de surtido."); return; }
     setBusy(true); setError("");
     try {
       const compressed = await compressEvidenceImage(file);
       const form = new FormData();
       form.set("image", compressed);
-      form.set("fecha", fecha);
+      form.set("loaded_date", loadedDate);
+      form.set("delivery_date", deliveryDate);
       const response = await fetch("/api/ai/parse-warehouse-order", { method: "POST", body: form });
       const body = await response.json() as { error?: string };
       if (!response.ok) throw new Error(body.error || "No se pudo procesar la foto.");
@@ -100,11 +129,16 @@ export function WarehouseOrdersView({ canEdit, fecha }: { canEdit: boolean; fech
     setBusy(true); setError("");
     try {
       const result = await supabase.from("warehouse_order_items")
-        .update({ status, partial_note: status === "PARCIAL" ? note?.trim() || null : null })
+        .update({ status, partial_note: status === "PARCIAL" || status === "SIN_EXISTENCIA" ? note?.trim() || null : null })
         .eq("id", item.id).select("id").single();
       if (result.error) { setError(result.error.message); return; }
       setPartialItemId(null);
       setPartialNote("");
+      setExcelNotes((current) => {
+        const next = { ...current };
+        delete next[item.id];
+        return next;
+      });
       await safeRefresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo actualizar el ingrediente.");
@@ -136,6 +170,7 @@ export function WarehouseOrdersView({ canEdit, fecha }: { canEdit: boolean; fech
     try {
       const result = await supabase.from("warehouse_orders").update({
         title: orderTitle.trim(), area: orderArea.trim(), notes: orderNotes.trim(), order_date: orderDate,
+        loaded_date: orderDate, delivery_date: orderDelivery || null,
       }).eq("id", editingOrder).select("id").single();
       if (result.error) throw result.error;
       setEditingOrder(null);
@@ -173,28 +208,40 @@ export function WarehouseOrdersView({ canEdit, fecha }: { canEdit: boolean; fech
 
   return <section className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h2 className="text-xl font-bold">Pedidos de Almacén</h2><p className="text-sm text-[#71717A]">{fecha} · Lista en vivo</p></div>
-      {canEdit && <label className={`${buttonClass} cursor-pointer bg-[#18181B] text-white`}>
+      <div><h2 className="text-xl font-bold">Pedidos de Almacén</h2><p className="text-sm text-[#71717A]">Hoy {today} · Lista en vivo</p></div>
+      <button type="button" aria-pressed={excelMode} className={`${buttonClass} border border-[#E7E5DE] ${excelMode ? "bg-[#18181B] text-white" : "bg-white"}`} onClick={() => setExcelMode((current) => !current)}>
+        Modo Excel {excelMode ? "activado" : "desactivado"}
+      </button>
+      {canEdit && !archived && <label className={`${buttonClass} cursor-pointer bg-[#18181B] text-white`}>
         {busy ? "Procesando..." : "Tomar o subir foto"}
         <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" disabled={busy} className="sr-only"
           onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void upload(file); }} />
       </label>}
     </div>
+    {isAdmin && <div className="flex flex-wrap gap-2">
+      <button type="button" aria-pressed={!archived} onClick={() => setArchived(false)} className={`${buttonClass} ${!archived ? "bg-[#141413] text-white" : "border border-[#E7E5DE]"}`}>Activos</button>
+      <button type="button" aria-pressed={archived} onClick={() => setArchived(true)} className={`${buttonClass} ${archived ? "bg-[#141413] text-white" : "border border-[#E7E5DE]"}`}>Archivados</button>
+    </div>}
+    {canEdit && !archived && <div className="grid gap-2 sm:grid-cols-2">
+      <label className="text-sm">Fecha de pedido cargado<input type="date" required className={inputClass} value={loadedDate} onChange={(event) => setLoadedDate(event.target.value)} /></label>
+      <label className="text-sm">Fecha de surtido<input type="date" required className={inputClass} value={deliveryDate} onChange={(event) => setDeliveryDate(event.target.value)} /></label>
+    </div>}
     {(error || connectionError) && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{error || connectionError}</p>}
-    {orders.length === 0 && <p className="rounded-xl bg-white p-4 text-sm">No hay pedidos para esta fecha.</p>}
-    {orders.map((order) => <article key={order.id} className="space-y-3 rounded-2xl border border-[#E7E5DE] bg-white p-4">
+    {visibleOrders.length === 0 && <p className="rounded-xl bg-white p-4 text-sm">No hay pedidos {archived ? "archivados" : "activos"}.</p>}
+    {visibleOrders.map((order) => <article key={order.id} className="space-y-3 rounded-2xl border border-[#E7E5DE] bg-white p-4">
       <div className="flex items-center justify-between gap-3">
         <div><h3 className="font-bold">{order.title || "Requisición"} · {formatCancunDateTime(order.created_at)}</h3>
           {order.area && <p className="text-sm">{order.area}</p>}
+          <p className="text-sm">Cargado: {order.loaded_date} · Surtido: {order.delivery_date ?? "Pendiente de confirmar"}</p>
           {order.notes && <p className="whitespace-pre-wrap text-sm">{order.notes}</p>}</div>
-        {photos[order.id] && <a href={photos[order.id]} target="_blank" rel="noopener noreferrer" className="shrink-0">
+        {order.photo_path && <a href={`/api/warehouse-photo/${encodeURIComponent(order.id)}`} target="_blank" rel="noopener noreferrer" className="shrink-0">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={photos[order.id]} alt="Ampliar foto del pedido" className="h-16 w-16 rounded-lg object-cover" />
+          <img src={`/api/warehouse-photo/${encodeURIComponent(order.id)}`} alt="Ampliar foto del pedido" className="h-16 w-16 rounded-lg object-cover" onError={() => setError("No se pudo cargar la foto del pedido.")} />
         </a>}
       </div>
       {canEdit && <div className="flex flex-wrap gap-2">
         <button type="button" disabled={busy} className={`${buttonClass} border border-[#E7E5DE]`} onClick={() => {
-          setEditingOrder(order.id); setOrderTitle(order.title); setOrderArea(order.area); setOrderNotes(order.notes); setOrderDate(order.order_date);
+          setEditingOrder(order.id); setOrderTitle(order.title); setOrderArea(order.area); setOrderNotes(order.notes); setOrderDate(order.loaded_date); setOrderDelivery(order.delivery_date ?? "");
         }}>Editar pedido</button>
         <button type="button" disabled={busy} className={`${buttonClass} text-[#E11D48]`} onClick={() => void removeOrder(order)}>Eliminar pedido</button>
       </div>}
@@ -202,15 +249,40 @@ export function WarehouseOrdersView({ canEdit, fecha }: { canEdit: boolean; fech
         <label className="block text-sm">Título<input className={inputClass} value={orderTitle} onChange={(e) => setOrderTitle(e.target.value)} /></label>
         <label className="block text-sm">Área<input className={inputClass} value={orderArea} onChange={(e) => setOrderArea(e.target.value)} /></label>
         <label className="block text-sm">Notas<textarea className={`${inputClass} py-2`} value={orderNotes} onChange={(e) => setOrderNotes(e.target.value)} /></label>
-        <label className="block text-sm">Fecha<input type="date" required className={inputClass} value={orderDate} onChange={(e) => setOrderDate(e.target.value)} /></label>
+        <label className="block text-sm">Fecha de pedido cargado<input type="date" required className={inputClass} value={orderDate} onChange={(e) => setOrderDate(e.target.value)} /></label>
+        <label className="block text-sm">Fecha de surtido<input type="date" required={isAdmin || order.delivery_date !== null}
+          disabled={!isAdmin && order.delivery_date === null} className={inputClass} value={orderDelivery} onChange={(e) => setOrderDelivery(e.target.value)} /></label>
+        {!isAdmin && order.delivery_date === null && <p className="text-sm text-amber-800">Administración debe confirmar la fecha de surtido de este pedido anterior.</p>}
         <div className="flex gap-2"><button disabled={busy} className={`${buttonClass} bg-[#18181B] text-white`}>Guardar pedido</button>
           <button type="button" disabled={busy} className={buttonClass} onClick={() => setEditingOrder(null)}>Cancelar</button></div>
       </form>}
-      {items.filter((item) => item.order_id === order.id).map((item) => <div key={item.id} className="space-y-2 border-t border-[#E7E5DE] pt-3">
+      {excelMode && <div className="overflow-x-auto">
+        <table className="w-full min-w-[570px] border-collapse text-left text-sm">
+          <thead><tr className="border-b border-[#E7E5DE] text-xs text-[#71717A]">
+            <th className="p-1">Insumo</th><th className="p-1">Solicitado</th><th className="p-1">Estado</th><th className="p-1">Cantidad recibida / nota</th>{canEdit && <th className="p-1">Acciones</th>}
+          </tr></thead>
+          <tbody>{items.filter((item) => item.order_id === order.id).map((item) => <tr key={item.id} className="border-b border-[#E7E5DE]">
+            <td className="p-1">{item.product_name}</td>
+            <td className="p-1">{item.requested_qty ?? "—"} {item.unit}</td>
+            <td className="p-1">{item.status.replace("_", " ")}</td>
+            <td className="p-1">{canEdit ? <input aria-label={`Cantidad recibida o nota de ${item.product_name}`} maxLength={240} disabled={busy}
+              className="min-h-10 w-full min-w-32 rounded-md border border-[#E7E5DE] px-2 text-base"
+              value={excelNotes[item.id] ?? item.partial_note ?? ""}
+              onChange={(event) => setExcelNotes((current) => ({ ...current, [item.id]: event.target.value }))} />
+              : item.partial_note || "—"}</td>
+            {canEdit && <td className="p-1"><div className="flex gap-1">
+              <button type="button" aria-label={`Surtido completo: ${item.product_name}`} title="Surtido completo" disabled={busy || item.status === "ENTREGADO"} onClick={() => void mark(item, "ENTREGADO")} className="min-h-10 min-w-10 rounded-md bg-emerald-600 text-white disabled:opacity-50">✓</button>
+              <button type="button" aria-label={`No surtido: ${item.product_name}`} title="No surtido" disabled={busy} onClick={() => void mark(item, "SIN_EXISTENCIA", excelNotes[item.id] ?? item.partial_note ?? "")} className="min-h-10 min-w-10 rounded-md bg-[#E11D48] text-white disabled:opacity-50">✕</button>
+              <button type="button" disabled={busy} onClick={() => void mark(item, "PARCIAL", excelNotes[item.id] ?? item.partial_note ?? "")} className="min-h-10 rounded-md bg-amber-500 px-2 text-xs font-semibold text-white disabled:opacity-50">Parcial</button>
+            </div></td>}
+          </tr>)}</tbody>
+        </table>
+      </div>}
+      {!excelMode && items.filter((item) => item.order_id === order.id).map((item) => <div key={item.id} className="space-y-2 border-t border-[#E7E5DE] pt-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0"><p className="break-words font-semibold">{item.product_name} · {item.requested_qty ?? "—"} {item.unit}</p>
             <p className="text-xs text-[#71717A]">{item.status.replace("_", " ")}{item.checked_by_name ? ` · ${item.checked_by_name}` : ""}{item.checked_at ? ` · ${formatCancunDateTime(item.checked_at)}` : ""}</p>
-            {item.status === "PARCIAL" && item.partial_note && <p className="text-xs text-amber-800">Nota: {item.partial_note}</p>}</div>
+            {(item.status === "PARCIAL" || item.status === "SIN_EXISTENCIA") && item.partial_note && <p className="text-xs text-amber-800">Nota: {item.partial_note}</p>}</div>
           {canEdit && <div className="flex gap-1">
             <button type="button" disabled={busy} className={buttonClass} onClick={() => { setEditing(item.id); setOrderId(item.order_id); setName(item.product_name); setQty(item.requested_qty?.toString() ?? ""); setUnit(item.unit); }}>Editar</button>
             <button type="button" disabled={busy} className={`${buttonClass} text-[#E11D48]`} onClick={() => void removeItem(item)}>Eliminar</button>

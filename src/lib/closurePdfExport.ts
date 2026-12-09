@@ -4,8 +4,7 @@ import type { NormalizedClosure } from "@/lib/closureNormalizer";
 import { unpackShiftComandasRows } from "@/lib/closureNormalizer";
 import { capitalizeWaiterName, normalizeMatchKey } from "@/lib/waiterSync";
 import { getSingleSurname } from "@/lib/printTickets";
-import { formatElapsed } from "@/lib/elapsedIndicators";
-import { formatTableDuration, formatTableTime, readTableTimingsSummary } from "@/lib/tableTimings";
+import { formatTableDuration, readTableTimingsSummary } from "@/lib/tableTimings";
 import { waitForPrintImages } from "@/lib/waitForPrintImages";
 import type { CancelledComanda, CashMesaRow, ShiftComanda } from "@/types/ops";
 
@@ -317,14 +316,10 @@ export async function exportOfficialClosurePdf({
   const timings = readTableTimingsSummary(closure.raw.table_timings_summary);
   const timingHtml = timings ? `
     <h2>Tiempos de Experiencia por Mesa</h2>
-    <p>Promedio: ${escapeHtml(formatTableDuration(timings.average_minutes))}
-      · Más rápida: ${escapeHtml(timings.fastest?.mesa ?? "—")}
-      · Más larga: ${escapeHtml(timings.longest?.mesa ?? "—")}</p>
-    <table><thead><tr><th>Apellido</th><th>Mesa</th><th>PAX</th><th>Inicio</th><th>Fin Postres/Ocultos</th><th>Duración total</th><th>Desglose de postres</th></tr></thead>
+    <p>Promedio: ${escapeHtml(formatTableDuration(timings.average_minutes))}</p>
+    <table><thead><tr><th>Apellido</th><th>Mesa</th><th>PAX</th><th>Duración total</th></tr></thead>
       <tbody>${timings.rows.map((row) => `<tr><td>${escapeHtml(getSingleSurname(row.huesped) || row.huesped)}</td>
-        <td>${escapeHtml(row.mesa)}</td><td>${row.pax}</td><td>${escapeHtml(formatTableTime(row.started_at))}</td>
-        <td>${escapeHtml(formatTableTime(row.finished_at))}</td><td>${escapeHtml(formatTableDuration(row.total_minutes))}</td>
-        <td>${row.dessert_timings.map((dessert) => `${escapeHtml(dessert.dish_name)}: ${formatElapsed(dessert.elapsed_seconds)}${dessert.is_working ? " (En preparación)" : ""}`).join("<br>") || "—"}</td></tr>`).join("")}</tbody></table>
+        <td>${escapeHtml(row.mesa)}</td><td>${row.pax}</td><td>${escapeHtml(formatTableDuration(row.total_minutes))}</td></tr>`).join("")}</tbody></table>
   ` : "";
 
   const html = `<!DOCTYPE html>

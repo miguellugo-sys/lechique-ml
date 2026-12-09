@@ -619,7 +619,10 @@ export function ComandasWorkspace({
     patch: Partial<ShiftComanda>,
     auditAction = "shift_comanda.updated"
   ) {
-    if (!fullAccess && auditAction !== "postres.comanda_edited") return;
+    if (!fullAccess && auditAction !== "postres.comanda_edited") {
+      setFeedback({ type: "error", message: "No tienes permiso para modificar esta comanda." });
+      return false;
+    }
     const dbPatch: Record<string, unknown> = {
       ...patch,
       updated_by: profile.id,
@@ -634,12 +637,13 @@ export function ComandasWorkspace({
     );
     if (saveResult.error) {
       setFeedback({ type: "error", message: saveResult.error });
-      return;
+      return false;
     }
     saveLocalComandasForDate(fecha, saveResult.rows);
     await recordAudit(auditAction, id, dbPatch);
-    await fetchComandas(fecha, turno);
     setFeedback({ type: "info", message: "Comanda actualizada." });
+    await fetchComandas(fecha, turno);
+    return true;
   }
 
   async function handleDeleteComanda(comanda: ShiftComanda) {
@@ -1711,7 +1715,7 @@ export function ComandasWorkspace({
 
             {moduleAccess.pedidos !== "none" && effectiveActiveSection === "pedidos" && (
               <fieldset disabled={moduleAccess.pedidos !== "edit"} className="min-w-0 border-0 p-0">
-              <WarehouseOrdersView canEdit={moduleAccess.pedidos === "edit"} fecha={fecha} />
+              <WarehouseOrdersView canEdit={moduleAccess.pedidos === "edit"} isAdmin={profile.role === "admin"} />
               </fieldset>
             )}
 

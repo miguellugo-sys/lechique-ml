@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   CakeSlice,
@@ -21,6 +21,8 @@ import { analyzeDessertAllergies, getRecordedDessertChanges } from "@/lib/allerg
 import { getFinishedDessertId, getMenuDesserts, prepareDessertBoard } from "@/lib/dessertBoard";
 import { getSingleSurname } from "@/lib/printTickets";
 import { DessertWorkIndicator, TableTimerControls, useTableTimers } from "@/components/ops/table-timers";
+import { useWaiterRotation } from "@/components/ops/use-waiter-rotation";
+import { WaiterSelect } from "@/components/ops/waiter-select";
 import { TURNO_LABELS } from "@/lib/roles";
 import { getSupabaseClient } from "@/lib/supabase";
 import { DEFAULT_TIMEZONE, formatSafeDateEs } from "@/lib/timezone";
@@ -43,7 +45,7 @@ type PostresFilter =
 type BoardChange = (board: DessertBoardState) => DessertBoardState;
 type BoardQueue = {
   base: DessertBoardState;
-  pending: Array<{ change: BoardChange; finishDishId: string | null; resolve: (saved: boolean) => void }>;
+  pending: Array<{ change: BoardChange; finishDishId: string | null; markServed: boolean; resolve: (saved: boolean) => void }>;
   running: boolean;
 };
 
@@ -60,7 +62,7 @@ interface PostresViewProps {
     id: string,
     patch: Partial<ShiftComanda>,
     auditAction?: string
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   onNotify: (type: "error" | "info", message: string) => void;
 }
 
@@ -129,49 +131,6 @@ function getComandaAllergies(comanda: ShiftComanda): string[] {
   return sanitizeAllergyList(list);
 }
 
-function DessertServerField({ name, guest, suggestions, onSave }: {
-  name: string;
-  guest: string;
-  suggestions: string[];
-  onSave: (name: string) => Promise<boolean>;
-}) {
-  const listId = useId();
-  const [draft, setDraft] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  async function save() {
-    if (draft === null || saving) return;
-    const next = draft.trim();
-    if (next === name) {
-      setDraft(null);
-      return;
-    }
-    setSaving(true);
-    try {
-      if (await onSave(next)) setDraft(null);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return <label aria-busy={saving} className="flex w-full max-w-64 min-w-0 flex-col gap-1 text-xs font-medium text-[#52525B]">
-    <span>Mesero {saving && "· Guardando..."}</span>
-    <input
-      aria-label={`Mesero de ${guest}`}
-      className="min-h-11 w-full min-w-0 rounded-lg border border-[#D6D3C9] bg-white px-2 text-base text-[#18181B] placeholder:text-[#52525B] disabled:opacity-100 disabled:[-webkit-text-fill-color:#18181B]"
-      list={listId}
-      maxLength={120}
-      placeholder="Nombre del mesero"
-      value={draft ?? name}
-      disabled={saving}
-      onChange={(event) => setDraft(event.target.value)}
-      onBlur={() => void save()}
-      onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
-    />
-    <datalist id={listId}>{suggestions.map((suggestion) => <option key={suggestion} value={suggestion} />)}</datalist>
-  </label>;
-}
-
 export function PostresView({
   fecha,
   turno,
@@ -184,6 +143,7 @@ export function PostresView({
   onNotify,
 }: PostresViewProps) {
   const supabase = useMemo(() => getSupabaseClient(), []);
+  const rotation = useWaiterRotation();
   const { refresh: refreshTimers } = useTableTimers();
   const boardQueues = useRef<Record<string, BoardQueue>>({});
   const attemptedMigration = useRef(new Set<string>());
@@ -231,13 +191,8 @@ export function PostresView({
     return result;
   }, [comandas, menuItems]);
 
-  const serverSuggestions = useMemo(() => [...new Set(comandas.flatMap((comanda) =>
-    [comanda.mesero, boards[comanda.id]?.server_name]
-      .filter((name): name is string => typeof name === "string" && name.trim().length > 0)
-      .map((name) => name.trim())
-  ))].sort((a, b) => a.localeCompare(b, "es")), [boards, comandas]);
 
-  const persistBoard = useCallback((comandaId: string, change: BoardChange, finishDishId: string | null = null): Promise<boolean> => {
+  const persistBoard = useCallback((comandaId: string, change: BoardChange, finishDishId: string | null = null, markServed = false): Promise<boolean> => {
     const comanda = comandas.find((item) => item.id === comandaId);
     const board = boards[comandaId];
     if (!comanda || !board) {
@@ -269,7 +224,7 @@ export function PostresView({
               dish.estado !== "pendiente" &&
               dish.estado !== (queue.base.dishes.find((previous) => previous.id === dish.id)?.estado ?? "pendiente")
             );
-            const { data, error } = await supabase.rpc("save_dessert_board", {
+            const { data, error } = await supabase.rpc("save_dessert_board_v2", {
               p_fecha: dateVal,
               p_reserva_id: comandaId,
               p_board: nextBoard,
@@ -277,6 +232,7 @@ export function PostresView({
               p_finish_dish_id: operation.finishDishId
                 ? nextBoard.dishes.find((dish) => dish.nombre === "Bombones & Ocultos")?.id ?? null
                 : null,
+              p_mark_served: operation.markServed,
             }).abortSignal(controller.signal);
             if (!error) {
               if (!data || !Array.isArray(data.dishes)) throw new Error("El servidor devolvió un tablero inválido.");
@@ -286,6 +242,7 @@ export function PostresView({
               success = true;
               break;
             }
+            if (error.code === "PGRST202" || error.code === "42883") throw new Error("Falta aplicar supabase/mejoras-operativas.sql.");
             if (error.code !== "40001" || attempt === 2) throw new Error(error.message || "Error de comunicación con el servidor.");
             const latest = await supabase.from("shift_comandas").select("dessert_board,comandas")
               .or(`fecha.eq.${dateVal},service_date.eq.${dateVal}`).abortSignal(controller.signal).maybeSingle();
@@ -316,7 +273,7 @@ export function PostresView({
     }
 
     return new Promise((resolve) => {
-      queue.pending.push({ change, finishDishId, resolve });
+      queue.pending.push({ change, finishDishId, markServed, resolve });
       showPending();
       if (!queue.running) void drain();
     });
@@ -353,7 +310,7 @@ export function PostresView({
       dishes: current.dishes.map((dish) =>
         dish.id === dishId || (selected.menu_item_id && dish.menu_item_id === selected.menu_item_id) || dish.nombre === selected.nombre
           ? { ...dish, estado: nextEstado, listo_hora: hora } : dish),
-    }), getFinishedDessertId(selected, nextEstado));
+    }), getFinishedDessertId(selected, nextEstado), nextEstado === "listo");
   }
 
   async function updateInlineField(
@@ -385,7 +342,7 @@ export function PostresView({
       dishes: current.dishes.map((dish) => dish.id === dishId
         ? { ...dish, estado: nextEstado, listo_hora: nextEstado === "listo" ? hora : null }
         : dish),
-    }), getFinishedDessertId(selected, nextEstado));
+    }), getFinishedDessertId(selected, nextEstado), nextEstado === "listo");
   }
 
   function toggleWholeTable(comandaId: string, targetStatus: DessertItemStatus) {
@@ -405,7 +362,7 @@ export function PostresView({
     void persistBoard(comandaId, (current) => ({
       ...current,
       dishes: current.dishes.map((dish) => nextDishes.find((next) => next.id === dish.id) ?? dish),
-    }));
+    }), null, nextEstado === "listo");
   }
 
   function handleAddDish(comandaId: string) {
@@ -439,7 +396,7 @@ export function PostresView({
     setSavingEdit(true);
     try {
       const dateVal = comanda.fecha || comanda.service_date || fecha;
-      await onUpdateComanda(
+      const saved = await onUpdateComanda(
         comanda.id,
         {
           fecha: dateVal,
@@ -451,7 +408,7 @@ export function PostresView({
         },
         "postres.comanda_edited"
       );
-      setEditingId(null);
+      if (saved) setEditingId(null);
     } finally {
       setSavingEdit(false);
     }
@@ -643,10 +600,11 @@ export function PostresView({
                       <input
                         aria-label={`PAX de ${surname}`}
                         type="number"
+                        inputMode="numeric"
                         min={1}
                         defaultValue={comanda.pax || 1}
                         onBlur={(event) => void updateInlineField(comanda, { pax: Math.max(1, Number(event.target.value) || 1) })}
-                        className="touch-manipulation h-9 w-[46px] min-w-0 rounded-lg border border-[#D6D3C9] bg-white px-1 text-base font-bold"
+                        className="pax-input touch-manipulation h-9 w-[46px] min-w-0 rounded-lg border border-[#D6D3C9] bg-white px-1 text-base font-bold"
                       />
                       {allergyAnalysis.keywords.slice(0, 1).map((keyword) => (
                         <span
@@ -681,8 +639,8 @@ export function PostresView({
                     </div>
                   </div>
                   {board && <div className="mt-2">
-                    <DessertServerField name={board.server_name ?? comanda.mesero ?? ""} guest={surname}
-                      suggestions={serverSuggestions} onSave={(name) => persistBoard(comanda.id, (current) => ({ ...current, server_name: name }))} />
+                    <WaiterSelect fecha={fecha} reservationId={comanda.id} guest={surname} name={comanda.mesero ?? board.server_name ?? ""}
+                      waiters={rotation.waiters} loaded={rotation.loaded} error={rotation.error} />
                   </div>}
                   <div className="mt-1"><TableTimerControls reservationId={comanda.id} /></div>
                   {dishes.length === 0 ? (
@@ -787,8 +745,8 @@ export function PostresView({
                           </span>
                         )}
                       </div>
-                      {board && <DessertServerField name={board.server_name ?? comanda.mesero ?? ""} guest={shortName}
-                        suggestions={serverSuggestions} onSave={(name) => persistBoard(comanda.id, (current) => ({ ...current, server_name: name }))} />}
+                      {board && <WaiterSelect fecha={fecha} reservationId={comanda.id} guest={shortName} name={comanda.mesero ?? board.server_name ?? ""}
+                        waiters={rotation.waiters} loaded={rotation.loaded} error={rotation.error} />}
                       <TableTimerControls reservationId={comanda.id} />
                     </div>
 
@@ -806,6 +764,7 @@ export function PostresView({
                       <input
                         aria-label={`PAX de ${shortName}`}
                         type="number"
+                        inputMode="numeric"
                         min={1}
                         defaultValue={comanda.pax || 1}
                         onBlur={(event) =>
@@ -813,7 +772,7 @@ export function PostresView({
                             pax: Math.max(1, Number(event.target.value) || 1),
                           })
                         }
-                        className="min-h-11 w-10 rounded-md border border-[#D6D3C9] bg-white px-1.5 font-mono text-base font-bold text-[#18181B] focus:border-[#18181B] focus:outline-none"
+                        className="pax-input min-h-11 w-10 rounded-md border border-[#D6D3C9] bg-white px-1.5 font-mono text-base font-bold text-[#18181B] focus:border-[#18181B] focus:outline-none"
                       />
                     </div>
 
@@ -1014,10 +973,11 @@ export function PostresView({
                           </label>
                           <input
                             type="number"
+                            inputMode="numeric"
                             min={1}
                             value={draftPax}
                             onChange={(e) => setDraftPax(Number(e.target.value))}
-                            className="mt-1 w-full rounded-lg border border-[#E7E5DE] bg-white px-2.5 py-1.5 text-xs"
+                            className="pax-input mt-1 w-full rounded-lg border border-[#E7E5DE] bg-white px-2.5 py-1.5 text-xs"
                           />
                         </div>
                       </div>
