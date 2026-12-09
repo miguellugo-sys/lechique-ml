@@ -89,6 +89,9 @@ incorporar automáticamente las comandas del respaldo local.
 Al agregar, editar o eliminar una comanda se carga el día completo y, si el
 turno ya existe, se reintenta el cambio ante conflictos de versión, incluso con
 un turno filtrado.
+Las importaciones de OpenTable y la sincronización de meseros también verifican
+la versión del turno; si cambió durante el proceso, avisan y no sobrescriben
+los cambios. En ese caso, vuelve a intentar la operación.
 
 Para evitar dos turnos creados simultáneamente en una fecha, aplica también
 `supabase/unicidad-turnos-operativos.sql` antes de desplegar esta versión.

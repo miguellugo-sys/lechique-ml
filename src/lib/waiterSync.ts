@@ -107,7 +107,7 @@ export async function syncWaitersToShiftComandas(
   supabase: SupabaseClient,
   serviceDate: string,
   assignments: WaiterAssignment[]
-): Promise<number> {
+): Promise<{ updated: number; error: string | null }> {
   const valid = assignments
     .map((a) => ({
       table: normalizeMatchKey(a.table_number),
@@ -116,17 +116,22 @@ export async function syncWaitersToShiftComandas(
     }))
     .filter((a) => a.waiter.length > 0 && (a.table.length > 0 || a.guest.length > 0));
 
-  if (valid.length === 0) return 0;
+  if (valid.length === 0) return { updated: 0, error: null };
 
-  const { data: rawRows, error } = await supabase
+  const { data: rawRow, error } = await supabase
     .from("shift_comandas")
     .select("*")
-    .limit(500);
+    .or(`fecha.eq.${serviceDate},service_date.eq.${serviceDate}`)
+    .maybeSingle();
 
-  if (error || !rawRows || rawRows.length === 0) return 0;
+  if (error) return { updated: 0, error: error.message };
+  if (!rawRow) return { updated: 0, error: null };
+  if (typeof rawRow.updated_at !== "string") {
+    return { updated: 0, error: "El turno no tiene una versión válida; no se pueden sincronizar meseros." };
+  }
 
   const rows = unpackShiftComandasRows(
-    rawRows as Array<Record<string, unknown>>,
+    [rawRow],
     serviceDate
   ).filter((r) => (r.fecha || r.service_date || "").slice(0, 10) === serviceDate);
 
@@ -147,8 +152,11 @@ export async function syncWaitersToShiftComandas(
     }
   }
   if (updated > 0) {
-    await saveShiftComandasToCloud(supabase, serviceDate, rows);
+    const result = await saveShiftComandasToCloud(supabase, serviceDate, rows, {
+      expectedVersion: rawRow.updated_at,
+    });
+    if (result.error) return { updated: 0, error: result.error };
   }
 
-  return updated;
+  return { updated, error: null };
 }

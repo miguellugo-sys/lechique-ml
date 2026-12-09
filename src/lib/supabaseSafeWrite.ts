@@ -147,11 +147,19 @@ export async function saveShiftComandasToCloud(
   supabase: SupabaseClient,
   fecha: string,
   comandasArray: unknown[],
-  dessertBoard?: Record<string, unknown> | null,
-  updatedBy?: string | null,
-  updatedByName?: string | null,
-  cancelledComandas?: unknown[] | null,
-  expectedVersion?: string | null
+  {
+    expectedVersion,
+    dessertBoard,
+    updatedBy,
+    updatedByName,
+    cancelledComandas,
+  }: {
+    expectedVersion: string | null;
+    dessertBoard?: Record<string, unknown> | null;
+    updatedBy?: string | null;
+    updatedByName?: string | null;
+    cancelledComandas?: unknown[] | null;
+  }
 ): Promise<{ data: unknown; error: string | null; conflict?: boolean }> {
   if (!fecha) return { data: null, error: "Fecha requerida." };
 
@@ -164,8 +172,11 @@ export async function saveShiftComandasToCloud(
   if (selectError) {
     return { data: null, error: selectError.message };
   }
-  if (expectedVersion !== undefined && (existing?.updated_at ?? null) !== expectedVersion) {
-    return { data: null, error: "El turno cambió en otro dispositivo.", conflict: true };
+  if (existing && typeof existing.updated_at !== "string") {
+    return { data: null, error: "El turno no tiene una versión válida; no se puede actualizar." };
+  }
+  if ((existing?.updated_at ?? null) !== expectedVersion) {
+    return { data: null, error: "El turno cambió en otro dispositivo. Actualiza e intenta de nuevo.", conflict: true };
   }
 
   const rows = comandasArray
@@ -209,14 +220,14 @@ export async function saveShiftComandasToCloud(
       .from("shift_comandas")
       .update(payload)
       .eq("id", existing.id);
-    if (expectedVersion !== undefined && expectedVersion !== null) {
+    if (expectedVersion !== null) {
       update = update.eq("updated_at", expectedVersion);
     }
     const { data, error } = await update
       .select("id")
       .maybeSingle();
     if (error) return { data: null, error: error.message };
-    if (!data) return { data: null, error: "No se pudo guardar el turno; cambió o no tienes permiso.", conflict: expectedVersion !== undefined };
+    if (!data) return { data: null, error: "No se pudo guardar el turno; cambió o no tienes permiso.", conflict: true };
     return { data, error: null };
   }
 
@@ -278,7 +289,7 @@ export async function modifyShiftComandasInCloud(
     }
 
     const result = await saveShiftComandasToCloud(
-      supabase, fecha, rows, null, updatedBy, updatedByName, null, data?.updated_at ?? null
+      supabase, fecha, rows, { expectedVersion: data?.updated_at ?? null, updatedBy, updatedByName }
     );
     if (!result.error) return { rows, error: null };
     if (!result.conflict) return { rows: [], error: result.error };

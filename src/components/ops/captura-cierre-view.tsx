@@ -652,11 +652,15 @@ export function CapturaCierreView({
     );
     if (reservations.length === 0) return 0;
 
-    const { data: existingRows, error: existingError } = await supabase
+    const { data: existingRow, error: existingError } = await supabase
       .from("shift_comandas")
       .select("*")
-      .limit(500);
+      .or(`fecha.eq.${targetDate},service_date.eq.${targetDate}`)
+      .maybeSingle();
     if (existingError) throw new Error(existingError.message);
+    if (existingRow && typeof existingRow.updated_at !== "string") {
+      throw new Error("El turno no tiene una versión válida; no se puede importar.");
+    }
 
     const rows = reservations.map((reservation, index) => {
       const hora = reservation.reservation_time || "18:00";
@@ -696,7 +700,7 @@ export function CapturaCierreView({
       return { ...row, payload: row };
     });
     const existing = unpackShiftComandasRows(
-      (existingRows as Array<Record<string, unknown>>) ?? [],
+      existingRow ? [existingRow] : [],
       targetDate
     ).filter((item) => (item.fecha || item.service_date) === targetDate);
     const incoming = rows
@@ -736,9 +740,7 @@ export function CapturaCierreView({
       supabase,
       targetDate,
       merged,
-      null,
-      profile.id,
-      profile.nombre
+      { expectedVersion: existingRow?.updated_at ?? null, updatedBy: profile.id, updatedByName: profile.nombre }
     );
     if (saveResult.error) throw new Error(saveResult.error);
     saveLocalComandasForDate(targetDate, merged);
@@ -797,12 +799,14 @@ export function CapturaCierreView({
         onFechaChange?.(targetDate);
       }
 
+      let waiterSyncError: string | null = null;
       if (Array.isArray(json.waiter_assignments) && json.waiter_assignments.length > 0) {
-        void syncWaitersToShiftComandas(
+        const result = await syncWaitersToShiftComandas(
           supabase,
           targetDate,
           json.waiter_assignments
         );
+        waiterSyncError = result.error;
       }
 
       const alimentos = Number(json.alimentos ?? 0);
@@ -838,7 +842,13 @@ export function CapturaCierreView({
         "es-MX"
       )}, Total: $${(totalGeneral || alimentos + bebidas).toLocaleString("es-MX")}).`;
       setPdfBanner(okMsg);
-      onNotify("info", okMsg);
+      if (waiterSyncError) {
+        const warning = `No se sincronizaron los meseros: ${waiterSyncError}`;
+        setPdfError(warning);
+        onNotify("error", warning);
+      } else {
+        onNotify("info", okMsg);
+      }
     } catch (err) {
       const errMsg =
         err instanceof Error

@@ -10,7 +10,8 @@ registerHooks({
     return nextResolve(specifier, context);
   },
 });
-const { modifyShiftComandasInCloud } = await import("../src/lib/supabaseSafeWrite.ts");
+const { modifyShiftComandasInCloud, saveShiftComandasToCloud } = await import("../src/lib/supabaseSafeWrite.ts");
+const { syncWaitersToShiftComandas } = await import("../src/lib/waiterSync.ts");
 
 const fecha = "2026-12-09";
 const row = (id, turno, mesa) => ({
@@ -126,4 +127,50 @@ test("reports a missing creation RPC instead of inserting without the uniqueness
     { kind: "add", rows: [row("new", "cena", "3")] }, "user", "Usuario");
   assert.match(result.error, /unicidad-turnos-operativos\.sql/);
   assert.equal(db.getState(), null);
+});
+
+test("refuses a stale full-turn snapshot rather than overwriting newer reservations", async () => {
+  const db = database([row("lunch", "comida", "1")]);
+  const result = await saveShiftComandasToCloud(db.client, fecha, [row("old", "cena", "2")],
+    { expectedVersion: "2026-12-09T11:00:00.000Z" });
+  assert.equal(result.conflict, true);
+  assert.deepEqual(db.getState().comandas.map(({ id }) => id), ["lunch"]);
+  assert.equal(db.getUpdates(), 0);
+});
+
+test("waiter synchronization reports a concurrent change without overwriting it", async () => {
+  const db = database([row("lunch", "comida", "1")], (state) => {
+    state.comandas.push(row("dinner", "cena", "2"));
+    state.updated_at = "2026-12-09T12:00:01.000Z";
+  });
+  const result = await syncWaitersToShiftComandas(db.client, fecha, [
+    { table_number: "1", waiter: "Andrea" },
+  ]);
+  assert.equal(result.updated, 0);
+  assert.match(result.error, /cambió|permiso/);
+  assert.deepEqual(db.getState().comandas.map(({ id }) => id), ["lunch", "dinner"]);
+});
+
+test("waiter synchronization updates the targeted reservation and preserves the other shift", async () => {
+  const db = database([row("lunch", "comida", "1"), row("dinner", "cena", "2")]);
+  const result = await syncWaitersToShiftComandas(db.client, fecha, [{ table_number: "1", waiter: "andrea" }]);
+  assert.deepEqual(result, { updated: 1, error: null });
+  assert.deepEqual(db.getState().comandas.map(({ id, mesero }) => [id, mesero]), [
+    ["lunch", "Andrea"], ["dinner", null],
+  ]);
+});
+
+test("waiter synchronization reports read errors", async () => {
+  const client = {
+    from() {
+      return {
+        select() {
+          return { or() { return { async maybeSingle() { return { data: null, error: { message: "Sin conexión" } }; } }; } };
+        },
+      };
+    },
+  };
+  const result = await syncWaitersToShiftComandas(client, fecha, [{ table_number: "1", waiter: "Andrea" }]);
+  assert.equal(result.updated, 0);
+  assert.equal(result.error, "Sin conexión");
 });

@@ -588,7 +588,7 @@ export function ReporteCajaView({
     setReport(nextReport);
     setPendingPdfLoad(null);
 
-    void syncWaitersToShiftComandas(
+    const waiterSync = await syncWaitersToShiftComandas(
       supabase,
       targetDate,
       nextReport.mesas_data.map((m) => ({
@@ -603,7 +603,8 @@ export function ReporteCajaView({
     )} desde ${fileName}. Revisa celdas en ámbar y guarda en la nube.${
       mismatchWarning ? ` ${mismatchWarning}` : ""
     }`;
-    setPdfBanner(bannerText);
+    const syncWarning = waiterSync.error ? ` No se sincronizaron los meseros: ${waiterSync.error}` : "";
+    setPdfBanner(`${bannerText}${syncWarning}`);
 
     await onAudit("daily_cash_report.pdf_loaded", null, {
       fecha: targetDate,
@@ -615,10 +616,10 @@ export function ReporteCajaView({
     });
 
     onNotify(
-      "info",
+      waiterSync.error ? "error" : "info",
       `${bannerText}${
         reviewCount > 0 ? ` (${reviewCount} fila(s) en ámbar)` : ""
-      }`
+      }${syncWarning}`
     );
   }
 

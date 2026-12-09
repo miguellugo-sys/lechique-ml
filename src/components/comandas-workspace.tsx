@@ -74,7 +74,6 @@ import { isSundayInCancun } from "@/lib/sundayOffDuty";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
   modifyShiftComandasInCloud,
-  safeSupabaseWrite,
   saveShiftComandasToCloud,
 } from "@/lib/supabaseSafeWrite";
 import {
@@ -546,27 +545,6 @@ export function ComandasWorkspace({
     return { count: normalizedRows.length, error: result.error };
   }
 
-  async function resilientUpdateComanda(
-    id: string,
-    patch: Record<string, unknown>
-  ): Promise<{ error: string | null }> {
-    const dateVal =
-      (typeof patch.fecha === "string" && patch.fecha) ||
-      (typeof patch.service_date === "string" && patch.service_date) ||
-      undefined;
-    const syncedPatch = dateVal
-      ? { ...patch, fecha: dateVal, service_date: dateVal }
-      : patch;
-    const { error } = await safeSupabaseWrite(supabase, {
-      table: "shift_comandas",
-      operation: "update",
-      payload: syncedPatch,
-      matchColumn: "id",
-      matchValue: id,
-    });
-    return { error };
-  }
-
   async function handleSignOut() {
     await recordLoginEvent(supabase, {
       userId: profile.id,
@@ -940,18 +918,23 @@ export function ComandasWorkspace({
       );
 
       if (appliedCount > 0 || gps.length > 0) {
+        const result = await modifyShiftComandasInCloud(supabase, fecha, {
+          kind: "update",
+          id: target.id,
+          patch: {
+            alergias_limpias: labels,
+            guest_profiles: gps.length > 0 ? gps : target.guest_profiles ?? [],
+            cambios_aplicados: appliedCount,
+            sustituciones: { ...dishNameMap, ...nextSubs },
+            updated_by: profile.id,
+          },
+        }, profile.id, profile.nombre);
+        if (result.error) {
+          await fetchComandas(fecha, turno);
+          setFeedback({ type: "error", message: `Se actualizaron ${updatedCount} mesas; no se pudo actualizar ${target.huesped}: ${result.error}` });
+          return;
+        }
         updatedCount += 1;
-        const cleanAllergiesStr = labels.join(", ");
-        await resilientUpdateComanda(target.id, {
-          alergias: cleanAllergiesStr || null,
-          allergies: cleanAllergiesStr || null,
-          guest_profiles: gps.length > 0 ? gps : target.guest_profiles ?? [],
-          cambios_aplicados: appliedCount,
-          sustituciones: nextSubs,
-          menu_changes: dishNameMap,
-          cambios_menu: dishNameMap,
-          updated_by: profile.id,
-        });
       }
     }
 
@@ -1334,21 +1317,15 @@ export function ComandasWorkspace({
         (incoming) => !findExistingReservation(incoming, existingRows)
       ).length;
       const count = mergedRows.length;
-      saveLocalComandasForDate(targetDate, mergedRows);
-      saveCancelledForDate(targetDate, cancelledComandas);
-      setComandas((prev) =>
-        prev.filter(
-          (item) => (item.fecha || item.service_date) !== targetDate
-        ).concat(mergedRows)
-      );
+      if (currentRow && typeof currentRow.updated_at !== "string") {
+        throw new Error("El turno no tiene una versión válida; no se puede importar.");
+      }
       const cloudResult = await saveShiftComandasToCloud(
         supabase,
         targetDate,
         mergedRows,
-        null,
-        profile.id,
-        profile.nombre,
-        cancelledComandas
+        { expectedVersion: currentRow?.updated_at ?? null, updatedBy: profile.id,
+          updatedByName: profile.nombre, cancelledComandas }
       );
       if (cloudResult.error) {
         setFeedback({
@@ -1357,6 +1334,8 @@ export function ComandasWorkspace({
         });
         return;
       }
+      saveLocalComandasForDate(targetDate, mergedRows);
+      saveCancelledForDate(targetDate, cancelledComandas);
 
       await recordAudit("shift_comanda.pdf_batch_imported", null, {
         pdf_nombre: file.name,
