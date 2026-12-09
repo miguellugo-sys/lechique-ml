@@ -86,6 +86,9 @@ Si falla la consulta de comandas se muestra el respaldo local con un aviso;
 una consulta exitosa sin resultados no recupera comandas antiguas. Al importar
 OpenTable se consulta el turno completo en Supabase antes de combinarlo, sin
 incorporar automáticamente las comandas del respaldo local.
+Al agregar, editar o eliminar una comanda se carga el día completo y, si el
+turno ya existe, se reintenta el cambio ante conflictos de versión, incluso con
+un turno filtrado.
 
 ## Navegación adaptable
 

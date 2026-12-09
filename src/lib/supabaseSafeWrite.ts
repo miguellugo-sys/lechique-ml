@@ -1,4 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { unpackShiftComandasRows } from "@/lib/closureNormalizer";
+import type { ShiftComanda } from "@/types/ops";
 
 export type SafeWriteOperation = "insert" | "update" | "upsert";
 
@@ -148,18 +150,22 @@ export async function saveShiftComandasToCloud(
   dessertBoard?: Record<string, unknown> | null,
   updatedBy?: string | null,
   updatedByName?: string | null,
-  cancelledComandas?: unknown[] | null
-): Promise<{ data: unknown; error: string | null }> {
+  cancelledComandas?: unknown[] | null,
+  expectedVersion?: string | null
+): Promise<{ data: unknown; error: string | null; conflict?: boolean }> {
   if (!fecha) return { data: null, error: "Fecha requerida." };
 
   const { data: existing, error: selectError } = await supabase
     .from("shift_comandas")
-    .select("id, dessert_board, cancelled_comandas")
+    .select("id, dessert_board, cancelled_comandas, updated_at")
     .or(`fecha.eq.${fecha},service_date.eq.${fecha}`)
     .maybeSingle();
 
   if (selectError) {
     return { data: null, error: selectError.message };
+  }
+  if (expectedVersion !== undefined && (existing?.updated_at ?? null) !== expectedVersion) {
+    return { data: null, error: "El turno cambió en otro dispositivo.", conflict: true };
   }
 
   const rows = comandasArray
@@ -192,20 +198,26 @@ export async function saveShiftComandasToCloud(
           : []),
     updated_by: updatedBy ?? null,
     updated_by_name: updatedByName ?? null,
-    updated_at: new Date().toISOString(),
+    updated_at: new Date(Math.max(Date.now(), existing?.updated_at ? Date.parse(existing.updated_at) + 1 : 0)).toISOString(),
   };
   if (dessertBoard && typeof dessertBoard === "object" && !Array.isArray(dessertBoard)) {
     payload.dessert_board = { ...(existing?.dessert_board as Record<string, unknown> ?? {}), ...dessertBoard };
   }
 
   if (existing?.id) {
-    const { data, error } = await supabase
+    let update = supabase
       .from("shift_comandas")
       .update(payload)
-      .eq("id", existing.id)
+      .eq("id", existing.id);
+    if (expectedVersion !== undefined && expectedVersion !== null) {
+      update = update.eq("updated_at", expectedVersion);
+    }
+    const { data, error } = await update
       .select("id")
       .maybeSingle();
-    return { data, error: error?.message ?? null };
+    if (error) return { data: null, error: error.message };
+    if (!data) return { data: null, error: "No se pudo guardar el turno; cambió o no tienes permiso.", conflict: expectedVersion !== undefined };
+    return { data, error: null };
   }
 
   const { data, error } = await supabase
@@ -213,5 +225,56 @@ export async function saveShiftComandasToCloud(
     .insert(payload)
     .select("id")
     .maybeSingle();
-  return { data, error: error?.message ?? null };
+  if (error) return { data: null, error: error.message };
+  if (!data) return { data: null, error: "No se pudo crear el turno." };
+  return { data, error: null };
+}
+
+export type ShiftComandasChange =
+  | { kind: "add"; rows: ShiftComanda[] }
+  | { kind: "update"; id: string; patch: Partial<ShiftComanda> }
+  | { kind: "delete"; id: string };
+
+export async function modifyShiftComandasInCloud(
+  supabase: SupabaseClient,
+  fecha: string,
+  change: ShiftComandasChange,
+  updatedBy: string,
+  updatedByName: string | null
+): Promise<{ rows: ShiftComanda[]; error: string | null }> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { data, error } = await supabase.from("shift_comandas").select("*")
+      .or(`fecha.eq.${fecha},service_date.eq.${fecha}`).maybeSingle();
+    if (error) return { rows: [], error: error.message };
+    if (data && typeof data.updated_at !== "string") {
+      return { rows: [], error: "El turno no tiene una versión válida; no se puede actualizar." };
+    }
+
+    const current = unpackShiftComandasRows(data ? [data] : [], fecha)
+      .filter((row) => (row.fecha || row.service_date) === fecha);
+    let rows: ShiftComanda[];
+    if (change.kind === "add") {
+      const merged = [...current, ...change.rows];
+      rows = merged.filter((item, index) => merged.findIndex((other) =>
+        other.id === item.id || (
+          other.huesped.toLowerCase().trim() === item.huesped.toLowerCase().trim() &&
+          other.hora === item.hora && other.mesa === item.mesa
+        )
+      ) === index);
+    } else {
+      if (!current.some((item) => item.id === change.id)) {
+        return { rows: [], error: "La comanda ya no existe en el turno; actualiza la pantalla." };
+      }
+      rows = change.kind === "update"
+        ? current.map((item) => item.id === change.id ? { ...item, ...change.patch } : item)
+        : current.filter((item) => item.id !== change.id);
+    }
+
+    const result = await saveShiftComandasToCloud(
+      supabase, fecha, rows, null, updatedBy, updatedByName, null, data?.updated_at ?? null
+    );
+    if (!result.error) return { rows, error: null };
+    if (!result.conflict) return { rows: [], error: result.error };
+  }
+  return { rows: [], error: "No se pudo guardar: el turno cambió repetidamente o no tienes permiso. Actualiza e intenta de nuevo." };
 }

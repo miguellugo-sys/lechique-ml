@@ -73,6 +73,7 @@ import { getWorkspaceAccess } from "@/lib/accessDelegation";
 import { isSundayInCancun } from "@/lib/sundayOffDuty";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
+  modifyShiftComandasInCloud,
   safeSupabaseWrite,
   saveShiftComandasToCloud,
 } from "@/lib/supabaseSafeWrite";
@@ -538,29 +539,10 @@ export function ComandasWorkspace({
       .map((row) => normalizeComandaItem(row, dateVal))
       .filter((row): row is ShiftComanda => row !== null)
       .map((row) => ({ ...row, isManual: true }));
-    const merged = [
-      ...comandas.filter((comanda) => (comanda.fecha || comanda.service_date) === dateVal),
-      ...normalizedRows,
-    ];
-    const unique = merged.filter((item, index, array) =>
-      array.findIndex((other) =>
-        other.id === item.id ||
-        (
-          other.huesped.toLowerCase().trim() === item.huesped.toLowerCase().trim() &&
-          other.hora === item.hora &&
-          other.mesa === item.mesa
-        )
-      ) === index
+    const result = await modifyShiftComandasInCloud(
+      supabase, dateVal, { kind: "add", rows: normalizedRows }, profile.id, profile.nombre
     );
-    saveLocalComandasForDate(dateVal, unique);
-    const result = await saveShiftComandasToCloud(
-      supabase,
-      dateVal,
-      unique,
-      null,
-      profile.id,
-      profile.nombre
-    );
+    if (!result.error) saveLocalComandasForDate(dateVal, result.rows);
     return { count: normalizedRows.length, error: result.error };
   }
 
@@ -667,23 +649,16 @@ export function ComandasWorkspace({
     };
     delete dbPatch.alergias_limpias;
 
-    const nextComandas = comandas.map((c) =>
-      c.id === id ? { ...c, ...patch, updated_at: dbPatch.updated_at as string } : c
-    );
-    saveLocalComandasForDate(fecha, nextComandas);
-    setComandas(nextComandas);
-    const saveResult = await saveShiftComandasToCloud(
-      supabase,
-      fecha,
-      nextComandas,
-      null,
-      profile.id,
-      profile.nombre
+    const saveResult = await modifyShiftComandasInCloud(
+      supabase, fecha,
+      { kind: "update", id, patch: { ...patch, updated_at: dbPatch.updated_at as string } },
+      profile.id, profile.nombre
     );
     if (saveResult.error) {
       setFeedback({ type: "error", message: saveResult.error });
       return;
     }
+    saveLocalComandasForDate(fecha, saveResult.rows);
     await recordAudit(auditAction, id, dbPatch);
     await fetchComandas(fecha, turno);
     setFeedback({ type: "info", message: "Comanda actualizada." });
@@ -691,21 +666,14 @@ export function ComandasWorkspace({
 
   async function handleDeleteComanda(comanda: ShiftComanda) {
     if (!allowDelete) return;
-    const nextComandas = comandas.filter((item) => item.id !== comanda.id);
-    saveLocalComandasForDate(fecha, nextComandas);
-    setComandas(nextComandas);
-    const saveResult = await saveShiftComandasToCloud(
-      supabase,
-      fecha,
-      nextComandas,
-      null,
-      profile.id,
-      profile.nombre
+    const saveResult = await modifyShiftComandasInCloud(
+      supabase, fecha, { kind: "delete", id: comanda.id }, profile.id, profile.nombre
     );
     if (saveResult.error) {
       setFeedback({ type: "error", message: saveResult.error });
       return;
     }
+    saveLocalComandasForDate(fecha, saveResult.rows);
 
     if (selectedComandaId === comanda.id) setSelectedComandaId(null);
     await recordAudit("shift_comanda.deleted", comanda.id, {

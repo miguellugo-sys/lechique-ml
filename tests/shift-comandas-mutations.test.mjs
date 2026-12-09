@@ -1,0 +1,115 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { registerHooks } from "node:module";
+
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier.startsWith("@/")) {
+      return { url: new URL(`${specifier.slice(2)}.ts`, new URL("../src/", import.meta.url)).href, shortCircuit: true };
+    }
+    return nextResolve(specifier, context);
+  },
+});
+const { modifyShiftComandasInCloud } = await import("../src/lib/supabaseSafeWrite.ts");
+
+const fecha = "2026-12-09";
+const row = (id, turno, mesa) => ({
+  id, fecha, service_date: fecha, turno, mesa, hora: "18:00",
+  huesped: `Invitado ${id}`, pax: 2, estado: "pendiente",
+});
+
+function database(initialRows, onFirstUpdate) {
+  let state = initialRows === null ? null : {
+    id: "turno", fecha, service_date: fecha, updated_at: "2026-12-09T12:00:00.000Z",
+    comandas: initialRows, cancelled_comandas: [], dessert_board: {},
+  };
+  let updates = 0;
+  const client = {
+    from() {
+      return {
+        select() {
+          return { or() { return { async maybeSingle() { return { data: structuredClone(state), error: null }; } }; } };
+        },
+        update(payload) {
+          const filters = {};
+          const query = {
+            eq(key, value) { filters[key] = value; return query; },
+            select() { return query; },
+            async maybeSingle() {
+              updates++;
+              if (updates === 1 && onFirstUpdate) onFirstUpdate(state);
+              if (state.id !== filters.id || (filters.updated_at && state.updated_at !== filters.updated_at)) {
+                return { data: null, error: null };
+              }
+              state = { ...state, ...structuredClone(payload) };
+              return { data: { id: state.id }, error: null };
+            },
+          };
+          return query;
+        },
+        insert(payload) {
+          return {
+            select() {
+              return {
+                async maybeSingle() {
+                  state = { id: "turno", ...structuredClone(payload) };
+                  return { data: { id: state.id }, error: null };
+                },
+              };
+            },
+          };
+        },
+      };
+    },
+  };
+  return { client, getState: () => state, getUpdates: () => updates };
+}
+
+test("retries an edit after a concurrent change without losing the other shift", async () => {
+  const db = database([row("lunch", "comida", "1"), row("dinner", "cena", "2")], (state) => {
+    state.comandas[1].mesa = "22";
+    state.updated_at = "2026-12-09T12:00:01.000Z";
+  });
+  const result = await modifyShiftComandasInCloud(db.client, fecha,
+    { kind: "update", id: "lunch", patch: { mesa: "11" } }, "user", "Usuario");
+  assert.equal(result.error, null);
+  assert.equal(db.getUpdates(), 2);
+  assert.deepEqual(db.getState().comandas.map(({ id, mesa }) => [id, mesa]), [["lunch", "11"], ["dinner", "22"]]);
+});
+
+test("adding and deleting a reservation preserve reservations in other shifts", async () => {
+  const db = database([row("lunch", "comida", "1"), row("dinner", "cena", "2")]);
+  const added = await modifyShiftComandasInCloud(db.client, fecha,
+    { kind: "add", rows: [row("new", "comida", "3")] }, "user", "Usuario");
+  assert.equal(added.error, null);
+  const removed = await modifyShiftComandasInCloud(db.client, fecha,
+    { kind: "delete", id: "lunch" }, "user", "Usuario");
+  assert.equal(removed.error, null);
+  assert.deepEqual(db.getState().comandas.map(({ id }) => id), ["dinner", "new"]);
+  const missing = await modifyShiftComandasInCloud(db.client, fecha,
+    { kind: "update", id: "lunch", patch: { mesa: "4" } }, "user", "Usuario");
+  assert.match(missing.error, /ya no existe/);
+});
+
+test("reports query errors instead of writing a partial or empty turn", async () => {
+  const client = {
+    from() {
+      return {
+        select() {
+          return { or() { return { async maybeSingle() { return { data: null, error: { message: "Sin conexión" } }; } }; } };
+        },
+      };
+    },
+  };
+  const result = await modifyShiftComandasInCloud(client, fecha,
+    { kind: "delete", id: "lunch" }, "user", "Usuario");
+  assert.equal(result.error, "Sin conexión");
+});
+
+test("adds the first reservation when no turn exists", async () => {
+  const db = database(null);
+  const result = await modifyShiftComandasInCloud(db.client, fecha,
+    { kind: "add", rows: [row("new", "cena", "3")] }, "user", "Usuario");
+  assert.equal(result.error, null);
+  assert.deepEqual(db.getState().comandas.map(({ id }) => id), ["new"]);
+});
