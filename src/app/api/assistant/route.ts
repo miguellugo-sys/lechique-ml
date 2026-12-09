@@ -168,6 +168,10 @@ Devuelve un JSON con:
                 .order("fecha", { ascending: true })
             : Promise.resolve({ data: null }),
         ]);
+        if (comRes.error) console.warn("No se pudieron consultar las comandas para el asistente:", comRes.error.message);
+        if (menuRes.error) console.warn("No se pudo consultar el menú para el asistente:", menuRes.error.message);
+        if ("error" in closuresRes && closuresRes.error) console.warn("No se pudieron consultar los cierres para el asistente:", closuresRes.error.message);
+        if ("error" in cashRes && cashRes.error) console.warn("No se pudo consultar caja para el asistente:", cashRes.error.message);
 
         if (Array.isArray(comRes.data) && comRes.data.length > 0) {
           dbComandas = (comRes.data as Array<IncomingComanda & { service_date?: string }>)
@@ -205,8 +209,8 @@ Devuelve un JSON con:
           cashSummary = cashRes.data as Array<Record<string, unknown>>;
         }
       }
-    } catch {
-      // Fallback a los arreglos enviados desde el cliente
+    } catch (error) {
+      console.warn("No se pudieron cargar datos del asistente; se usarán los datos del cliente.", error);
     }
 
     // Combinar comandas de DB o fallback del cliente

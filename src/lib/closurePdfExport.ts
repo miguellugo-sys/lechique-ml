@@ -107,6 +107,8 @@ export async function exportOfficialClosurePdf({
       .limit(200),
     renderLogoAsDarkDataUrl(),
   ]);
+  if (comandasRes.error) throw new Error(`No se pudieron cargar las comandas para el PDF: ${comandasRes.error.message}`);
+  if (cashRes.error) throw new Error(`No se pudo cargar caja para el PDF: ${cashRes.error.message}`);
 
   const cashRows: CashMesaRow[] = [];
   for (const reportRow of (cashRes.data ?? []) as Array<{

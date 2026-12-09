@@ -29,7 +29,7 @@ export function StockoutAlerts() {
       .subscribe((status) => {
         if (!active) return;
         if (status === "SUBSCRIBED") void refresh();
-        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") setError("Sin conexión a las alertas en vivo.");
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") setError("Sin conexión a las alertas en vivo.");
       });
     void Promise.resolve().then(() => { if (active) return refresh(); });
     return () => { active = false; requestId.current += 1; void supabase.removeChannel(channel); };

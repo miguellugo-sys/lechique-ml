@@ -133,6 +133,9 @@ export function SundayOffDuty({ profile, selectedDate, onOpenStudio }: {
       }, () => { if (active) void load(); })
       .subscribe((status) => {
         if (active && status === "SUBSCRIBED") void load();
+        else if (active && (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED")) {
+          setError("No se pudo conectar la sincronización de las ideas de Modo Domingo.");
+        }
       });
     void load();
     return () => {

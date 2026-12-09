@@ -40,12 +40,10 @@ import {
 } from "@/lib/supabaseSafeWrite";
 import {
   capitalizeWaiterName,
-  normalizeMatchKey,
   syncWaitersToShiftComandas,
   type WaiterAssignment,
 } from "@/lib/waiterSync";
 import type {
-  CashMesaRow,
   CancelledComanda,
   DailyClosure,
   ShiftComanda,
@@ -106,32 +104,6 @@ function chunkPhotosBy4(items: string[]): string[][] {
   return pages;
 }
 
-async function renderLogoAsDarkDataUrl(): Promise<string> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => {
-      try {
-        const canvas = document.createElement("canvas");
-        canvas.width = img.naturalWidth || 300;
-        canvas.height = img.naturalHeight || 120;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) {
-          resolve("/logos/lechique.png");
-          return;
-        }
-        ctx.filter = "brightness(0)";
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL("image/png"));
-      } catch {
-        resolve("/logos/lechique.png");
-      }
-    };
-    img.onerror = () => resolve("/logos/lechique.png");
-    img.src = "/logos/lechique.png";
-  });
-}
-
 function formatDmy(isoDate: string): string {
   const [y, m, d] = isoDate.split("-");
   if (!y || !m || !d) return isoDate;
@@ -143,21 +115,6 @@ function formatMoney(amount: number): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
-}
-
-function parseTimeToMinutes(hora?: string | null): number {
-  if (!hora) return 9999;
-  const norm = hora.toLowerCase().trim();
-  const match = norm.match(/(\d{1,2}):(\d{2})/);
-  if (!match) return 9999;
-  let hh = Number(match[1]);
-  const mm = Number(match[2]);
-  if (norm.includes("p.m") || norm.includes("pm")) {
-    if (hh < 12) hh += 12;
-  } else if (norm.includes("a.m") || norm.includes("am")) {
-    if (hh === 12) hh = 0;
-  }
-  return hh * 60 + mm;
 }
 
 interface CapturaCierreViewProps {
@@ -262,10 +219,11 @@ export function CapturaCierreView({
   );
   const [pdfBanner, setPdfBanner] = useState<string | null>(null);
   const [pdfError, setPdfError] = useState<string | null>(null);
+  const [realtimeError, setRealtimeError] = useState<string | null>(null);
   const [realtimeReloadKey, setRealtimeReloadKey] = useState(0);
   const [realtimeConflict, setRealtimeConflict] = useState(false);
   const [preparingPrint, setPreparingPrint] = useState(false);
-  const [logoDataUrl, setLogoDataUrl] = useState<string>("/logos/lechique.png");
+  const logoDataUrl = "/logos/lechique.png";
   const [syncedPrintComandas, setPrintComandas] = useState<ShiftComanda[]>([]);
   const [detectedCancelled, setDetectedCancelled] = useState<CancelledComanda[]>([]);
   const printComandas = useMemo(() => {
@@ -286,14 +244,14 @@ export function CapturaCierreView({
   const skipNextLoadForDateRef = useRef<string | null>(null);
   const draftHydratedForDateRef = useRef<string | null>(null);
   const serverSnapshotRef = useRef<string | null>(null);
+  const comandasRef = useRef(comandas);
+
+  useEffect(() => { comandasRef.current = comandas; }, [comandas]);
 
   useEffect(() => {
     let active = true;
-    const channel = supabase.channel(`daily-closure:${profile.id}:${closure.fecha}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "daily_closures" }, (payload) => {
-        if (!active) return;
-        const row = (payload.new && Object.keys(payload.new).length ? payload.new : payload.old) as Record<string, unknown>;
-        if (row.fecha && row.fecha !== closure.fecha) return;
+    let subscribedOnce = false;
+    function reloadIfClean() {
         try {
           const draftText = localStorage.getItem(`lechique_closure_draft_${closure.fecha}`);
           if (draftText) {
@@ -311,8 +269,24 @@ export function CapturaCierreView({
         }
         setRealtimeConflict(false);
         setRealtimeReloadKey((current) => current + 1);
+    }
+    const channel = supabase.channel(`daily-closure:${profile.id}:${closure.fecha}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "daily_closures" }, (payload) => {
+        if (!active) return;
+        const row = (payload.new && Object.keys(payload.new).length ? payload.new : payload.old) as Record<string, unknown>;
+        if (row.fecha && row.fecha !== closure.fecha) return;
+        reloadIfClean();
       })
-      .subscribe();
+      .subscribe((status) => {
+        if (!active) return;
+        if (status === "SUBSCRIBED") {
+          setRealtimeError(null);
+          if (subscribedOnce) reloadIfClean();
+          subscribedOnce = true;
+        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+          setRealtimeError("No se pudo conectar la sincronización de cierres.");
+        }
+      });
     return () => {
       active = false;
       void supabase.removeChannel(channel);
@@ -343,12 +317,16 @@ export function CapturaCierreView({
       } catch {
         detected = [];
       }
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("shift_comandas")
         .select("cancelled_comandas")
         .or(`fecha.eq.${closure.fecha},service_date.eq.${closure.fecha}`)
         .maybeSingle();
       if (!active) return;
+      if (error) {
+        setPdfError(`No se pudieron consultar las cancelaciones: ${error.message}`);
+        return;
+      }
       const cloud = Array.isArray(data?.cancelled_comandas)
         ? data.cancelled_comandas as CancelledComanda[]
         : [];
@@ -415,13 +393,17 @@ export function CapturaCierreView({
       }
 
       // 2. Si no hay borrador local, cargar desde Supabase (tolerante a columnas y múltiples filas)
-      const { data: rowsData } = await supabase
+      const { data: rowsData, error: closureError } = await supabase
         .from("daily_closures")
         .select("*")
         .order("updated_at", { ascending: false })
         .limit(60);
 
       if (!active) return;
+      if (closureError) {
+        setPdfError(`No se pudo cargar el cierre: ${closureError.message}`);
+        return;
+      }
       if (realtimeReloadKey > 0) {
         try {
           const draftText = localStorage.getItem(`lechique_closure_draft_${targetFecha}`);
@@ -488,15 +470,19 @@ export function CapturaCierreView({
         setPrivadoExtra(best.privado);
         setTotalGeneralOverride(nextTotalOverride);
       } else {
-        let detectedPax = comandas
+        let detectedPax = comandasRef.current
           .filter((c) => (c.fecha || c.service_date) === targetFecha)
           .reduce((sum, c) => sum + (Number(c.pax) || 0), 0);
         if (detectedPax === 0) {
-          const { data: shiftRows } = await supabase
+          const { data: shiftRows, error: shiftError } = await supabase
             .from("shift_comandas")
             .select("*")
             .limit(500);
           if (!active) return;
+          if (shiftError) {
+            setPdfError(`No se pudieron consultar las comandas: ${shiftError.message}`);
+            return;
+          }
           detectedPax = unpackShiftComandasRows(
             (shiftRows as Array<Record<string, unknown>>) ?? [],
             targetFecha
@@ -523,7 +509,7 @@ export function CapturaCierreView({
     return () => {
       active = false;
     };
-  }, [closure.fecha, supabase]);
+  }, [closure.fecha, realtimeReloadKey, supabase]);
 
   // Autoguardado de borrador local en cada cambio del formulario o fotos
   useEffect(() => {
@@ -553,15 +539,21 @@ export function CapturaCierreView({
     async function loadSignedUrls() {
       const missing = evidenceList.filter((p) => !signedPhotoUrls[p]);
       if (missing.length === 0) return;
-      const { data } = await supabase.storage
+      const { data, error } = await supabase.storage
         .from("comandas-pdfs")
         .createSignedUrls(missing, 3600);
-      if (!active || !data) return;
+      if (!active) return;
+      if (error || !data) {
+        setPdfError(`No se pudieron cargar las fotos: ${error?.message ?? "Respuesta inválida."}`);
+        return;
+      }
       const nextMap: Record<string, string> = {};
       data.forEach((entry, idx) => {
         const pathKey = missing[idx];
         if (pathKey && entry.signedUrl) {
           nextMap[pathKey] = entry.signedUrl;
+        } else {
+          setPdfError(`No se pudo cargar la foto ${pathKey ?? idx + 1}.`);
         }
       });
       if (Object.keys(nextMap).length > 0) {
@@ -1023,16 +1015,14 @@ export function CapturaCierreView({
       let targetId = isAdmin && loadedClosureId ? loadedClosureId : null;
 
       if (targetId && loadedClosureDate && loadedClosureDate !== closure.fecha) {
-        // Si admin movió la fecha del cierre, elimina cualquier borrador vacío en la fecha destino
-        const { data: conflict } = await supabase
+        const { data: conflict, error: conflictError } = await supabase
           .from("daily_closures")
           .select("id")
           .eq("fecha", closure.fecha)
           .neq("id", targetId)
           .maybeSingle();
-        if (conflict?.id) {
-          await supabase.from("daily_closures").delete().eq("id", conflict.id);
-        }
+        if (conflictError) throw new Error(conflictError.message);
+        if (conflict?.id) throw new Error("Ya existe un cierre en la fecha seleccionada. No se eliminó ni se sobrescribió.");
       }
 
       if (!targetId) {
@@ -1381,6 +1371,7 @@ export function CapturaCierreView({
         </div>
       )}
 
+      {realtimeError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{realtimeError}</p>}
       {pdfError && (
         <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-900 flex items-center gap-2 print:hidden">
           <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />

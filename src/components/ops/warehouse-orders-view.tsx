@@ -22,6 +22,7 @@ export function WarehouseOrdersView({ canEdit, fecha }: { canEdit: boolean; fech
   const [items, setItems] = useState<Item[]>([]);
   const [photos, setPhotos] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
+  const [connectionError, setConnectionError] = useState("");
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [orderId, setOrderId] = useState("");
@@ -72,8 +73,8 @@ export function WarehouseOrdersView({ canEdit, fecha }: { canEdit: boolean; fech
       .on("postgres_changes", { event: "*", schema: "public", table: "warehouse_order_items" }, () => { if (active) void safeRefresh(); })
       .subscribe((status) => {
         if (!active) return;
-        if (status === "SUBSCRIBED") void safeRefresh();
-        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") setError("No se pudo conectar Pedidos en tiempo real.");
+        if (status === "SUBSCRIBED") { setConnectionError(""); void safeRefresh(); }
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") setConnectionError("No se pudo conectar Pedidos en tiempo real.");
       });
     void Promise.resolve().then(() => { if (active) return safeRefresh(); });
     return () => { active = false; requestId.current += 1; void supabase.removeChannel(channel); };
@@ -179,7 +180,7 @@ export function WarehouseOrdersView({ canEdit, fecha }: { canEdit: boolean; fech
           onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void upload(file); }} />
       </label>}
     </div>
-    {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+    {(error || connectionError) && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{error || connectionError}</p>}
     {orders.length === 0 && <p className="rounded-xl bg-white p-4 text-sm">No hay pedidos para esta fecha.</p>}
     {orders.map((order) => <article key={order.id} className="space-y-3 rounded-2xl border border-[#E7E5DE] bg-white p-4">
       <div className="flex items-center justify-between gap-3">

@@ -48,7 +48,7 @@ export async function recordLoginEvent(
       }
     }
 
-    await safeSupabaseWrite(supabase, {
+    const result = await safeSupabaseWrite(supabase, {
       table: "login_logs",
       operation: "insert",
       payload: {
@@ -61,8 +61,14 @@ export async function recordLoginEvent(
         logged_at: new Date().toISOString(),
       },
     });
-  } catch {
-    // Nunca bloquear login/logout si falla el registro de actividad
+    if (result.error) {
+      if (typeof window !== "undefined" && eventType === "login") {
+        sessionStorage.removeItem(`${SESSION_KEY_PREFIX}${userId}`);
+      }
+      throw new Error(result.error);
+    }
+  } catch (error) {
+    console.warn("No se pudo registrar la actividad de acceso.", error);
   }
 }
 

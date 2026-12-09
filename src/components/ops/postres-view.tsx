@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { sanitizeAllergyList } from "@/lib/allergyResolver";
 import { analyzeDessertAllergies, getRecordedDessertChanges } from "@/lib/allergyResolver";
-import { getMenuDesserts, prepareDessertBoard } from "@/lib/dessertBoard";
+import { getFinishedDessertId, getMenuDesserts, prepareDessertBoard } from "@/lib/dessertBoard";
 import { getSingleSurname } from "@/lib/printTickets";
 import { DessertWorkIndicator, TableTimerControls, useTableTimers } from "@/components/ops/table-timers";
 import { TURNO_LABELS } from "@/lib/roles";
@@ -353,7 +353,7 @@ export function PostresView({
       dishes: current.dishes.map((dish) =>
         dish.id === dishId || (selected.menu_item_id && dish.menu_item_id === selected.menu_item_id) || dish.nombre === selected.nombre
           ? { ...dish, estado: nextEstado, listo_hora: hora } : dish),
-    }), nextEstado === "listo" && selected.nombre === "Bombones & Ocultos" ? selected.id : null);
+    }), getFinishedDessertId(selected, nextEstado));
   }
 
   async function updateInlineField(
@@ -385,7 +385,7 @@ export function PostresView({
       dishes: current.dishes.map((dish) => dish.id === dishId
         ? { ...dish, estado: nextEstado, listo_hora: nextEstado === "listo" ? hora : null }
         : dish),
-    }));
+    }), getFinishedDessertId(selected, nextEstado));
   }
 
   function toggleWholeTable(comandaId: string, targetStatus: DessertItemStatus) {

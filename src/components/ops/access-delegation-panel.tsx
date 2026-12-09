@@ -40,8 +40,9 @@ export function AccessDelegationPanel({
   userId: string;
   profiles: ProfileRow[];
 }) {
-  const { config, loaded, connected, error, save } = useAccessDelegation(userId, "admin");
+  const { config, loaded, connected, error, updatedAt, save } = useAccessDelegation(userId, "admin");
   const [editedConfig, setEditedConfig] = useState<AccessDelegationConfig | null>(null);
+  const [draftVersion, setDraftVersion] = useState<string | null>(null);
   const draft = editedConfig ?? config;
   const dirty = editedConfig !== null;
   const [saving, setSaving] = useState(false);
@@ -56,12 +57,14 @@ export function AccessDelegationPanel({
     : people[0]?.id ?? "";
 
   const updateRole = (role: (typeof ACTIVE_ROLES)[number], module: AccessModule, level: AccessLevel) => {
+    if (!dirty) setDraftVersion(updatedAt);
     setEditedConfig((current) => withRolePermission(current ?? config, role, module, level));
     setSaveError("");
   };
 
   const updateUser = (module: AccessModule, level: UserAccessLevel) => {
     if (!activeUserId) return;
+    if (!dirty) setDraftVersion(updatedAt);
     setEditedConfig((current) => withUserPermission(current ?? config, activeUserId, module, level));
     setSaveError("");
   };
@@ -70,7 +73,7 @@ export function AccessDelegationPanel({
     setSaving(true);
     setSaveError("");
     try {
-      await save(draft);
+      await save(draft, draftVersion);
       setEditedConfig(null);
     } catch (saveErr) {
       setSaveError(saveErr instanceof Error ? saveErr.message : "No se pudo guardar la delegación.");
@@ -200,7 +203,7 @@ export function AccessDelegationPanel({
       {(saveError || error) && <p role="alert" className="text-xs text-rose-700">{saveError || error}</p>}
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E7E5DE] pt-4">
         <span className="font-mono text-[10px] text-[#71717A]">{loaded ? "Cambios sincronizados entre sesiones" : "Cargando reglas..."}</span>
-        <button type="button" onClick={() => void handleSave()} disabled={!dirty || saving || !loaded} className="min-h-11 rounded-xl bg-[#18181B] px-4 font-mono text-xs font-semibold uppercase tracking-wider text-white disabled:opacity-40">
+        <button type="button" onClick={() => void handleSave()} disabled={!dirty || saving || !loaded || Boolean(error)} className="min-h-11 rounded-xl bg-[#18181B] px-4 font-mono text-xs font-semibold uppercase tracking-wider text-white disabled:opacity-40">
           {saving ? "Guardando..." : "GUARDAR DELEGACIÓN"}
         </button>
       </div>

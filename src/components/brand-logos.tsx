@@ -44,6 +44,8 @@ function MonochromeLogo({
     <img
       src={currentSrc}
       alt={alt}
+      loading="eager"
+      decoding="sync"
       onError={() => setSourceIndex((prev) => prev + 1)}
       className={`${heightClass} w-auto max-w-[170px] object-contain select-none ${colorClasses}`}
     />

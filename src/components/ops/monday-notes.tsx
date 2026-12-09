@@ -27,7 +27,7 @@ function nextMonday(): string {
 const fieldClass = "w-full rounded-xl border border-[#E7E5DE] bg-white px-3 py-2 text-base";
 const buttonClass = "min-h-11 rounded-xl px-4 py-2 font-semibold touch-manipulation";
 
-export function MondayNotes({ profile }: { profile: UserProfile }) {
+export function MondayNotes({ profile, canEdit }: { profile: UserProfile; canEdit: boolean }) {
   const supabase = useMemo(() => getSupabaseClient(), []);
   const [open, setOpen] = useState(false);
   const [meetingDate, setMeetingDate] = useState("");
@@ -74,7 +74,7 @@ export function MondayNotes({ profile }: { profile: UserProfile }) {
       .subscribe((status) => {
         if (!active) return;
         if (status === "SUBSCRIBED") void refresh();
-        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
           setError("No se pudo conectar a las actualizaciones en vivo de Notas Lunes.");
         }
       });
@@ -186,7 +186,7 @@ export function MondayNotes({ profile }: { profile: UserProfile }) {
                 </select>
               </label>
             </div>
-            <form onSubmit={saveNote} className="mt-4 space-y-3 rounded-2xl border border-[#E7E5DE] bg-white p-4">
+            {canEdit && <form onSubmit={saveNote} className="mt-4 space-y-3 rounded-2xl border border-[#E7E5DE] bg-white p-4">
               <h3 className="font-bold">{editing ? "Editar mi nota" : "Nuevo tema"}</h3>
               <label className="block text-sm font-semibold">Título / Tema
                 <input className={fieldClass} value={title} onChange={(event) => setTitle(event.target.value)} required />
@@ -203,7 +203,7 @@ export function MondayNotes({ profile }: { profile: UserProfile }) {
                 <button disabled={saving || !meetingDate} className={`${buttonClass} bg-[#E11D48] text-white disabled:opacity-50`}>Guardar</button>
                 {editing && <button type="button" onClick={resetForm} className={buttonClass}>Cancelar</button>}
               </div>
-            </form>
+            </form>}
             <h3 className="mt-6 font-bold">{profile.role === "admin" ? "Tablero moderador" : "Mis notas"}</h3>
             {profile.role === "admin" && meetingDate && <div className="mt-3 rounded-xl border border-[#E7E5DE] bg-white p-3">
               <button type="button" disabled={carryingForward} onClick={() => void carryForwardUntreated()}
@@ -222,7 +222,7 @@ export function MondayNotes({ profile }: { profile: UserProfile }) {
                 {group.map((note) => <article key={note.id} className="space-y-2 rounded-2xl border border-[#E7E5DE] bg-white p-4">
                   <div className="flex flex-wrap justify-between gap-2"><strong className="break-words">{note.title}</strong><span className="text-sm uppercase text-[#E11D48]">{note.priority}</span></div>
                   <p className="whitespace-pre-wrap break-words text-sm">{note.detail}</p>
-                  {note.author_id === profile.id && <div className="flex gap-2">
+                  {canEdit && note.author_id === profile.id && <div className="flex gap-2">
                     <button type="button" className={buttonClass} onClick={() => { setEditing(note.id); setTitle(note.title); setDetail(note.detail); setPriority(note.priority); }}>Editar</button>
                     <button type="button" className={`${buttonClass} text-red-700`} onClick={() => void deleteNote(note.id)}>Eliminar</button>
                   </div>}

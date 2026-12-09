@@ -20,7 +20,6 @@ import type {
   ShiftComanda,
   UserProfile,
 } from "@/types/ops";
-import { saveShiftComandasToCloud } from "@/lib/supabaseSafeWrite";
 
 export default function ComandasPage() {
   const router = useRouter();
@@ -137,16 +136,7 @@ export default function ComandasPage() {
         );
         if (restrictedToday.length === 0) {
           restrictedToday = readLocalComandasForDate(today);
-          if (restrictedToday.length > 0) {
-            void saveShiftComandasToCloud(
-              supabase,
-              today,
-              restrictedToday,
-              null,
-              verifiedProfile.id,
-              verifiedProfile.nombre
-            );
-          }
+          if (restrictedToday.length > 0) setSchemaWarning((current) => current ?? "Se muestran comandas del respaldo local; no se restauraron en la nube.");
         } else {
           saveLocalComandasForDate(today, restrictedToday);
         }
@@ -197,14 +187,7 @@ export default function ComandasPage() {
       if (initialRows.length > 0) {
         saveLocalComandasForDate(today, initialRows);
       } else if (fallbackRows.length > 0) {
-        void saveShiftComandasToCloud(
-          supabase,
-          today,
-          fallbackRows,
-          null,
-          verifiedProfile.id,
-          verifiedProfile.nombre
-        );
+        setSchemaWarning((current) => current ?? "Se muestran comandas del respaldo local; no se restauraron en la nube.");
       }
       setInitialDate(today);
       setInitialComandas(fallbackRows);

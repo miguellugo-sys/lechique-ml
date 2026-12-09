@@ -168,7 +168,11 @@ export default function AdminPage() {
       .eq("key", "role_quotas")
       .maybeSingle();
 
-    if (!error && data?.value) {
+    if (error) {
+      setFeedback({ type: "error", message: `No se pudieron cargar los cupos: ${error.message}` });
+      return;
+    }
+    if (data?.value) {
       const merged = mergeRoleQuotas(
         data.value as Partial<Record<string, unknown>>
       );
@@ -246,7 +250,7 @@ export default function AdminPage() {
     return () => {
       active = false;
     };
-  }, [fetchProfiles, fetchQuotas, router, supabase]);
+  }, [fetchLoginLogs, fetchProfiles, fetchQuotas, router, supabase]);
 
   useEffect(() => {
     if (!supabase || !adminProfile) return;
@@ -1020,7 +1024,7 @@ export default function AdminPage() {
                       <td className="py-3.5 px-4 font-mono text-[11px] text-[#71717A] tabular-nums">
                         {userRow.created_at
                           ? new Date(userRow.created_at).toLocaleDateString(
-                              "es-MX"
+                              "es-MX", { timeZone: "America/Cancun" }
                             )
                           : "—"}
                       </td>

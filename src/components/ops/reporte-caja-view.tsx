@@ -29,6 +29,8 @@ import {
   unpackShiftComandasRows,
 } from "@/lib/closureNormalizer";
 import { getSupabaseClient } from "@/lib/supabase";
+import { calculateCashTotals } from "@/lib/cashReportTotals";
+import { waitForPrintImages } from "@/lib/waitForPrintImages";
 import { safeSupabaseWrite } from "@/lib/supabaseSafeWrite";
 import {
   formatSafeDateEs,
@@ -242,6 +244,7 @@ export function ReporteCajaView({
     mismatchWarning: string | null;
   } | null>(null);
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
+  const printRef = useRef<HTMLDivElement | null>(null);
   const loadedRef = useRef(false);
   const skipNextLoadForDateRef = useRef<string | null>(null);
 
@@ -257,12 +260,16 @@ export function ReporteCajaView({
         detected = [];
       }
 
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("shift_comandas")
         .select("cancelled_comandas")
         .or(`fecha.eq.${fecha},service_date.eq.${fecha}`)
         .maybeSingle();
       if (!active) return;
+      if (error) {
+        onNotify("error", `No se pudieron consultar las cancelaciones: ${error.message}`);
+        return;
+      }
       const cloud = Array.isArray(data?.cancelled_comandas)
         ? data.cancelled_comandas as CancelledComanda[]
         : [];
@@ -290,7 +297,7 @@ export function ReporteCajaView({
     }
     void loadCancelled();
     return () => { active = false; };
-  }, [fecha, supabase]);
+  }, [fecha, onNotify, supabase]);
 
 
   function handleRateChange(cat: CashCategoria, value: number) {
@@ -306,55 +313,7 @@ export function ReporteCajaView({
     });
   }
 
-  const totals = useMemo(() => {
-    const paxTotal = report.mesas_data.reduce(
-      (sum, r) => sum + (Number(r.pax) || 0),
-      0
-    );
-    const alimentosMesas = report.mesas_data.reduce(
-      (sum, r) => sum + (Number(r.precio_manual) || 0),
-      0
-    );
-    const extrasTotal =
-      (report.cargos_extra.privado || 0) * 500 +
-      (report.cargos_extra.mesa_chef || 0) * 600 +
-      (report.cargos_extra.no_show || 0) * 3900;
-
-    const totalAlimentos = alimentosMesas;
-
-    const vinoMesas = report.mesas_data.reduce(
-      (sum, r) => sum + (Number(r.total_vino) || 0),
-      0
-    );
-
-    const breakdownItems = [
-      ...report.maridajes,
-      ...report.botellas,
-      ...report.bar_premium,
-    ];
-    const allBreakdownSum = breakdownItems.reduce(
-      (sum, i) => sum + (Number(i.monto) || 0),
-      0
-    );
-    // Solo sumar ítems sueltos que NO están asociados a ninguna mesa cuando ya existe total en la columna BEBIDAS ($)
-    const looseBreakdownSum = breakdownItems
-      .filter((i) => !(i.huesped_mesa ?? "").trim())
-      .reduce((sum, i) => sum + (Number(i.monto) || 0), 0);
-
-    const totalBebidas =
-      vinoMesas > 0 ? vinoMesas + looseBreakdownSum : allBreakdownSum;
-    const totalGeneral = totalAlimentos + totalBebidas + extrasTotal;
-    const cancelaciones = Number(report.cargos_extra.cancelaciones ?? 0);
-
-    return {
-      paxTotal,
-      cancelaciones,
-      totalAlimentos,
-      totalBebidas,
-      extrasTotal,
-      totalGeneral,
-    };
-  }, [report]);
+  const totals = useMemo(() => calculateCashTotals(report), [report]);
 
   const loadCashReport = useCallback(async (preserveLocalChanges: boolean) => {
     if (preserveLocalChanges && (
@@ -414,16 +373,20 @@ export function ReporteCajaView({
       })
       .subscribe((status) => {
         if (active && status === "SUBSCRIBED") void loadCashReport(true);
+        else if (active && (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED")) {
+          onNotify("error", "No se pudo conectar la sincronización de caja.");
+        }
       });
     return () => {
       active = false;
       void supabase.removeChannel(channel);
     };
-  }, [fecha, loadCashReport, profile.id, supabase, turno]);
+  }, [fecha, loadCashReport, onNotify, profile.id, supabase, turno]);
 
   const persistReport = useCallback(
     async (nextReport: DailyCashReport, manualSave = false) => {
       setSaveState("saving");
+      const totals = calculateCashTotals(nextReport);
       const payload = {
         fecha: nextReport.fecha,
         service_date: nextReport.fecha,
@@ -468,7 +431,7 @@ export function ReporteCajaView({
 
         if (findError) {
           setSaveState("idle");
-          if (manualSave) onNotify("error", findError.message);
+          onNotify("error", findError.message);
           return;
         }
         const match = ((rowsData ?? []) as Array<Record<string, unknown>>)
@@ -495,7 +458,7 @@ export function ReporteCajaView({
 
       if (writeRes.error) {
         setSaveState("idle");
-        if (manualSave) onNotify("error", writeRes.error);
+        onNotify("error", writeRes.error);
         return;
       }
 
@@ -530,12 +493,6 @@ export function ReporteCajaView({
       onNotify,
       profile.id,
       supabase,
-      totals.cancelaciones,
-      totals.extrasTotal,
-      totals.paxTotal,
-      totals.totalAlimentos,
-      totals.totalBebidas,
-      totals.totalGeneral,
     ]
   );
 
@@ -596,12 +553,13 @@ export function ReporteCajaView({
 
   // Auto-guardado en vivo
   useEffect(() => {
-    if (!loadedRef.current || remoteConflict) return;
+    if (!canUploadClosingPdf || !loadedRef.current || remoteConflict ||
+      JSON.stringify(report) === syncedReportRef.current) return;
     const timer = setTimeout(() => {
       void persistReport(report, false);
     }, 900);
     return () => clearTimeout(timer);
-  }, [remoteConflict, report, persistReport]);
+  }, [canUploadClosingPdf, remoteConflict, report, persistReport]);
 
   async function applyParsedReport(payload: {
     targetDate: string;
@@ -829,10 +787,11 @@ export function ReporteCajaView({
       };
       const reviewCount = nextMesas.filter((m) => m.needs_review).length;
 
-      const { data: rowsCheck } = await supabase
+      const { data: rowsCheck, error: checkError } = await supabase
         .from("daily_cash_reports")
         .select("*")
         .limit(200);
+      if (checkError) throw new Error(`No se pudo consultar el reporte existente: ${checkError.message}`);
       const existingSaved = ((rowsCheck ?? []) as Array<Record<string, unknown>>)
         .map(normalizeCashReportRow)
         .find((n) => n.date === targetDate && n.turno === turno);
@@ -865,10 +824,14 @@ export function ReporteCajaView({
   async function handlePreloadFromComandas() {
     let source = comandas.filter((c) => (c.fecha || c.service_date) === fecha);
     if (source.length === 0) {
-      const { data: rowsData } = await supabase
+      const { data: rowsData, error } = await supabase
         .from("shift_comandas")
         .select("*")
         .limit(500);
+      if (error) {
+        onNotify("error", `No se pudieron consultar las comandas: ${error.message}`);
+        return;
+      }
       source = unpackShiftComandasRows(
         (rowsData as Array<Record<string, unknown>>) ?? [],
         fecha
@@ -1143,7 +1106,7 @@ export function ReporteCajaView({
   }
 
   return (
-    <div className="space-y-3.5 pb-24">
+    <div ref={printRef} className="space-y-3.5 pb-24">
       <input
         ref={pdfInputRef}
         type="file"
@@ -1911,7 +1874,15 @@ export function ReporteCajaView({
 
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={async () => {
+              try {
+                if (!printRef.current) throw new Error("No se encontró el área de impresión.");
+                await waitForPrintImages(printRef.current);
+                window.print();
+              } catch (error) {
+                onNotify("error", error instanceof Error ? error.message : "No se pudo preparar la impresión.");
+              }
+            }}
             className="rounded-xl border border-[#E7E5DE] bg-white text-[#18181B] hover:bg-[#F6F5F0] px-3.5 py-2 text-xs font-semibold tracking-wide flex items-center gap-1.5 cursor-pointer"
           >
             <Printer className="h-4 w-4" />

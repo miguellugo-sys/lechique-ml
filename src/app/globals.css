@@ -68,6 +68,13 @@ body,
   }
 }
 
+@media (pointer: coarse) {
+  button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+}
+
 input[type="date"]::-webkit-calendar-picker-indicator {
   cursor: pointer;
 }

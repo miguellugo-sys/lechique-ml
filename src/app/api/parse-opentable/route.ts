@@ -619,7 +619,6 @@ ${cleanedTextPromptSection}`;
       menuItems,
     });
 
-    const nowTs = Date.now();
     const enrichedReservations = rawReservations.map((r, idx) => {
       const paxVal = Math.max(1, Math.round(Number(r.pax) || 2));
       const tableVal = (r.table_number ?? "").trim();

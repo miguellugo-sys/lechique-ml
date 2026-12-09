@@ -129,6 +129,7 @@ export async function fetchBrandLogosFromSupabase(
       .eq("key", "brand_logos")
       .maybeSingle();
 
+    if (error) console.warn("No se pudieron cargar los logos; se usará la caché local.", error.message);
     if (!error && data?.value && typeof data.value === "object") {
       const val = data.value as Record<string, unknown>;
       for (const slot of Object.keys(DEFAULT_BRAND_LOGOS) as BrandLogoSlot[]) {
@@ -139,8 +140,8 @@ export async function fetchBrandLogosFromSupabase(
       }
       saveCachedBrandLogos(merged);
     }
-  } catch {
-    // Fallback a caché o defaults
+  } catch (error) {
+    console.warn("No se pudieron cargar los logos; se usará la caché local.", error);
   }
 
   return merged;

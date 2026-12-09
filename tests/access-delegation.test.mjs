@@ -3,8 +3,16 @@ import test from "node:test";
 import {
   EMPTY_ACCESS_DELEGATION,
   getAccessLevel,
+  getWorkspaceAccess,
   parseAccessDelegation,
 } from "../src/lib/accessDelegation.ts";
+
+test("workspace access fails closed until delegation loads successfully", () => {
+  const unavailable = getWorkspaceAccess(EMPTY_ACCESS_DELEGATION, "admin", "admin-id", false);
+  assert.ok(Object.values(unavailable).every((level) => level === "none"));
+  const available = getWorkspaceAccess(EMPTY_ACCESS_DELEGATION, "admin", "admin-id", true);
+  assert.equal(available.comandas, "edit");
+});
 
 test("role permissions can grant modules while user overrides only restrict", () => {
   const config = parseAccessDelegation({

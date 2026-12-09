@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ChangeEvent,
   type FormEvent,
 } from "react";
@@ -67,7 +68,7 @@ import { StockoutAlerts } from "@/components/ops/stockout-alerts";
 import { SundayOffDuty } from "@/components/ops/sunday-off-duty";
 import { useOperationalRealtime } from "@/components/ops/operational-realtime";
 import { useAccessDelegation } from "@/components/ops/use-access-delegation";
-import { ACCESS_MODULES, getAccessLevel, type AccessLevel, type AccessModule } from "@/lib/accessDelegation";
+import { getWorkspaceAccess } from "@/lib/accessDelegation";
 import { isSundayInCancun } from "@/lib/sundayOffDuty";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
@@ -189,6 +190,12 @@ function saveCancelledForDate(fecha: string, items: CancelledComanda[]): void {
   }
 }
 
+function subscribeMobileViewport(callback: () => void) {
+  const query = window.matchMedia("(max-width: 767px)");
+  query.addEventListener("change", callback);
+  return () => query.removeEventListener("change", callback);
+}
+
 export function ComandasWorkspace({
   profile,
   initialDate,
@@ -200,13 +207,12 @@ export function ComandasWorkspace({
 }: ComandasWorkspaceProps) {
   const router = useRouter();
   const supabase = useMemo(() => getSupabaseClient(), []);
-  const { config: accessConfig } = useAccessDelegation(profile.id, profile.role);
+  const { config: accessConfig, loaded: accessLoaded, error: accessError, refresh: refreshAccess } = useAccessDelegation(profile.id, profile.role);
+  const mobileViewport = useSyncExternalStore(subscribeMobileViewport, () => window.matchMedia("(max-width: 767px)").matches, () => false);
   const realtimeState = useOperationalRealtime(profile.id);
   const moduleAccess = useMemo(
-    () => Object.fromEntries(
-      ACCESS_MODULES.map((module) => [module, getAccessLevel(accessConfig, profile.role, profile.id, module)])
-    ) as Record<AccessModule, AccessLevel>,
-    [accessConfig, profile.id, profile.role]
+    () => getWorkspaceAccess(accessConfig, profile.role, profile.id, accessLoaded && !accessError),
+    [accessConfig, accessError, accessLoaded, profile.id, profile.role]
   );
 
   const restrictedPax = isRestrictedPaxRole(profile.role) && moduleAccess.comandas !== "edit";
@@ -342,17 +348,9 @@ export function ComandasWorkspace({
         );
         setComandas(cached);
         if (cached.length > 0) {
-          void saveShiftComandasToCloud(
-            supabase,
-            safeFecha,
-            cached,
-            null,
-            profile.id,
-            profile.nombre
-          );
           setFeedback({
             type: "info",
-            message: `Mostrando ${cached.length} comanda(s) del respaldo local para ${safeFecha}.`,
+            message: `Mostrando ${cached.length} comanda(s) del respaldo local para ${safeFecha}; no se restauraron automáticamente en la nube.`,
           });
         }
       }
@@ -365,7 +363,7 @@ export function ComandasWorkspace({
         setUpcomingComandas(upcoming);
       }
     },
-    [initialDate, restrictedPax, setComandas, setFeedback, supabase, setUpcomingComandas, profile.id, profile.nombre]
+    [initialDate, restrictedPax, supabase]
   );
 
   const reloadMenuAndAllergies = useCallback(async () => {
@@ -473,6 +471,7 @@ export function ComandasWorkspace({
   }
 
   useEffect(() => {
+    let active = true;
     const presenceChannel = supabase.channel("lechique-ops:comandas-presence", {
       config: { presence: { key: profile.id } },
     });
@@ -488,7 +487,7 @@ export function ComandasWorkspace({
       })
       .subscribe(async (status) => {
         if (status === "SUBSCRIBED") {
-          await presenceChannel.track({
+          const result = await presenceChannel.track({
             user_id: profile.id,
             email: profile.email,
             nombre: profile.nombre,
@@ -496,6 +495,7 @@ export function ComandasWorkspace({
             online_at: new Date().toISOString(),
             current_filter: `${SECTION_LABELS[activeSection]} · ${fecha}`,
           });
+          if (active && result !== "ok") setFeedback({ type: "error", message: "No se pudo actualizar la presencia en vivo." });
         }
       });
 
@@ -520,15 +520,25 @@ export function ComandasWorkspace({
       .on("postgres_changes", { event: "*", schema: "public", table: "event_menu_items" }, () => {
         void reloadEventMenuForDate(fecha);
       })
-      .subscribe();
+      .subscribe((status) => {
+        if (!active) return;
+        if (status === "SUBSCRIBED" && (moduleAccess.comandas !== "none" || moduleAccess.postres !== "none")) {
+          void fetchComandas(fecha, turno);
+        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+          setFeedback({ type: "error", message: "No se pudo conectar la sincronización de comandas y menú." });
+        }
+      });
 
     return () => {
+      active = false;
       void supabase.removeChannel(presenceChannel);
       void supabase.removeChannel(dbChannel);
     };
   }, [
     activeSection,
     fecha,
+    moduleAccess.comandas,
+    moduleAccess.postres,
     turno,
     profile.email,
     profile.id,
@@ -1468,14 +1478,23 @@ export function ComandasWorkspace({
   ];
 
   const isSunday = isSundayInCancun(fecha);
-  const showSunday = isSunday && dismissedSundayDate !== fecha;
+  const showSunday = accessLoaded && !accessError && isSunday && dismissedSundayDate !== fecha;
 
   return (
     <TableTimersProvider fecha={fecha} profile={profile}>
     {showSunday && <SundayOffDuty key={`${profile.id}:${fecha}`} profile={profile} selectedDate={fecha} onOpenStudio={() => setDismissedSundayDate(fecha)} />}
     <div className={showSunday ? "hidden" : "min-h-screen flex flex-col bg-[#F6F5F0] text-[#18181B]"}>
-      {isLeadershipRole(profile.role) && <MondayNotes profile={profile} />}
+      {accessError && <div role="alert" className="m-4 flex flex-wrap items-center gap-3 rounded-xl bg-red-50 p-3 text-sm text-red-800">
+        <span>No se pudieron cargar los permisos: {accessError}</span>
+        <button type="button" className="min-h-11 rounded-lg border border-red-300 px-3" onClick={() => void refreshAccess()}>Reintentar</button>
+      </div>}
+      {!accessLoaded && <p role="status" className="m-4 text-sm">Cargando permisos...</p>}
+      {isLeadershipRole(profile.role) && moduleAccess.notas !== "none" && <MondayNotes profile={profile} canEdit={moduleAccess.notas === "edit"} />}
       {profile.role === "admin" && <StockoutAlerts />}
+      {mobileViewport && feedback && <div role={feedback.type === "error" ? "alert" : "status"} className="mx-3 mt-3 flex items-center justify-between gap-3 rounded-xl border border-[#E7E5DE] bg-white p-3 text-sm print:hidden">
+        <span>{feedback.message}</span>
+        <button type="button" className="min-h-11 min-w-11" aria-label="Cerrar aviso" onClick={() => setFeedback(null)}><X className="h-4 w-4" /></button>
+      </div>}
       <input
         ref={openTablePdfInputRef}
         type="file"
@@ -1485,7 +1504,7 @@ export function ComandasWorkspace({
       />
 
       {/* Vista Mobile-First (< 768px) */}
-      <MobileServiceView
+      {mobileViewport && <MobileServiceView
         profile={profile}
         moduleAccess={moduleAccess}
         realtimeState={realtimeState}
@@ -1511,10 +1530,10 @@ export function ComandasWorkspace({
         onAudit={recordAudit}
         onSignOut={handleSignOut}
         onOpenSunday={isSunday ? () => setDismissedSundayDate(null) : undefined}
-      />
+      />}
 
       {/* Vista Escritorio (>= 768px) Sticky App Shell */}
-      <div className="hidden md:flex h-screen w-screen overflow-hidden bg-[#F3F4F8] text-[#18181B] print:block print:h-auto print:w-auto print:overflow-visible print:bg-white">
+      {!mobileViewport && <div className="hidden md:flex h-screen w-screen overflow-hidden bg-[#F3F4F8] text-[#18181B] print:block print:h-auto print:w-auto print:overflow-visible print:bg-white">
         <NavigationSidebar
           items={navItems.filter((item) => moduleAccess[item.id] !== "none")}
           activeSection={effectiveActiveSection}
@@ -1843,7 +1862,7 @@ export function ComandasWorkspace({
           </div>
           <EditorialFooter />
         </div>
-      </div>
+      </div>}
 
       {/* Modal: + Reserva Manual */}
       {fullAccess && showNewModal && (

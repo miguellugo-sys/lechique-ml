@@ -5,23 +5,6 @@ import { getSupabaseClient } from "@/lib/supabase";
 
 export type ConnectionState = "connecting" | "connected" | "disconnected";
 
-const REALTIME_TABLES = [
-  "shift_comandas",
-  "warehouse_orders",
-  "warehouse_order_items",
-  "admin_stockout_alerts",
-  "monday_meeting_notes",
-  "daily_cash_reports",
-  "daily_closures",
-  "app_settings",
-  "menu_items",
-  "allergy_templates",
-  "event_menus",
-  "event_menu_items",
-  "profiles",
-  "sunday_luck_draws",
-] as const;
-
 export function useOperationalRealtime(userId: string) {
   const supabase = useMemo(() => getSupabaseClient(), []);
   const [state, setState] = useState<ConnectionState>("connecting");
@@ -30,9 +13,6 @@ export function useOperationalRealtime(userId: string) {
     if (!userId) return;
     let active = true;
     const channel = supabase.channel(`ops-global:${userId}`);
-    for (const table of REALTIME_TABLES) {
-      channel.on("postgres_changes", { event: "*", schema: "public", table }, () => {});
-    }
     channel.subscribe((status) => {
       if (!active) return;
       if (status === "SUBSCRIBED") setState("connected");

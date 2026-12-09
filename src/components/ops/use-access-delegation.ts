@@ -11,10 +11,6 @@ import type { ActiveRole } from "@/types/ops";
 
 type SettingsRow = Record<string, unknown> & { updated_at?: string };
 
-function isMissingDelegationRpc(error: { code?: string }) {
-  return error.code === "PGRST202" || error.code === "42883";
-}
-
 export function useAccessDelegation(userId: string, role: ActiveRole) {
   const supabase = useMemo(() => getSupabaseClient(), []);
   const [config, setConfig] = useState<AccessDelegationConfig>(EMPTY_ACCESS_DELEGATION);
@@ -28,48 +24,23 @@ export function useAccessDelegation(userId: string, role: ActiveRole) {
     const request = ++requestId.current;
     const { data, error: loadError } = await supabase.rpc("get_ops_access_delegation");
     if (request !== requestId.current) return;
-    let rawConfig: unknown = data;
-    let loadedAt = (data as SettingsRow | null)?.updated_at ?? null;
-
-    if (loadError && isMissingDelegationRpc(loadError)) {
-      if (role !== "admin") {
-        setConfig(EMPTY_ACCESS_DELEGATION);
-        setUpdatedAt(null);
-        setError("");
-        setLoaded(true);
-        return;
-      }
-
-      const { data: setting, error: fallbackError } = await supabase
-        .from("app_settings")
-        .select("value, updated_at")
-        .eq("key", "ops_access_delegation")
-        .maybeSingle();
-      if (request !== requestId.current) return;
-      if (fallbackError) {
-        setError(fallbackError.message);
-        setLoaded(true);
-        return;
-      }
-      rawConfig = setting?.value ?? EMPTY_ACCESS_DELEGATION;
-      loadedAt = setting?.updated_at ?? null;
-    } else if (loadError) {
+    if (loadError) {
       setError(loadError.message);
       setLoaded(true);
       return;
     }
 
     try {
-      const parsed = rawConfig ? parseAccessDelegation(rawConfig) : EMPTY_ACCESS_DELEGATION;
+      const parsed = parseAccessDelegation(data);
       setConfig(parsed);
-      setUpdatedAt(loadedAt);
+      setUpdatedAt((data as SettingsRow).updated_at ?? null);
       setError("");
       setLoaded(true);
     } catch (loadErr) {
       setError(loadErr instanceof Error ? loadErr.message : "Configuración de acceso inválida.");
       setLoaded(true);
     }
-  }, [role, supabase]);
+  }, [supabase]);
 
   useEffect(() => {
     let active = true;
@@ -93,20 +64,26 @@ export function useAccessDelegation(userId: string, role: ActiveRole) {
     };
   }, [refresh, supabase, userId]);
 
-  const save = useCallback(async (nextConfig: AccessDelegationConfig) => {
+  const save = useCallback(async (nextConfig: AccessDelegationConfig, expectedVersion: string | null) => {
     if (role !== "admin") throw new Error("Solo administración puede guardar delegaciones.");
     const now = new Date(Math.max(Date.now(), updatedAt ? Date.parse(updatedAt) + 1 : 0)).toISOString();
-    const result = await supabase.from("app_settings").upsert({
+    if (!loaded || error) throw new Error("No se puede guardar sin cargar la delegación vigente.");
+    if (expectedVersion !== updatedAt) throw new Error("La delegación cambió en otro dispositivo. Descarta los cambios y vuelve a intentarlo.");
+    const payload = {
       key: "ops_access_delegation",
       value: nextConfig,
       updated_by: userId,
       updated_at: now,
-    }, { onConflict: "key" }).select("updated_at").single();
+    };
+    const result = updatedAt
+      ? await supabase.from("app_settings").update(payload).eq("key", payload.key).eq("updated_at", updatedAt).select("updated_at").maybeSingle()
+      : await supabase.from("app_settings").insert(payload).select("updated_at").single();
     if (result.error) throw new Error(result.error.message);
+    if (!result.data) throw new Error("La delegación cambió en otro dispositivo. Recarga antes de guardar.");
     setConfig(nextConfig);
     setUpdatedAt(result.data.updated_at);
     setError("");
-  }, [role, supabase, updatedAt, userId]);
+  }, [error, loaded, role, supabase, updatedAt, userId]);
 
-  return { config, loaded, connected, error, save };
+  return { config, loaded, connected, error, updatedAt, save, refresh };
 }

@@ -30,7 +30,6 @@ interface LoginFormProps {
 type AuthTab = "login" | "register";
 
 const BG_SOURCES = [
-  "/logos/login-bg.jpg",
   "/logos/login-bg.png",
   "/logos/lechique.png",
 ];

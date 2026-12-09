@@ -70,7 +70,7 @@ export function TableTimersProvider({ fecha, profile, children }: {
       .subscribe((status) => {
         if (!active) return;
         if (status === "SUBSCRIBED") { setConnectionError(null); void refresh(); }
-        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
           setConnectionError("No se pudo conectar la sincronización de cronómetros.");
         }
       });
@@ -143,6 +143,7 @@ export function TableTimerControls({ reservationId, thresholds = DEFAULT_TABLE_T
               tone === "attention" ? "bg-amber-100 text-amber-800" : "bg-emerald-50 text-emerald-800"
         }`}>⏱ {clock}{status === "PAUSADA" ? " · Pausada" : tone === "delayed" ? " · Demorado" : tone === "attention" ? " · Atención" : " · Normal"}</span>}
     {canEdit && !readOnly && status === "SIN_INICIAR" && <button type="button" disabled={busy} className={`${button} bg-[#E11D48] text-white`} onClick={() => void act("start")}>▶ Iniciar Mesa</button>}
+    {canEdit && !readOnly && status === "EN_CURSO" && <button type="button" disabled={busy} className={button} onClick={() => void act("pause")}>Pausar</button>}
     {canEdit && !readOnly && status === "PAUSADA" && <button type="button" disabled={busy} className={button} onClick={() => void act("resume")}>Reanudar</button>}
     {canEdit && !readOnly && status !== "SIN_INICIAR" && <button type="button" disabled={busy} className={button} onClick={() => void act("reset")}>Reiniciar</button>}
     {(writeError || error) && <span role="alert" className="w-full text-xs text-red-700">{writeError || error}</span>}

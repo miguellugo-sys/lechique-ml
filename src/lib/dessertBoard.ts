@@ -1,4 +1,4 @@
-import type { DessertBoardDish, DessertBoardState, MenuItem } from "../types/ops";
+import type { DessertBoardDish, DessertBoardState, DessertItemStatus, MenuItem } from "../types/ops";
 
 const COURSES = [
   { key: "citricos", name: "Cítricos Oxkutzcab", pattern: /c[ií]tricos.*oxkutzcab/i },
@@ -15,6 +15,11 @@ function excluded(name: string): boolean {
 
 function savorySection(section: string): boolean {
   return /\b(salad[oa]s?|entradas?|platos? fuertes?|tiempos? salad[oa]s?)\b/i.test(section);
+}
+
+export function getFinishedDessertId(dish: DessertBoardDish, nextStatus: DessertItemStatus): string | null {
+  return dish.nombre === "Bombones & Ocultos" && nextStatus === "listo" && dish.estado !== "listo"
+    ? dish.id : null;
 }
 
 export function getMenuDesserts(menuItems: MenuItem[]): MenuItem[] {

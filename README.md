@@ -73,12 +73,14 @@ después de la migración de delegación de accesos: restaura las marcas de
 postres y finaliza el cronómetro automáticamente solo al servir Bombones & Ocultos.
 Aplica después `supabase/migrations/20261208000000_delegated_warehouse_and_dessert_cleanup.sql`:
 limpia los tableros existentes, incluidos los datos antiguos anidados. El
-cronómetro solo se detiene al marcar Bombones & Ocultos como listo; ya no se
-puede pausar ni finalizar manualmente. Las mesas pausadas anteriormente se
-pueden reanudar.
+cronómetro solo finaliza al marcar Bombones & Ocultos como listo.
 Aplica `supabase/migrations/20261208010000_operational_table_timer.sql`
 para permitir iniciar y controlar cronómetros también a meseros, con permiso
 de edición en Postres o Comandas. El inicio se sincroniza entre dispositivos.
+Después de todas las migraciones, aplica también el script idempotente
+`supabase/auditoria-integridad-operativa.sql`: habilita pausar y reanudar sin
+finalizar la mesa y permite a administración eliminar sus propias notas.
+La finalización sigue reservada a Bombones & Ocultos.
 
 ## Navegación adaptable
 

@@ -1,12 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
   CheckCircle2,
   ChevronDown,
-  ChevronRight,
   ChevronUp,
   Clock,
   Copy,
@@ -24,6 +23,7 @@ import {
 import { BrandLogos } from "@/components/brand-logos";
 import { TableTimerControls } from "@/components/ops/table-timers";
 import { getSingleSurname } from "@/lib/printTickets";
+import { waitForPrintImages } from "@/lib/waitForPrintImages";
 import {
   resolveDishChangesForReservation,
   sanitizeAllergyList,
@@ -32,15 +32,12 @@ import {
 } from "@/lib/allergyResolver";
 import {
   canDeleteComanda,
-  ESTADO_LABELS,
   hasFullComandasAccess,
   isRestrictedPaxRole,
   TURNO_LABELS,
 } from "@/lib/roles";
 import {
-  COMANDA_ESTADOS,
   type AllergyTemplate,
-  type ComandaEstado,
   type EventMenu,
   type MenuItem,
   type ShiftComanda,
@@ -95,7 +92,6 @@ export function ComandasDiaView({
   initialDate,
   comandas,
   upcomingComandas,
-  selectedComandaId,
   onSelectComanda,
   printActionTrigger,
   menuItems,
@@ -137,6 +133,8 @@ export function ComandasDiaView({
     Record<string, boolean>
   >({});
   const [showBriefingModal, setShowBriefingModal] = useState(false);
+  const [printError, setPrintError] = useState("");
+  const briefingRef = useRef<HTMLDivElement>(null);
   const [copiedWhatsapp, setCopiedWhatsapp] = useState(false);
   const [showBlank3Modal, setShowBlank3Modal] = useState(false);
   const [showTurno3Modal, setShowTurno3Modal] = useState(false);
@@ -1532,7 +1530,7 @@ export function ComandasDiaView({
       {fullAccess && showBriefingModal && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
           <style>{`@media print { @page { size: letter portrait; margin: 10mm; } }`}</style>
-          <div className="bg-white text-black rounded-2xl border border-[#E7E5DE] w-full max-w-4xl p-6 space-y-4 max-h-[92vh] overflow-y-auto print:max-w-none print:max-h-none print:overflow-visible print:border-0 print:rounded-none print:p-0 print:space-y-3">
+          <div ref={briefingRef} className="bg-white text-black rounded-2xl border border-[#E7E5DE] w-full max-w-4xl p-6 space-y-4 max-h-[92vh] overflow-y-auto print:max-w-none print:max-h-none print:overflow-visible print:border-0 print:rounded-none print:p-0 print:space-y-3">
             {/* Barra de acciones (oculta al imprimir) */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E7E5DE] pb-3 print:hidden">
               <p className="font-mono text-[11px] uppercase tracking-wider text-[#71717A]">
@@ -1557,7 +1555,16 @@ export function ComandasDiaView({
                 </button>
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={async () => {
+                    setPrintError("");
+                    try {
+                      if (!briefingRef.current) throw new Error("No se encontró el área de impresión.");
+                      await waitForPrintImages(briefingRef.current);
+                      window.print();
+                    } catch (error) {
+                      setPrintError(error instanceof Error ? error.message : "No se pudo preparar la impresión.");
+                    }
+                  }}
                   className="rounded-full bg-[#18181B] text-white px-4 py-1.5 font-mono text-[10px] uppercase tracking-wider hover:bg-[#27272A] flex items-center gap-1.5 cursor-pointer"
                 >
                   <Printer className="h-3 w-3" />
@@ -1572,6 +1579,7 @@ export function ComandasDiaView({
                   <X className="h-4 w-4" />
                 </button>
               </div>
+              {printError && <p role="alert" className="text-sm text-red-700 print:hidden">{printError}</p>}
             </div>
 
             {/* Encabezado Oficial */}

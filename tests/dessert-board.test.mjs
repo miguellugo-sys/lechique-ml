@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getMenuDesserts, prepareDessertBoard } from "../src/lib/dessertBoard.ts";
+import { getFinishedDessertId, getMenuDesserts, prepareDessertBoard } from "../src/lib/dessertBoard.ts";
 import { getRecordedDessertChanges } from "../src/lib/allergyResolver.ts";
 
 const dish = (id, nombre, estado = "pendiente", extra = {}) => ({ id, nombre, estado, ...extra });
@@ -16,6 +16,14 @@ const menu = [
   { id: "bombones", orden: 9, seccion: "Postres", platillo: "Bombones & Ocultos", activo: true },
 ];
 const names = ["Cítricos Oxkutzcab", "Marquesita + Trufa Negra", "Buñuelo", "Plátano + cacao + tonka", "Bombones & Ocultos"];
+
+test("signals timer completion only when the final course is explicitly marked ready", () => {
+  const finalDish = dish("final", "Bombones & Ocultos", "en_preparacion");
+  assert.equal(getFinishedDessertId(finalDish, "listo"), "final");
+  assert.equal(getFinishedDessertId(finalDish, "en_preparacion"), null);
+  assert.equal(getFinishedDessertId(dish("final", "Bombones & Ocultos", "listo"), "listo"), null);
+  assert.equal(getFinishedDessertId(dish("other", "Buñuelo"), "listo"), null);
+});
 
 test("cleans stored savory dishes, Donita and extras while preserving course states and notes", () => {
   const existing = {

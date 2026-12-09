@@ -113,6 +113,17 @@ export function getAccessLevel(
   return RANK[userLevel] < RANK[roleLevel] ? userLevel : roleLevel;
 }
 
+export function getWorkspaceAccess(
+  config: AccessDelegationConfig,
+  role: ActiveRole,
+  userId: string,
+  delegationAvailable: boolean
+): ModulePermissions {
+  return Object.fromEntries(ACCESS_MODULES.map((module) => [
+    module, delegationAvailable ? getAccessLevel(config, role, userId, module) : "none",
+  ])) as ModulePermissions;
+}
+
 export function withRolePermission(
   config: AccessDelegationConfig,
   role: ActiveRole,

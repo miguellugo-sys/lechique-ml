@@ -17,6 +17,7 @@ import {
   normalizeClosureRow,
 } from "@/lib/closureNormalizer";
 import { getSupabaseClient } from "@/lib/supabase";
+import { waitForPrintImages } from "@/lib/waitForPrintImages";
 import { collectHistoryPages } from "@/lib/historyPagination";
 import { formatTableDuration, readTableTimingsSummary } from "@/lib/tableTimings";
 import { TableTimingsSummaryView } from "@/components/ops/table-timings-summary";
@@ -112,6 +113,7 @@ export function DashboardHistoricoView({
   const [downloadingPdfKey, setDownloadingPdfKey] = useState<string | null>(null);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const historyRequestId = useRef(0);
+  const printRef = useRef<HTMLDivElement | null>(null);
 
   function applyPreset(next: PeriodPreset) {
     setPreset(next);
@@ -170,7 +172,7 @@ export function DashboardHistoricoView({
       .subscribe((status) => {
         if (!active) return;
         if (status === "SUBSCRIBED") void fetchHistory();
-        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
           setFetchError("No se pudo conectar a las actualizaciones en vivo.");
         }
       });
@@ -517,7 +519,7 @@ export function DashboardHistoricoView({
   }
 
   return (
-    <div className="space-y-6 print:bg-white print:text-black">
+    <div ref={printRef} className="space-y-6 print:bg-white print:text-black">
       {/* Selector de periodo + descarga */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E7E5DE] pb-4 print:hidden">
         <div className="flex flex-wrap items-center gap-2">
@@ -577,7 +579,18 @@ export function DashboardHistoricoView({
           </button>
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={async () => {
+              setPdfError(null);
+              try {
+                if (!printRef.current) throw new Error("No se encontró el área de impresión.");
+                await waitForPrintImages(printRef.current);
+                window.print();
+              } catch (error) {
+                const message = error instanceof Error ? error.message : "No se pudo preparar la impresión.";
+                setPdfError(message);
+                onNotify?.("error", message);
+              }
+            }}
             className="rounded-full bg-[#18181B] text-white font-semibold px-4 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-[#27272A] transition-all shadow-lg shadow-sm flex items-center gap-1.5 cursor-pointer"
           >
             <Printer className="h-3.5 w-3.5" />
