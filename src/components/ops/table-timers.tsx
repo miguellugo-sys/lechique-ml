@@ -9,7 +9,7 @@ import {
   getElapsedTone,
   type ElapsedThresholds,
 } from "@/lib/elapsedIndicators";
-import type { UserProfile } from "@/types/ops";
+import type { ShiftComanda, UserProfile } from "@/types/ops";
 
 export interface TableTimer {
   status?: "SIN_INICIAR" | "EN_CURSO" | "PAUSADA" | "FINALIZADA";
@@ -45,7 +45,7 @@ export function TableTimersProvider({ fecha, profile, children }: {
   const [loadedDate, setLoadedDate] = useState("");
   const request = useRef(0);
   const generation = useRef(0);
-  const canEdit = ["admin", "gerente_capitan", "sous_chef", "hostess", "pasteleria"].includes(profile.role);
+  const canEdit = ["admin", "gerente_capitan", "sous_chef", "hostess", "pasteleria", "mesero"].includes(profile.role);
 
   const refresh = useCallback(async () => {
     const requestId = ++request.current;
@@ -110,8 +110,8 @@ export function useTableTimers() {
   return value;
 }
 
-export function TableTimerControls({ reservationId, thresholds = DEFAULT_TABLE_TIMER_THRESHOLDS }: {
-  reservationId: string; thresholds?: ElapsedThresholds;
+export function TableTimerControls({ reservationId, thresholds = DEFAULT_TABLE_TIMER_THRESHOLDS, readOnly = false }: {
+  reservationId: string; thresholds?: ElapsedThresholds; readOnly?: boolean;
 }) {
   const { timers, now, canEdit, error, update } = useTableTimers();
   const [busy, setBusy] = useState(false);
@@ -142,11 +142,25 @@ export function TableTimerControls({ reservationId, thresholds = DEFAULT_TABLE_T
             tone === "delayed" ? "bg-rose-100 text-rose-800" :
               tone === "attention" ? "bg-amber-100 text-amber-800" : "bg-emerald-50 text-emerald-800"
         }`}>⏱ {clock}{status === "PAUSADA" ? " · Pausada" : tone === "delayed" ? " · Demorado" : tone === "attention" ? " · Atención" : " · Normal"}</span>}
-    {canEdit && status === "SIN_INICIAR" && <button type="button" disabled={busy || Boolean(error)} className={`${button} bg-[#E11D48] text-white`} onClick={() => void act("start")}>▶ Iniciar Mesa</button>}
-    {canEdit && status === "PAUSADA" && <button type="button" disabled={busy} className={button} onClick={() => void act("resume")}>Reanudar</button>}
-    {canEdit && status !== "SIN_INICIAR" && <button type="button" disabled={busy} className={button} onClick={() => void act("reset")}>Reiniciar</button>}
+    {canEdit && !readOnly && status === "SIN_INICIAR" && <button type="button" disabled={busy} className={`${button} bg-[#E11D48] text-white`} onClick={() => void act("start")}>▶ Iniciar Mesa</button>}
+    {canEdit && !readOnly && status === "PAUSADA" && <button type="button" disabled={busy} className={button} onClick={() => void act("resume")}>Reanudar</button>}
+    {canEdit && !readOnly && status !== "SIN_INICIAR" && <button type="button" disabled={busy} className={button} onClick={() => void act("reset")}>Reiniciar</button>}
     {(writeError || error) && <span role="alert" className="w-full text-xs text-red-700">{writeError || error}</span>}
   </div>;
+}
+
+export function ReadOnlyComandasTimers({ comandas }: { comandas: ShiftComanda[] }) {
+  const { canEdit } = useTableTimers();
+  if (!canEdit || comandas.length === 0) return null;
+  return <section className="mb-4 rounded-2xl border border-[#E7E5DE] bg-white p-4 print:hidden">
+    <h2 className="mb-3 text-sm font-semibold text-[#18181B]">Cronómetros por mesa</h2>
+    <div className="flex flex-wrap gap-3">
+      {comandas.map((comanda) => <div key={comanda.id} className="rounded-xl border border-[#E7E5DE] p-3">
+        <p className="mb-1 text-xs font-semibold">Mesa {comanda.mesa} · {comanda.huesped}</p>
+        <TableTimerControls reservationId={comanda.id} />
+      </div>)}
+    </div>
+  </section>;
 }
 
 export function DessertWorkIndicator({ reservationId, dishId, working, thresholds = DEFAULT_DESSERT_TIMER_THRESHOLDS }: {

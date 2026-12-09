@@ -110,6 +110,7 @@ export function DashboardHistoricoView({
   const [savingEdit, setSavingEdit] = useState(false);
   const [includePhotosInPdf, setIncludePhotosInPdf] = useState(true);
   const [downloadingPdfKey, setDownloadingPdfKey] = useState<string | null>(null);
+  const [pdfError, setPdfError] = useState<string | null>(null);
   const historyRequestId = useRef(0);
 
   function applyPreset(next: PeriodPreset) {
@@ -631,6 +632,7 @@ export function DashboardHistoricoView({
           Error al consultar historial en Supabase: {fetchError}
         </div>
       )}
+      {pdfError && <p role="alert" className="text-sm text-red-700">{pdfError}</p>}
 
       {showAllDates && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900 flex items-center justify-between gap-2 print:hidden">
@@ -800,6 +802,7 @@ export function DashboardHistoricoView({
                           disabled={isBusy || isDownloading}
                           onClick={async () => {
                             setDownloadingPdfKey(rowKey);
+                            setPdfError(null);
                             try {
                               const { exportOfficialClosurePdf } = await import(
                                 "@/lib/closurePdfExport"
@@ -810,6 +813,10 @@ export function DashboardHistoricoView({
                                 includePhotos:
                                   includePhotosInPdf && norm.photos.length > 0,
                               });
+                            } catch (error) {
+                              const message = error instanceof Error ? error.message : "No se pudo preparar el PDF.";
+                              setPdfError(message);
+                              onNotify?.("error", message);
                             } finally {
                               setDownloadingPdfKey(null);
                             }

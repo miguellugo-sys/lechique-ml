@@ -33,7 +33,7 @@ import { DashboardHistoricoView } from "@/components/ops/dashboard-historico-vie
 import { MenuAlergiasView } from "@/components/ops/menu-alergias-view";
 import { PostresView } from "@/components/ops/postres-view";
 import { ReporteCajaView } from "@/components/ops/reporte-caja-view";
-import { TableTimerControls } from "@/components/ops/table-timers";
+import { ReadOnlyComandasTimers, TableTimerControls } from "@/components/ops/table-timers";
 import { WarehouseOrdersView } from "@/components/ops/warehouse-orders-view";
 import { OperationalRealtimeBadge, type ConnectionState } from "@/components/ops/operational-realtime";
 import { isRestrictedPaxRole } from "@/lib/roles";
@@ -444,6 +444,8 @@ export function MobileServiceView({
           </fieldset>
         )}
         {effectiveTab === "servicio" && moduleAccess.comandas !== "none" && (
+          <>
+          {moduleAccess.comandas !== "edit" && moduleAccess.postres === "edit" && <ReadOnlyComandasTimers comandas={filteredComandas} />}
           <fieldset disabled={moduleAccess.comandas !== "edit"} className="min-w-0 border-0 p-0">
             {/* 4 KPIs en cuadrícula 2x2 */}
             <div className="grid grid-cols-2 gap-3">
@@ -627,7 +629,7 @@ export function MobileServiceView({
                         )}
                       </button>
 
-                      <div className="px-4 pb-3"><TableTimerControls reservationId={c.id} /></div>
+                      <div className="px-4 pb-3"><TableTimerControls reservationId={c.id} readOnly={moduleAccess.comandas !== "edit"} /></div>
 
                       {isOpen && (
                         <div className="border-t border-[#E7E5DE] bg-[#FAF9F5] p-4 space-y-3 text-xs">
@@ -690,6 +692,7 @@ export function MobileServiceView({
               </div>
             )}
           </fieldset>
+          </>
         )}
 
         {effectiveTab === "historico" && moduleAccess.historico !== "none" && (

@@ -61,7 +61,7 @@ import { NavigationSidebar } from "@/components/ops/navigation-sidebar";
 import { MondayNotes } from "@/components/ops/monday-notes";
 import { PostresView } from "@/components/ops/postres-view";
 import { ReporteCajaView } from "@/components/ops/reporte-caja-view";
-import { TableTimersProvider } from "@/components/ops/table-timers";
+import { ReadOnlyComandasTimers, TableTimersProvider } from "@/components/ops/table-timers";
 import { WarehouseOrdersView } from "@/components/ops/warehouse-orders-view";
 import { StockoutAlerts } from "@/components/ops/stockout-alerts";
 import { SundayOffDuty } from "@/components/ops/sunday-off-duty";
@@ -1722,6 +1722,8 @@ export function ComandasWorkspace({
             )}
 
             {effectiveActiveSection === "comandas" && moduleAccess.comandas !== "none" && (
+              <>
+              {moduleAccess.comandas !== "edit" && moduleAccess.postres === "edit" && <ReadOnlyComandasTimers comandas={comandas} />}
               <fieldset disabled={moduleAccess.comandas !== "edit"} className="min-w-0 border-0 p-0">
               <ComandasDiaView
                 profile={profile}
@@ -1748,6 +1750,7 @@ export function ComandasWorkspace({
                 accessLevel={moduleAccess.comandas}
               />
               </fieldset>
+              </>
             )}
 
             {moduleAccess.postres !== "none" && effectiveActiveSection === "postres" && (

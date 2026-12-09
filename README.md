@@ -76,6 +76,9 @@ limpia los tableros existentes, incluidos los datos antiguos anidados. El
 cronómetro solo se detiene al marcar Bombones & Ocultos como listo; ya no se
 puede pausar ni finalizar manualmente. Las mesas pausadas anteriormente se
 pueden reanudar.
+Aplica `supabase/migrations/20261208010000_operational_table_timer.sql`
+para permitir iniciar y controlar cronómetros también a meseros, con permiso
+de edición en Postres o Comandas. El inicio se sincroniza entre dispositivos.
 
 ## Navegación adaptable
 
@@ -103,6 +106,11 @@ La migración `20261208000000_delegated_warehouse_and_dessert_cleanup.sql`
 agrega título, área y notas a los pedidos. El acceso efectivo de edición permite
 cargar, editar y eliminar pedidos e insumos; lectura solo permite consultarlos.
 Pastelería tiene edición por defecto, sujeta a la delegación configurada.
+
+Las fotos de evidencia y pedidos se convierten en el navegador a JPEG (calidad
+0.78, lado máximo de 1400 px) y se reducen si es necesario para no superar
+350 KiB. El PDF de cierre espera a que carguen todas las imágenes y avisa si
+alguna falla, en lugar de imprimir evidencia incompleta.
 
 ## Getting Started
 

@@ -982,7 +982,7 @@ export function ComandasDiaView({
                         ? `${modCount} cambios en menú`
                         : "Sin cambios"}
                     </td>
-                    <td className="py-3 px-4"><TableTimerControls reservationId={c.id} /></td>
+                    <td className="py-3 px-4"><TableTimerControls reservationId={c.id} readOnly={!fullAccess} /></td>
                   </tr>
                 );
               })}
@@ -1121,7 +1121,7 @@ export function ComandasDiaView({
                             </div>
                           </button>
 
-                          <div className="px-4 pb-2"><TableTimerControls reservationId={c.id} /></div>
+                          <div className="px-4 pb-2"><TableTimerControls reservationId={c.id} readOnly={!fullAccess} /></div>
 
                           {/* Estado Desplegado (inline debajo de la barra) */}
                           {isExpanded && (

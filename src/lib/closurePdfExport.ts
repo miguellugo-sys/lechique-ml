@@ -6,6 +6,7 @@ import { capitalizeWaiterName, normalizeMatchKey } from "@/lib/waiterSync";
 import { getSingleSurname } from "@/lib/printTickets";
 import { formatElapsed } from "@/lib/elapsedIndicators";
 import { formatTableDuration, formatTableTime, readTableTimingsSummary } from "@/lib/tableTimings";
+import { waitForPrintImages } from "@/lib/waitForPrintImages";
 import type { CancelledComanda, CashMesaRow, ShiftComanda } from "@/types/ops";
 
 function escapeHtml(raw: string): string {
@@ -69,12 +70,11 @@ async function resolveSignedPhotoUrls(
       resolved.push(p);
       continue;
     }
-    const { data } = await supabase.storage
+    const { data, error } = await supabase.storage
       .from("comandas-pdfs")
       .createSignedUrl(p, 3600);
-    if (data?.signedUrl) {
-      resolved.push(data.signedUrl);
-    }
+    if (error || !data?.signedUrl) throw new Error("No se pudo preparar una fotografía del reporte.");
+    resolved.push(data.signedUrl);
   }
   return resolved;
 }
@@ -295,7 +295,7 @@ export async function exportOfficialClosurePdf({
                     .map(
                       (url, idx) => `
                         <div class="photo-card">
-                          <img src="${escapeHtml(url)}" alt="Evidencia ${
+                          <img loading="eager" decoding="sync" src="${escapeHtml(url)}" alt="Evidencia ${
                             pageIdx * 4 + idx + 1
                           }" />
                         </div>
@@ -469,7 +469,7 @@ export async function exportOfficialClosurePdf({
   </head>
   <body>
     <div class="header">
-      <img src="${escapeHtml(darkLogo)}" alt="Le Chique" />
+      <img loading="eager" decoding="sync" src="${escapeHtml(darkLogo)}" alt="Le Chique" />
       <div class="header-right">
         <div class="header-title">Reporte Oficial de Cierre Diario</div>
         <div class="header-sub">FECHA: ${escapeHtml(formatDmy(targetDate))} · PAX: ${
@@ -565,26 +565,28 @@ export async function exportOfficialClosurePdf({
   if (!doc || !iframe.contentWindow) {
     document.body.removeChild(iframe);
     document.title = prevTitle;
-    return;
+    throw new Error("No se pudo abrir la vista de impresión.");
   }
 
   doc.open();
   doc.write(html);
   doc.close();
 
+  const printWindow = iframe.contentWindow;
+  let cleanupTimeout: ReturnType<typeof setTimeout>;
   const cleanup = () => {
-    setTimeout(() => {
-      document.title = prevTitle;
-      if (iframe.parentNode) {
-        iframe.parentNode.removeChild(iframe);
-      }
-    }, 1000);
+    clearTimeout(cleanupTimeout);
+    document.title = prevTitle;
+    iframe.remove();
   };
-
-  iframe.contentWindow.onafterprint = cleanup;
-  setTimeout(() => {
-    iframe.contentWindow?.focus();
-    iframe.contentWindow?.print();
+  try {
+    await waitForPrintImages(doc);
+    printWindow.onafterprint = cleanup;
+    cleanupTimeout = setTimeout(cleanup, 60000);
+    printWindow.focus();
+    printWindow.print();
+  } catch (error) {
     cleanup();
-  }, 350);
+    throw error;
+  }
 }
