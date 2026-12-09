@@ -88,7 +88,7 @@ test("el SDK envía solo tres solicitudes principales y una de respaldo con el m
     });
     assert.equal(response.text, "ok");
     assert.equal(calls.length, 4);
-    assert.match(calls[3].url, /gemini-3\.0-flash/);
+    assert.match(calls[3].url, /gemini-3\.5-flash:/);
     for (const call of calls) assert.deepEqual(call.body, calls[0].body);
   } finally {
     globalThis.fetch = originalFetch;
