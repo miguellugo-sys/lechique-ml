@@ -170,19 +170,24 @@ export async function generateWithFallback(
 
 export async function retryWarehouseGemini<T>(
   generate: (model: string) => Promise<T>,
-  wait: (milliseconds: number) => Promise<void> = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds))
+  wait: (milliseconds: number) => Promise<void> = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
+  budgetMs = 45000
 ): Promise<T> {
   const delays = [1200, 2500];
+  const deadline = Date.now() + budgetMs;
+  const timeBudgetError = () => new GeminiClientError("Gemini tardó demasiado en responder (503). Intenta de nuevo en unos segundos.", 503);
   let lastNotFound: unknown;
 
   for (const model of GEMINI_FALLBACK_MODELS) {
     for (let attempt = 0; attempt <= delays.length; attempt++) {
       try {
+        if (Date.now() > deadline) throw timeBudgetError();
         return await generate(model);
       } catch (error) {
+        if (error instanceof GeminiClientError) throw error;
         const { status, message } = extractStatusAndMessage(error);
         const is404 = status === 404 || (status === undefined && /not found|no longer available/i.test(message));
-        const code = status ?? (/UNAVAILABLE|high demand|overloaded/i.test(message) ? 503
+        const code = status ?? (/UNAVAILABLE|high demand|overloaded|timeout|timed out|abort/i.test(message) ? 503
           : /RESOURCE_EXHAUSTED|rate limit|quota/i.test(message) ? 429 : undefined);
         console.warn(`[geminiClient] OCR de Pedidos: falló ${model} (${code ?? "error"}), intento ${attempt + 1}.`);
         if (is404) {
@@ -197,6 +202,7 @@ export async function retryWarehouseGemini<T>(
         if (code !== 503) throw buildFriendlyGeminiError(error);
         let backupError: unknown = error;
         for (const backup of GEMINI_FALLBACK_MODELS.filter((candidate) => candidate !== model)) {
+          if (Date.now() > deadline) { backupError = timeBudgetError(); break; }
           try {
             return await generate(backup);
           } catch (fallbackError) {
@@ -224,7 +230,7 @@ export async function generateWarehouseWithRetry(
     model,
     config: {
       ...request.config,
-      httpOptions: { ...request.config?.httpOptions, retryOptions: { attempts: 1 } },
+      httpOptions: { ...request.config?.httpOptions, timeout: 18000, retryOptions: { attempts: 1 } },
     },
   }));
 }

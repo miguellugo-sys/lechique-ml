@@ -166,8 +166,10 @@ export function WarehouseOrdersView({ canEdit, isAdmin }: { canEdit: boolean; is
       form.set("delivery_date", deliveryDate);
       form.set("coverage_days", coverageDays);
       const response = await fetch("/api/ai/parse-warehouse-order", { method: "POST", body: form });
-      const body = await response.json() as { error?: string; total_validated?: boolean };
-      if (!response.ok) throw new Error(body.error || "No se pudo procesar el archivo.");
+      const raw = await response.text();
+      let body: { error?: string; total_validated?: boolean } = {};
+      try { body = JSON.parse(raw) as typeof body; } catch { /* respuesta no JSON del servidor o plataforma */ }
+      if (!response.ok) throw new Error(body.error || `El servidor respondió ${response.status}: ${raw.slice(0, 160) || "sin detalle"}`);
       await safeRefresh();
       setNotice(body.total_validated ? "Pedido cargado; el total del documento coincide." : "Pedido cargado sin TOTAL DEL GASTO verificable. Revisa los importes.");
     } catch (err) {
