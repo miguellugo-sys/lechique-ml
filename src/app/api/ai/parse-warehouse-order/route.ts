@@ -2,6 +2,8 @@ import { Type } from "@google/genai";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { formatGeminiErrorMessage, GeminiClientError, generateWithFallback } from "@/lib/geminiClient";
+import { readWarehouseExcel } from "@/lib/warehouseExcel";
+import { normalizeRequisition, type RequisitionRow } from "@/lib/warehouseRequisition";
 
 export const maxDuration = 60;
 
@@ -22,9 +24,11 @@ export async function POST(request: Request) {
     const loadedDate = form.get("loaded_date");
     const deliveryDate = form.get("delivery_date");
     const coverageDays = form.get("coverage_days") ?? "2";
-    if (!(image instanceof File) || !["image/jpeg", "image/png", "image/webp"].includes(image.type)
+    const isExcel = image instanceof File && /\.xlsx$/i.test(image.name)
+      && ["", "application/octet-stream", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"].includes(image.type);
+    if (!(image instanceof File) || (!isExcel && !["image/jpeg", "image/png", "image/webp"].includes(image.type))
       || image.size === 0 || image.size > 3 * 1024 * 1024) {
-      return NextResponse.json({ error: "Selecciona una imagen JPEG, PNG o WebP de hasta 3 MB." }, { status: 400 });
+      return NextResponse.json({ error: "Selecciona una imagen JPEG, PNG o WebP o un Excel .xlsx de hasta 3 MB." }, { status: 400 });
     }
     const validDate = (value: FormDataEntryValue | null): value is string =>
       typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
@@ -38,10 +42,18 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Indica un número entero de días de cobertura mayor que cero." }, { status: 400 });
     }
     const bytes = Buffer.from(await image.arrayBuffer());
-    const response = await generateWithFallback({
+    let parsedOrder;
+    if (isExcel) {
+      parsedOrder = normalizeRequisition(await readWarehouseExcel(bytes), null);
+    } else {
+      const response = await generateWithFallback({
       contents: [
         { inlineData: { mimeType: image.type, data: bytes.toString("base64") } },
-        "Lee esta requisición de almacén manuscrita o impresa. Extrae cada ingrediente solicitado con product_name, requested_qty numérico cuando sea legible y unit. No inventes renglones ni cantidades. Devuelve únicamente JSON.",
+        `Lee la requisición de almacén. En una tabla SAP extrae cada fila: material_code de Material, item_name de Texto breve de material,
+unit de UM, unit_price de Precio, segment de Segmentos, requested_qty de Columna1 o Cantidad y line_total de Total.
+Copia los números exactamente como aparecen, incluidos separadores y símbolo de moneda; no conviertas ni inventes valores.
+La fila TOTAL DEL GASTO no es un insumo: coloca su importe en document_total. Si no es legible, omítelo.
+Para una requisición no SAP también extrae los insumos legibles; omite valores ausentes. Devuelve solo JSON.`,
       ],
       config: {
         responseMimeType: "application/json",
@@ -53,55 +65,54 @@ export async function POST(request: Request) {
               items: {
                 type: Type.OBJECT,
                 properties: {
-                  product_name: { type: Type.STRING },
-                  requested_qty: { type: Type.NUMBER },
+                  material_code: { type: Type.STRING },
+                  item_name: { type: Type.STRING },
                   unit: { type: Type.STRING },
+                  unit_price: { type: Type.STRING },
+                  segment: { type: Type.STRING },
+                  requested_qty: { type: Type.STRING },
+                  line_total: { type: Type.STRING },
                 },
-                required: ["product_name"],
+                required: ["item_name"],
               },
             },
+            document_total: { type: Type.STRING },
           },
           required: ["items"],
         },
       },
     });
-    if (!response.text) throw new Error("Gemini no devolvió resultados.");
-    const parsed: unknown = JSON.parse(response.text);
-    if (!parsed || typeof parsed !== "object" || !("items" in parsed) || !Array.isArray(parsed.items)
-      || parsed.items.length === 0 || parsed.items.length > 500) {
-      throw new Error("No se pudieron identificar ingredientes en la imagen.");
+      if (!response.text) throw new Error("Gemini no devolvió resultados.");
+      const parsed: unknown = JSON.parse(response.text);
+      if (!parsed || typeof parsed !== "object" || !("items" in parsed) || !Array.isArray(parsed.items)) {
+        throw new Error("No se pudieron identificar ingredientes en la imagen.");
+      }
+      const rawRows: unknown[] = parsed.items;
+      const rows = rawRows.map((entry): RequisitionRow => {
+        if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error("Gemini devolvió una fila inválida.");
+        return entry as RequisitionRow;
+      });
+      parsedOrder = normalizeRequisition(rows, "document_total" in parsed ? parsed.document_total : null);
     }
-    const items = parsed.items.map((entry: unknown) => {
-      if (!entry || typeof entry !== "object" || !("product_name" in entry)
-        || typeof entry.product_name !== "string" || !entry.product_name.trim()) {
-        throw new Error("Gemini devolvió un ingrediente inválido.");
-      }
-      const item = entry as { product_name: string; requested_qty?: unknown; unit?: unknown };
-      if (item.requested_qty != null && (typeof item.requested_qty !== "number"
-        || !Number.isFinite(item.requested_qty) || item.requested_qty < 0)) {
-        throw new Error(`Cantidad inválida para ${item.product_name}.`);
-      }
-      if (item.unit != null && typeof item.unit !== "string") throw new Error("Unidad inválida.");
-      return {
-        product_name: item.product_name.trim(), requested_qty: item.requested_qty ?? null,
-        unit: typeof item.unit === "string" ? item.unit.trim() : "",
-      };
-    });
 
-    const extension = image.type === "image/png" ? "png" : image.type === "image/webp" ? "webp" : "jpg";
+    const schema = await supabase.from("warehouse_order_items").select("material_code,segment").limit(1);
+    if (schema.error) throw new Error(schema.error.code === "42703" || schema.error.code === "PGRST204"
+      ? "Falta aplicar supabase/pedidos-sap-cierre.sql." : schema.error.message);
+    const extension = isExcel ? "xlsx" : image.type === "image/png" ? "png" : image.type === "image/webp" ? "webp" : "jpg";
+    const contentType = isExcel ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : image.type;
     const path = `${user.id}/${crypto.randomUUID()}.${extension}`;
-    const upload = await supabase.storage.from("warehouse-orders").upload(path, bytes, { contentType: image.type });
+    const upload = await supabase.storage.from("warehouse-orders").upload(path, bytes, { contentType });
     if (upload.error) throw new Error(`No se pudo subir la foto: ${upload.error.message}`);
     const created = await supabase.rpc("create_warehouse_order_v3", {
-      p_loaded: loadedDate, p_delivery: deliveryDate, p_photo_path: path, p_items: items, p_coverage_days: Number(coverageDays),
+      p_loaded: loadedDate, p_delivery: deliveryDate, p_photo_path: path, p_items: parsedOrder.items, p_coverage_days: Number(coverageDays),
     });
     if (created.error) {
       const cleanup = await supabase.storage.from("warehouse-orders").remove([path]);
-      const message = created.error.code === "PGRST202" || created.error.code === "42883"
-        ? "Falta aplicar supabase/pedidos-cobertura-importes.sql." : created.error.message;
+      const message = created.error.code === "PGRST202" || created.error.code === "42883" || created.error.code === "42703"
+        ? "Falta aplicar supabase/pedidos-sap-cierre.sql." : created.error.message;
       throw new Error(`No se pudo crear el pedido: ${message}${cleanup.error ? `; no se pudo retirar la foto: ${cleanup.error.message}` : ""}`);
     }
-    return NextResponse.json({ order_id: created.data, items });
+    return NextResponse.json({ order_id: created.data, items: parsedOrder.items, total_validated: parsedOrder.totalValidated });
   } catch (error) {
     console.error("Error en parse-warehouse-order:", error);
     const status = error instanceof GeminiClientError ? error.status : 500;

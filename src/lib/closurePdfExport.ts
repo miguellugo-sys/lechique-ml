@@ -6,6 +6,7 @@ import { capitalizeWaiterName, normalizeMatchKey } from "@/lib/waiterSync";
 import { getSingleSurname } from "@/lib/printTickets";
 import { formatTableDuration, readTableTimingsSummary } from "@/lib/tableTimings";
 import { waitForPrintImages } from "@/lib/waitForPrintImages";
+import { fetchWarehouseClosureCost, warehouseCostBudget } from "@/lib/warehouseClosureCost";
 import type { CancelledComanda, CashMesaRow, ShiftComanda } from "@/types/ops";
 
 function escapeHtml(raw: string): string {
@@ -98,13 +99,14 @@ export async function exportOfficialClosurePdf({
   fallbackComandas?: ShiftComanda[];
 }): Promise<void> {
   const targetDate = closure.date;
-  const [comandasRes, cashRes, darkLogo] = await Promise.all([
+  const [comandasRes, cashRes, darkLogo, warehouseCost] = await Promise.all([
     supabase.from("shift_comandas").select("*").limit(500),
     supabase
       .from("daily_cash_reports")
       .select("mesas_data, fecha, service_date")
       .limit(200),
     renderLogoAsDarkDataUrl(),
+    fetchWarehouseClosureCost(supabase, targetDate),
   ]);
   if (comandasRes.error) throw new Error(`No se pudieron cargar las comandas para el PDF: ${comandasRes.error.message}`);
   if (cashRes.error) throw new Error(`No se pudo cargar caja para el PDF: ${cashRes.error.message}`);
@@ -229,6 +231,8 @@ export async function exportOfficialClosurePdf({
 
   const ticketPromedio =
     closure.pax > 0 ? closure.total / closure.pax : 0;
+  const costBudget = warehouseCostBudget(warehouseCost, closure.pax);
+  const formatCost = (value: number | null) => value === null ? "Pendiente" : `$${value.toLocaleString("es-MX", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   const tablesRowsHtml =
     enriched.length === 0
@@ -492,6 +496,13 @@ export async function exportOfficialClosurePdf({
         <div class="kpi-label">Ticket Promedio</div>
         <div class="kpi-value">$${ticketPromedio.toFixed(2)}</div>
       </div>
+    </div>
+
+    <div class="staff-box">
+      <strong>Costo real de almacén (prorrateado):</strong> ${formatCost(warehouseCost.amount)}
+      · <strong>Presupuesto ($1,400 × PAX):</strong> ${formatCost(costBudget.budget)}
+      · <strong>Saldo:</strong> ${formatCost(costBudget.balance)}
+      ${warehouseCost.incompleteCount ? ` · ${warehouseCost.incompleteCount} pedido(s) con importe pendiente` : ""}
     </div>
 
     ${

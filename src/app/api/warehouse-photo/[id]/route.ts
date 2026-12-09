@@ -11,5 +11,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   if (!order.data) return new Response("Foto no disponible.", { status: 404 });
   const photo = await supabase.storage.from("warehouse-orders").download(order.data.photo_path);
   if (photo.error) return new Response("No se pudo cargar la foto.", { status: 404 });
-  return new Response(photo.data, { headers: { "Content-Type": photo.data.type || "application/octet-stream", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
+  const headers: Record<string, string> = { "Content-Type": photo.data.type || "application/octet-stream", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
+  if (order.data.photo_path.endsWith(".xlsx")) headers["Content-Disposition"] = 'attachment; filename="requisicion.xlsx"';
+  return new Response(photo.data, { headers });
 }

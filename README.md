@@ -167,6 +167,24 @@ si ya se había agregado la columna con valor cero, verifica esos precios
 históricos manualmente. Las notas parciales anteriores se conservan como notas,
 sin convertirlas automáticamente en cantidades.
 
+Para el lector SAP y el costo en Cierre, aplica después
+`supabase/pedidos-sap-cierre.sql` antes de desplegar. Pedidos acepta fotos y
+archivos Excel `.xlsx` de hasta 3 MB (no el formato antiguo `.xls`). La tabla
+Excel debe tener las columnas Material, Texto breve de material, UM, Precio,
+Segmentos, Columna1 o Cantidad y Total; se admite una tabla por archivo.
+Se validan los totales de las partidas y, cuando se detecta, **TOTAL DEL
+GASTO**; una discrepancia o un separador ambiguo impide la carga. Si no se
+detecta el total del documento se muestra un aviso y hay que revisar los
+importes. El OCR puede equivocarse: revisa los datos extraídos antes de usarlos.
+
+El costo en Cierre y en su PDF es el importe realmente recibido repartido entre
+los días de cobertura, comparado con $1,400 por PAX. Los centavos sobrantes se
+asignan a los primeros días para que la suma coincida exactamente con el
+surtido. Los cierres anteriores se recalculan con los datos actuales; un
+importe recibido incompleto se muestra como pendiente. Quien tenga acceso a
+Cierre o Histórico puede ver solo el costo agregado de pedidos archivados,
+sin acceder al detalle ni a sus archivos.
+
 Después de la migración de postres, aplica en orden
 `supabase/migrations/20261206030000_table_timers.sql` y
 `supabase/migrations/20261206040000_warehouse_orders.sql`. El pedido utiliza

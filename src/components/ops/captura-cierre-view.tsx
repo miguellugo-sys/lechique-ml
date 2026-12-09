@@ -25,6 +25,7 @@ import {
   type NormalizedClosure,
 } from "@/lib/closureNormalizer";
 import { compressEvidenceImage } from "@/lib/imageCompression";
+import { fetchWarehouseClosureCost, warehouseCostBudget, type WarehouseClosureCost } from "@/lib/warehouseClosureCost";
 import { summarizeTableTimings, type TableTimingsSummary } from "@/lib/tableTimings";
 import { useTableTimers, type TableTimer } from "@/components/ops/table-timers";
 import { TableTimingsSummaryView } from "@/components/ops/table-timings-summary";
@@ -223,6 +224,8 @@ export function CapturaCierreView({
   const [realtimeReloadKey, setRealtimeReloadKey] = useState(0);
   const [realtimeConflict, setRealtimeConflict] = useState(false);
   const [preparingPrint, setPreparingPrint] = useState(false);
+  const [warehouseCost, setWarehouseCost] = useState<{ date: string; value: WarehouseClosureCost | null; error: string | null } | null>(null);
+  const [warehouseRealtimeError, setWarehouseRealtimeError] = useState<string | null>(null);
   const logoDataUrl = "/logos/lechique.png";
   const [syncedPrintComandas, setPrintComandas] = useState<ShiftComanda[]>([]);
   const [detectedCancelled, setDetectedCancelled] = useState<CancelledComanda[]>([]);
@@ -247,6 +250,37 @@ export function CapturaCierreView({
   const comandasRef = useRef(comandas);
 
   useEffect(() => { comandasRef.current = comandas; }, [comandas]);
+
+  useEffect(() => {
+    let active = true;
+    let request = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    async function refreshCost() {
+      const current = ++request;
+      try {
+        const value = await fetchWarehouseClosureCost(supabase, closure.fecha);
+        if (active && current === request) setWarehouseCost({ date: closure.fecha, value, error: null });
+      } catch (error) {
+        if (active && current === request) setWarehouseCost({
+          date: closure.fecha, value: null, error: error instanceof Error ? error.message : "No se pudo consultar el costo de pedidos.",
+        });
+      }
+    }
+    const channel = supabase.channel("warehouse-closure-cost")
+      .on("broadcast", { event: "warehouse_cost_changed" }, () => {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => { if (active) void refreshCost(); }, 150);
+      })
+      .subscribe((status) => {
+        if (!active) return;
+        if (status === "SUBSCRIBED") { setWarehouseRealtimeError(null); void refreshCost(); }
+        else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+          setWarehouseRealtimeError("No se pudo conectar la actualización en vivo del costo de pedidos.");
+        }
+      });
+    void refreshCost();
+    return () => { active = false; if (timer) clearTimeout(timer); void supabase.removeChannel(channel); };
+  }, [closure.fecha, supabase]);
 
   useEffect(() => {
     let active = true;
@@ -1450,6 +1484,22 @@ export function CapturaCierreView({
             ${kpis.ticketPromedio.toFixed(2)}
           </p>
         </div>
+      </div>
+
+      <div className="rounded-2xl border border-[#E7E5DE] bg-white p-4 text-sm print:hidden">
+        <h3 className="font-semibold">Costo real de almacén</h3>
+        {warehouseRealtimeError && <p role="alert" className="text-red-700">{warehouseRealtimeError}</p>}
+        {warehouseCost?.date !== closure.fecha ? <p>Cargando costo de pedidos...</p>
+          : warehouseCost.error ? <p role="alert" className="text-red-700">{warehouseCost.error}</p>
+          : warehouseCost.value && (() => {
+            const cost = warehouseCost.value;
+            const budget = warehouseCostBudget(cost, Number(closure.comensales_pax) || 0);
+            return <>
+              <p>Recibido prorrateado: {cost.amount === null ? "Pendiente" : formatMoney(cost.amount)} · Presupuesto: {formatMoney(budget.budget)} ($1,400 × PAX)</p>
+              <p>Saldo: {budget.balance === null ? "Pendiente" : formatMoney(budget.balance)} · {cost.orderCount} pedido(s) con cobertura</p>
+              {cost.incompleteCount > 0 && <p className="text-amber-800">{cost.incompleteCount} pedido(s) tienen importes recibidos pendientes.</p>}
+            </>;
+          })()}
       </div>
 
       {/* Campos numéricos con controles - / + */}

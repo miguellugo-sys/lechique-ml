@@ -17,6 +17,7 @@ type Item = {
   id: string; order_id: string; product_name: string; requested_qty: number | null;
   unit: string; status: "PENDIENTE" | "ENTREGADO" | "SIN_EXISTENCIA" | "PARCIAL";
   partial_note: string | null; unit_price: number | null; line_total: number | null;
+  material_code: string | null; segment: string | null;
   received_qty: string | null; status_note: string | null;
   checked_by_name: string | null; checked_at: string | null;
 };
@@ -35,6 +36,7 @@ export function WarehouseOrdersView({ canEdit, isAdmin }: { canEdit: boolean; is
   const [deliveryDate, setDeliveryDate] = useState("");
   const [coverageDays, setCoverageDays] = useState("2");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [connectionError, setConnectionError] = useState("");
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
@@ -50,6 +52,8 @@ export function WarehouseOrdersView({ canEdit, isAdmin }: { canEdit: boolean; is
   const [qty, setQty] = useState("");
   const [unit, setUnit] = useState("");
   const [price, setPrice] = useState("");
+  const [materialCode, setMaterialCode] = useState("");
+  const [segment, setSegment] = useState("");
   const [partialItemId, setPartialItemId] = useState<string | null>(null);
   const [partialNote, setPartialNote] = useState("");
   const [partialQty, setPartialQty] = useState("");
@@ -126,20 +130,21 @@ export function WarehouseOrdersView({ canEdit, isAdmin }: { canEdit: boolean; is
   async function upload(file: File) {
     if (!loadedDate || !deliveryDate) { setError("Indica la fecha de carga y la fecha de surtido."); return; }
     if (!validDays(coverageDays)) { setError("Indica un número entero de días de cobertura mayor que cero."); return; }
-    setBusy(true); setError("");
+    setBusy(true); setError(""); setNotice("");
     try {
-      const compressed = await compressEvidenceImage(file);
+      const source = /\.xlsx$/i.test(file.name) ? file : await compressEvidenceImage(file);
       const form = new FormData();
-      form.set("image", compressed);
+      form.set("image", source);
       form.set("loaded_date", loadedDate);
       form.set("delivery_date", deliveryDate);
       form.set("coverage_days", coverageDays);
       const response = await fetch("/api/ai/parse-warehouse-order", { method: "POST", body: form });
-      const body = await response.json() as { error?: string };
-      if (!response.ok) throw new Error(body.error || "No se pudo procesar la foto.");
+      const body = await response.json() as { error?: string; total_validated?: boolean };
+      if (!response.ok) throw new Error(body.error || "No se pudo procesar el archivo.");
       await safeRefresh();
+      setNotice(body.total_validated ? "Pedido cargado; el total del documento coincide." : "Pedido cargado sin TOTAL DEL GASTO verificable. Revisa los importes.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo procesar la foto.");
+      setError(err instanceof Error ? err.message : "No se pudo procesar el archivo.");
     } finally { setBusy(false); }
   }
 
@@ -183,12 +188,12 @@ export function WarehouseOrdersView({ canEdit, isAdmin }: { canEdit: boolean; is
     if (unitPrice !== null && (!Number.isFinite(unitPrice) || unitPrice < 0)) { setError("Precio unitario inválido."); return; }
     setBusy(true); setError("");
     try {
-      const values = { product_name: name.trim(), requested_qty: quantity, unit: unit.trim(), unit_price: unitPrice };
+      const values = { product_name: name.trim(), requested_qty: quantity, unit: unit.trim(), unit_price: unitPrice, material_code: materialCode.trim() || null, segment: segment.trim() || null };
       const result = editing
         ? await supabase.from("warehouse_order_items").update(values).eq("id", editing).select("id").single()
         : await supabase.from("warehouse_order_items").insert({ ...values, order_id: orderId }).select("id").single();
       if (result.error) { setError(result.error.message); return; }
-      setEditing(null); setOrderId(""); setName(""); setQty(""); setUnit(""); setPrice(""); await safeRefresh();
+      setEditing(null); setOrderId(""); setName(""); setQty(""); setUnit(""); setPrice(""); setMaterialCode(""); setSegment(""); await safeRefresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo guardar el ingrediente.");
     } finally { setBusy(false); }
@@ -249,6 +254,11 @@ export function WarehouseOrdersView({ canEdit, isAdmin }: { canEdit: boolean; is
         <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" disabled={busy} className="sr-only"
           onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void upload(file); }} />
       </label>}
+      {canEdit && !archived && <label className={`${buttonClass} cursor-pointer border border-[#E7E5DE] bg-white`}>
+        Subir Excel (.xlsx)
+        <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={busy} className="sr-only"
+          onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void upload(file); }} />
+      </label>}
     </div>
     {isAdmin && <div className="flex flex-wrap gap-2">
       <button type="button" aria-pressed={!archived} onClick={() => setArchived(false)} className={`${buttonClass} ${!archived ? "bg-[#141413] text-white" : "border border-[#E7E5DE]"}`}>Activos</button>
@@ -260,6 +270,7 @@ export function WarehouseOrdersView({ canEdit, isAdmin }: { canEdit: boolean; is
       <label className="text-sm">Días de cobertura<input type="number" min="1" step="1" inputMode="numeric" required className={inputClass} value={coverageDays} onChange={(event) => setCoverageDays(event.target.value)} /></label>
     </div>}
     {(error || connectionError) && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{error || connectionError}</p>}
+    {notice && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{notice}</p>}
     {visibleOrders.length === 0 && <p className="rounded-xl bg-white p-4 text-sm">No hay pedidos {archived ? "archivados" : "activos"}.</p>}
     {visibleOrders.map((order) => <article key={order.id} className="space-y-3 rounded-2xl border border-[#E7E5DE] bg-white p-4">
       <div className="flex items-center justify-between gap-3">
@@ -270,8 +281,10 @@ export function WarehouseOrdersView({ canEdit, isAdmin }: { canEdit: boolean; is
           <p className="text-sm">Importe solicitado: {amount(order.order_total_amount)} · Recibido: {amount(order.delivered_total_amount)}</p>
           {order.notes && <p className="whitespace-pre-wrap text-sm">{order.notes}</p>}</div>
         {order.photo_path && <a href={`/api/warehouse-photo/${encodeURIComponent(order.id)}`} target="_blank" rel="noopener noreferrer" className="shrink-0">
+          {order.photo_path.endsWith(".xlsx") ? <span className="text-sm underline">Ver Excel</span> : <>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={`/api/warehouse-photo/${encodeURIComponent(order.id)}`} alt="Ampliar foto del pedido" className="h-16 w-16 rounded-lg object-cover" onError={() => setError("No se pudo cargar la foto del pedido.")} />
+          </>}
         </a>}
       </div>
       {canEdit && <div className="flex flex-wrap gap-2">
@@ -295,40 +308,42 @@ export function WarehouseOrdersView({ canEdit, isAdmin }: { canEdit: boolean; is
       {excelMode && <div className="overflow-x-auto">
         <table className="w-full min-w-[570px] border-collapse text-left text-sm">
           <thead><tr className="border-b border-[#E7E5DE] text-xs text-[#71717A]">
-            <th className="p-1">Insumo</th><th className="p-1">Solicitado</th><th className="p-1">Precio / importe</th><th className="p-1">Estado</th><th className="p-1">Recibido</th><th className="p-1">Nota</th>{canEdit && <th className="p-1">Acciones</th>}
+            <th className="p-1">Insumo</th><th className="p-1">Cant.</th><th className="p-1">Precio Unit.</th><th className="p-1">Total</th><th className="p-1">Surtido</th>
           </tr></thead>
           <tbody>{items.filter((item) => item.order_id === order.id).map((item) => <tr key={item.id} className="border-b border-[#E7E5DE]">
-            <td className="p-1">{item.product_name}</td>
-            <td className="p-1">{item.requested_qty ?? "—"} {item.unit}</td>
-            <td className="p-1">{amount(item.unit_price)} / {amount(item.line_total)}</td>
-            <td className="p-1">{item.status.replace("_", " ")}</td>
-            <td className="p-1">{canEdit ? <input aria-label={`Cantidad recibida de ${item.product_name}`} inputMode="decimal" disabled={busy}
+            <td className="p-1">{item.product_name}<span className="block text-xs text-[#71717A]">{[item.material_code, item.segment, item.unit].filter(Boolean).join(" · ")}</span></td>
+            <td className="p-1">{item.requested_qty ?? "—"}</td>
+            <td className="p-1">{amount(item.unit_price)}</td>
+            <td className="p-1">{amount(item.line_total)}</td>
+            <td className="p-1"><span className="block text-xs text-[#71717A]">{item.status.replace("_", " ")}</span>
+            {canEdit ? <input aria-label={`Cantidad recibida de ${item.product_name}`} inputMode="decimal" disabled={busy} placeholder="Cantidad recibida"
               className="min-h-10 w-full min-w-24 rounded-md border border-[#E7E5DE] px-2 text-base"
               value={excelQuantities[item.id] ?? item.received_qty ?? ""}
               onChange={(event) => setExcelQuantities((current) => ({ ...current, [item.id]: event.target.value }))} />
-              : item.received_qty ?? "—"}</td>
-            <td className="p-1">{canEdit ? <input aria-label={`Nota de ${item.product_name}`} maxLength={240} disabled={busy}
+              : item.received_qty && <span className="block">{item.received_qty} {item.unit}</span>}
+            {canEdit ? <input aria-label={`Nota de ${item.product_name}`} placeholder="Nota" maxLength={240} disabled={busy}
               className="min-h-10 w-full min-w-32 rounded-md border border-[#E7E5DE] px-2 text-base"
               value={excelNotes[item.id] ?? item.status_note ?? ""}
               onChange={(event) => setExcelNotes((current) => ({ ...current, [item.id]: event.target.value }))} />
-              : item.status_note || "—"}</td>
-            {canEdit && <td className="p-1"><div className="flex gap-1">
+              : item.status_note && <span className="block">{item.status_note}</span>}
+            {canEdit && <div className="flex gap-1">
               <button type="button" aria-label={`Surtido completo: ${item.product_name}`} title="Surtido completo" disabled={busy || item.status === "ENTREGADO"} onClick={() => void mark(item, "ENTREGADO")} className="min-h-10 min-w-10 rounded-md bg-emerald-600 text-white disabled:opacity-50">✓</button>
               <button type="button" aria-label={`No surtido: ${item.product_name}`} title="No surtido" disabled={busy} onClick={() => void mark(item, "SIN_EXISTENCIA", excelNotes[item.id] ?? item.status_note ?? "")} className="min-h-10 min-w-10 rounded-md bg-[#E11D48] text-white disabled:opacity-50">✕</button>
               <button type="button" disabled={busy} onClick={() => void mark(item, "PARCIAL", excelNotes[item.id] ?? item.status_note ?? "", excelQuantities[item.id] ?? item.received_qty ?? "")} className="min-h-10 rounded-md bg-amber-500 px-2 text-xs font-semibold text-white disabled:opacity-50">Parcial</button>
-            </div></td>}
+            </div>}</td>
           </tr>)}</tbody>
         </table>
       </div>}
       {!excelMode && items.filter((item) => item.order_id === order.id).map((item) => <div key={item.id} className="space-y-2 border-t border-[#E7E5DE] pt-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0"><p className="break-words font-semibold">{item.product_name} · {item.requested_qty ?? "—"} {item.unit}</p>
+            {(item.material_code || item.segment) && <p className="text-xs text-[#71717A]">{[item.material_code, item.segment].filter(Boolean).join(" · ")}</p>}
             <p className="text-sm">Precio unitario: {amount(item.unit_price)} · Importe: {amount(item.line_total)}</p>
             <p className="text-xs text-[#71717A]">{item.status.replace("_", " ")}{item.checked_by_name ? ` · ${item.checked_by_name}` : ""}{item.checked_at ? ` · ${formatCancunDateTime(item.checked_at)}` : ""}</p>
             {item.status === "PARCIAL" && <p className="text-xs text-amber-800">Cantidad recibida: {item.received_qty ?? "Pendiente"}</p>}
             {(item.status === "PARCIAL" || item.status === "SIN_EXISTENCIA") && item.status_note && <p className="text-xs text-amber-800">Nota: {item.status_note}</p>}</div>
           {canEdit && <div className="flex gap-1">
-            <button type="button" disabled={busy} className={buttonClass} onClick={() => { setEditing(item.id); setOrderId(item.order_id); setName(item.product_name); setQty(item.requested_qty?.toString() ?? ""); setUnit(item.unit); setPrice(item.unit_price?.toString() ?? ""); }}>Editar</button>
+            <button type="button" disabled={busy} className={buttonClass} onClick={() => { setEditing(item.id); setOrderId(item.order_id); setName(item.product_name); setQty(item.requested_qty?.toString() ?? ""); setUnit(item.unit); setPrice(item.unit_price?.toString() ?? ""); setMaterialCode(item.material_code ?? ""); setSegment(item.segment ?? ""); }}>Editar</button>
             <button type="button" disabled={busy} className={`${buttonClass} text-[#E11D48]`} onClick={() => void removeItem(item)}>Eliminar</button>
           </div>}
         </div>
@@ -345,6 +360,8 @@ export function WarehouseOrdersView({ canEdit, isAdmin }: { canEdit: boolean; is
         </form>}
         {canEdit && orderId === order.id && editing === item.id && <form onSubmit={saveItem} className="space-y-2 rounded-xl bg-[#F6F5F0] p-3">
           <label className="block text-sm">Insumo<input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} required /></label>
+          <div className="grid grid-cols-2 gap-2"><label className="text-sm">Material<input className={inputClass} value={materialCode} onChange={(e) => setMaterialCode(e.target.value)} /></label>
+            <label className="text-sm">Segmento<input className={inputClass} value={segment} onChange={(e) => setSegment(e.target.value)} /></label></div>
           <div className="grid grid-cols-2 gap-2"><label className="text-sm">Cantidad<input className={inputClass} type="number" step="any" min="0" value={qty} onChange={(e) => setQty(e.target.value)} /></label>
             <label className="text-sm">Unidad<input className={inputClass} value={unit} onChange={(e) => setUnit(e.target.value)} /></label></div>
           <label className="block text-sm">Precio unitario<input className={inputClass} type="number" step="0.01" min="0" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} /></label>
@@ -352,9 +369,11 @@ export function WarehouseOrdersView({ canEdit, isAdmin }: { canEdit: boolean; is
             <button type="button" disabled={busy} className={buttonClass} onClick={() => { setEditing(null); setOrderId(""); }}>Cancelar</button></div>
         </form>}
       </div>)}
-      {canEdit && <button type="button" disabled={busy} className={`${buttonClass} text-[#E11D48]`} onClick={() => { setEditing(null); setOrderId(order.id); setName(""); setQty(""); setUnit(""); setPrice(""); }}>+ Agregar insumo</button>}
+      {canEdit && <button type="button" disabled={busy} className={`${buttonClass} text-[#E11D48]`} onClick={() => { setEditing(null); setOrderId(order.id); setName(""); setQty(""); setUnit(""); setPrice(""); setMaterialCode(""); setSegment(""); }}>+ Agregar insumo</button>}
       {canEdit && orderId === order.id && !editing && <form onSubmit={saveItem} className="space-y-2 rounded-xl bg-[#F6F5F0] p-3">
         <label className="block text-sm">Insumo<input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} required /></label>
+        <div className="grid grid-cols-2 gap-2"><label className="text-sm">Material<input className={inputClass} value={materialCode} onChange={(e) => setMaterialCode(e.target.value)} /></label>
+          <label className="text-sm">Segmento<input className={inputClass} value={segment} onChange={(e) => setSegment(e.target.value)} /></label></div>
         <div className="grid grid-cols-2 gap-2"><label className="text-sm">Cantidad<input className={inputClass} type="number" step="any" min="0" value={qty} onChange={(e) => setQty(e.target.value)} /></label>
           <label className="text-sm">Unidad<input className={inputClass} value={unit} onChange={(e) => setUnit(e.target.value)} /></label></div>
         <label className="block text-sm">Precio unitario<input className={inputClass} type="number" step="0.01" min="0" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} /></label>

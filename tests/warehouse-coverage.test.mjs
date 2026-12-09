@@ -10,8 +10,12 @@ test("cobertura e importes se mantienen al modificar pedidos e insumos", async (
       create role anon;
       create role authenticated;
       create schema auth;
+      create schema realtime;
       create function auth.uid() returns uuid language sql as $$ select '00000000-0000-0000-0000-000000000001'::uuid $$;
-      create function public.has_module_access(text, text) returns boolean language sql as $$ select true $$;
+      create function public.has_module_access(text, text) returns boolean language sql as $$ select current_setting('test.allowed', true) is distinct from 'no' $$;
+      create function realtime.send(jsonb,text,text,boolean) returns void language sql as $$ select $$;
+      create table profiles(id uuid, role text);
+      insert into profiles values ('00000000-0000-0000-0000-000000000001', 'admin');
       create table warehouse_orders (
         id uuid primary key default gen_random_uuid(), order_date date not null, loaded_date date not null,
         delivery_date date, photo_path text not null, created_by uuid
@@ -84,6 +88,33 @@ test("cobertura e importes se mantienen al modificar pedidos e insumos", async (
     await db.query("update warehouse_orders set delivery_date=(now() at time zone 'America/Cancun')::date + 1 where id=$1", [id]);
     assert.equal((await first("select archived_at from warehouse_orders where id=$1", [id])).archived_at, null);
     await assert.rejects(() => db.query("update warehouse_orders set coverage_days=0 where id=$1", [id]));
+
+    const sapMigration = await readFile(new URL("../supabase/pedidos-sap-cierre.sql", import.meta.url), "utf8");
+    await db.exec(sapMigration);
+    await db.exec(sapMigration);
+    const sap = await first(`select create_warehouse_order_v3(
+      '2027-12-30','2027-12-31','00000000-0000-0000-0000-000000000001/photo.xlsx',
+      '[{"product_name":"Aceite","material_code":"X200042300","segment":"Abarrotes","requested_qty":"1","unit_price":"3.01","line_total":"3.01","unit":"PI"}]',2) as id`);
+    const sapItem = await first("select material_code, segment, unit_price, line_total from warehouse_order_items where order_id=$1", [sap.id]);
+    assert.deepEqual(sapItem, { material_code: "X200042300", segment: "Abarrotes", unit_price: "3.01", line_total: "3.01" });
+    await db.query("update warehouse_order_items set status='ENTREGADO' where order_id=$1", [sap.id]);
+    let firstDay = await first("select get_warehouse_closure_cost('2027-12-31') as cost");
+    let nextDay = await first("select get_warehouse_closure_cost('2028-01-01') as cost");
+    assert.equal(firstDay.cost.amount, 1.51);
+    assert.equal(nextDay.cost.amount, 1.5);
+    await db.query("update warehouse_order_items set status='PARCIAL',received_qty='0.5' where order_id=$1", [sap.id]);
+    firstDay = await first("select get_warehouse_closure_cost('2027-12-31') as cost");
+    nextDay = await first("select get_warehouse_closure_cost('2028-01-01') as cost");
+    assert.equal(firstDay.cost.amount + nextDay.cost.amount, 1.51);
+    await db.query("update warehouse_order_items set received_qty=null where order_id=$1", [sap.id]);
+    assert.equal((await first("select get_warehouse_closure_cost('2027-12-31') as cost")).cost.amount, null);
+    await db.query("update warehouse_order_items set status='SIN_EXISTENCIA' where order_id=$1", [sap.id]);
+    assert.equal((await first("select get_warehouse_closure_cost('2027-12-31') as cost")).cost.amount, 0);
+    await assert.rejects(() => db.exec(`select create_warehouse_order_v3(
+      '2027-12-30','2027-12-31','00000000-0000-0000-0000-000000000001/x',
+      '[{"product_name":"Aceite","requested_qty":"1","unit_price":"3.01","line_total":"4"}]',2)`));
+    await db.exec("set test.allowed = 'no'");
+    await assert.rejects(() => db.exec("select get_warehouse_closure_cost('2027-12-31')"));
   } finally {
     await db.close();
   }
