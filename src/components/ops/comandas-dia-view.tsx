@@ -30,6 +30,7 @@ import {
   resolveDishChangesForReservation,
   sanitizeAllergyList,
   sanitizeAllergyText,
+  sanitizeCelebrationText,
   type ResolvedChangesOutput,
 } from "@/lib/allergyResolver";
 import {
@@ -86,6 +87,198 @@ interface ComandasDiaViewProps {
     cambios_aplicados: number;
   } | null>;
 }
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function resolveCleanTicketSurname(rawGuestName: string): string {
+  const withoutNumbers = (rawGuestName || "")
+    .replace(/\b(?:mesa|hab|habitacion|habitación)\s*\d+\b/gi, " ")
+    .replace(/\b\d+\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const candidate = getSingleSurname(withoutNumbers || rawGuestName).trim();
+  if (candidate && !/^\d+$/.test(candidate)) {
+    return candidate.toUpperCase();
+  }
+  const tokens = withoutNumbers
+    .split(" ")
+    .map((t) => t.trim())
+    .filter((t) => t.length > 0 && !/^\d+$/.test(t));
+  return (tokens[tokens.length - 1] || "RESERVA").toUpperCase();
+}
+
+const PORTRAIT_TICKET_PRINT_CSS = `
+  @page {
+    size: letter portrait;
+    margin: 5mm 6mm;
+  }
+  * {
+    box-sizing: border-box;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #ffffff;
+    color: #000000;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  }
+  .print-sheet {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, 58mm);
+    justify-content: center;
+    gap: 5mm;
+    page-break-after: always;
+    break-after: page;
+  }
+  .print-sheet:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+  .ticket {
+    width: 58mm;
+    min-height: 264mm;
+    max-height: 268mm;
+    border: 1px solid #000000;
+    padding: 1.8mm;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    overflow: hidden;
+    background: #ffffff;
+  }
+  .ticket-header {
+    border-bottom: 1px solid #000000;
+    padding-bottom: 1.2mm;
+    margin-bottom: 1mm;
+  }
+  .ticket-brand {
+    display: flex;
+    justify-content: space-between;
+    font-size: 7.2pt;
+    font-weight: 700;
+    line-height: 1.15;
+  }
+  .ticket-guest-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 2mm;
+    margin-top: 0.6mm;
+  }
+  .ticket-surname {
+    font-size: 11.5pt;
+    font-weight: 800;
+    text-transform: uppercase;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ticket-hour {
+    font-size: 8.5pt;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .ticket-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 6.8pt;
+    margin-top: 0.6mm;
+    gap: 1mm;
+  }
+  .ticket-waiter {
+    max-width: 22mm;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  table.courses {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font-size: 6.3pt;
+    line-height: 1.12;
+  }
+  table.courses th {
+    border-bottom: 1px solid #000000;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 5.8pt;
+    font-weight: 700;
+    text-transform: uppercase;
+    padding: 1px 1.5px;
+  }
+  table.courses td {
+    padding: 1.1px 1.5px;
+    border-bottom: 0.5px solid #d4d4d8;
+    vertical-align: middle;
+  }
+  tr.sec-row td {
+    background: #18181b;
+    color: #ffffff;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 5.8pt;
+    font-weight: 700;
+    text-align: center;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    padding: 1.2px 2px;
+    border-bottom: 0.8px solid #000000;
+  }
+  tr.has-change td.col-dish,
+  tr.has-change td.col-change {
+    background: #f4f4f5;
+  }
+  td.col-dish {
+    width: 52%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  td.col-change {
+    width: 30%;
+    font-weight: 700;
+    word-break: break-word;
+  }
+  td.col-box {
+    width: 9%;
+    border-left: 0.5px solid #a1a1aa;
+    text-align: center;
+  }
+  .ticket-obs {
+    border-top: 1px solid #000000;
+    padding-top: 1.2mm;
+    margin-top: 1mm;
+    min-height: 28mm;
+    font-size: 7.2pt;
+  }
+  .ticket-obs-title {
+    font-weight: 700;
+    font-size: 6.8pt;
+    margin: 0 0 0.8mm 0;
+  }
+  .ticket-obs-text {
+    font-weight: 700;
+    font-size: 8.2pt;
+    line-height: 1.18;
+    margin: 0 0 1mm 0;
+    word-break: break-word;
+  }
+  .obs-line {
+    border-bottom: 0.6px solid #d4d4d8;
+    height: 5.2mm;
+  }
+`;
 
 export function ComandasDiaView({
   profile,
@@ -222,6 +415,199 @@ export function ComandasDiaView({
     return Array.from(map.entries());
   }, [activeMenu]);
 
+  function openPortraitPrintDocument(title: string, bodyHtml: string) {
+    const win = window.open("", "_blank", "width=900,height=1100");
+    if (!win) {
+      window.print();
+      return;
+    }
+    win.document.open();
+    win.document.write(`<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(title)}</title>
+  <style>${PORTRAIT_TICKET_PRINT_CSS}</style>
+</head>
+<body>
+  ${bodyHtml}
+  <script>
+    window.addEventListener("load", function () {
+      setTimeout(function () {
+        window.focus();
+        window.print();
+      }, 180);
+    });
+  </script>
+</body>
+</html>`);
+    win.document.close();
+  }
+
+  function handlePrintBlank3Portrait() {
+    const headerTitle =
+      activeEventMenu && useEventMenu
+        ? activeEventMenu.event_name
+        : `Le Chique (${formattedShortDate})`;
+
+    const rowsHtml = groupedMenuSections
+      .map(([secName, dishes]) => {
+        const secRow = `<tr class="sec-row"><td colspan="4">${escapeHtml(secName)}</td></tr>`;
+        const dishRows = dishes
+          .map(
+            (d) => `<tr>
+              <td class="col-dish">${escapeHtml(d.platillo)}</td>
+              <td class="col-change"></td>
+              <td class="col-box"></td>
+              <td class="col-box"></td>
+            </tr>`
+          )
+          .join("");
+        return secRow + dishRows;
+      })
+      .join("");
+
+    const ticketsHtml = [1, 2, 3]
+      .map(
+        (slot) => `<div class="ticket">
+          <div>
+            <div class="ticket-header">
+              <div class="ticket-brand">
+                <span>${escapeHtml(headerTitle)}</span>
+                <span>#${slot}</span>
+              </div>
+              <div class="ticket-guest-row">
+                <span class="ticket-surname">____________</span>
+                <span class="ticket-hour">_____</span>
+              </div>
+              <div class="ticket-meta">
+                <span>PAX: __</span>
+                <span>MESA: ___</span>
+                <span>MES: ______</span>
+              </div>
+            </div>
+            <table class="courses">
+              <thead>
+                <tr>
+                  <th style="width:52%;text-align:left;">CURSO</th>
+                  <th style="width:30%;text-align:left;">CAMBIO</th>
+                  <th style="width:9%;text-align:center;">TR</th>
+                  <th style="width:9%;text-align:center;">SA</th>
+                </tr>
+              </thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+          <div class="ticket-obs">
+            <p class="ticket-obs-title">OBSERVACIONES:</p>
+            <div class="obs-line"></div>
+            <div class="obs-line"></div>
+            <div class="obs-line"></div>
+            <div class="obs-line"></div>
+          </div>
+        </div>`
+      )
+      .join("");
+
+    openPortraitPrintDocument(
+      `Comandas_Blanco_${formattedShortDate}`,
+      `<div class="print-sheet">${ticketsHtml}</div>`
+    );
+  }
+
+  function handlePrintTurno3Portrait() {
+    const headerTitle =
+      activeEventMenu && useEventMenu
+        ? `${activeEventMenu.event_name} (${formattedShortDate})`
+        : `Le Chique (${formattedShortDate})`;
+
+    const pages = chunkComandasBy3(effectiveComandas);
+    const sheetsHtml = pages
+      .map((group) => {
+        const cards = group
+          .map((c) => {
+            const surname = resolveCleanTicketSurname(c.huesped);
+            const waiterLabel =
+              c.mesero?.trim() ||
+              c.dessert_board?.server_name?.trim() ||
+              "______";
+            const obsLines = buildTicketObservations(c);
+
+            const rowsHtml = groupedMenuSections
+              .map(([secName, dishes]) => {
+                const secRow = `<tr class="sec-row"><td colspan="4">${escapeHtml(secName)}</td></tr>`;
+                const dishRows = dishes
+                  .map((d) => {
+                    const rawChange = getDishChangeLabel(c, d);
+                    const formattedChange = rawChange
+                      ? rawChange.startsWith("*")
+                        ? rawChange
+                        : `* ${rawChange}`
+                      : "";
+                    return `<tr class="${formattedChange ? "has-change" : ""}">
+                      <td class="col-dish">${escapeHtml(d.platillo)}</td>
+                      <td class="col-change">${escapeHtml(formattedChange)}</td>
+                      <td class="col-box"></td>
+                      <td class="col-box"></td>
+                    </tr>`;
+                  })
+                  .join("");
+                return secRow + dishRows;
+              })
+              .join("");
+
+            return `<div class="ticket">
+              <div>
+                <div class="ticket-header">
+                  <div class="ticket-brand">
+                    <span>${escapeHtml(headerTitle)}</span>
+                  </div>
+                  <div class="ticket-guest-row">
+                    <span class="ticket-surname">${escapeHtml(surname)}</span>
+                    <span class="ticket-hour">${escapeHtml(c.hora || "20:00")}</span>
+                  </div>
+                  <div class="ticket-meta">
+                    <span>PAX: <b>${Number(c.pax) || 1}</b></span>
+                    <span>MESA: ___</span>
+                    <span class="ticket-waiter">MES: ${escapeHtml(waiterLabel)}</span>
+                  </div>
+                </div>
+                <table class="courses">
+                  <thead>
+                    <tr>
+                      <th style="width:52%;text-align:left;">CURSO</th>
+                      <th style="width:30%;text-align:left;">CAMBIO</th>
+                      <th style="width:9%;text-align:center;">TR</th>
+                      <th style="width:9%;text-align:center;">SA</th>
+                    </tr>
+                  </thead>
+                  <tbody>${rowsHtml}</tbody>
+                </table>
+              </div>
+              <div class="ticket-obs">
+                <p class="ticket-obs-title">OBSERVACIONES:</p>
+                ${obsLines.length > 0
+                ? `<p class="ticket-obs-text">${escapeHtml(obsLines.join(" / "))}</p>`
+                : ""
+              }
+                <div class="obs-line"></div>
+                <div class="obs-line"></div>
+                <div class="obs-line"></div>
+              </div>
+            </div>`;
+          })
+          .join("");
+
+        return `<div class="print-sheet">${cards}</div>`;
+      })
+      .join("");
+
+    openPortraitPrintDocument(
+      `Comandas_Le_Chique_${formattedShortDate}`,
+      sheetsHtml
+    );
+  }
+
   function toggleTemplateChip(comanda: ShiftComanda, tpl: AllergyTemplate) {
     const draft = getDraft(comanda);
     const label = (tpl.keyword || tpl.alergia_limpia || "").trim();
@@ -286,30 +672,94 @@ export function ComandasDiaView({
     return pages;
   }
 
+  const effectiveComandas = useMemo(
+    () =>
+      comandas.map((c) => {
+        const edit = draftEdits[c.id];
+        if (!edit) return c;
+        return {
+          ...c,
+          ...edit,
+          pax: Math.max(1, Number(edit.pax ?? c.pax) || 1),
+          sustituciones: {
+            ...(c.sustituciones ?? {}),
+            ...(edit.sustituciones ?? {}),
+          },
+        };
+      }),
+    [comandas, draftEdits]
+  );
+
   const resolvedByComandaId = useMemo(() => {
     const map = new Map<string, ResolvedChangesOutput>();
-    for (const c of comandas) {
+    for (const c of effectiveComandas) {
       map.set(c.id, resolveDishChangesForReservation(c, allergyTemplates, activeMenu));
     }
     return map;
-  }, [activeMenu, allergyTemplates, comandas]);
+  }, [activeMenu, allergyTemplates, effectiveComandas]);
 
   function getDishChangeLabel(
     comanda: ShiftComanda,
     dish: MenuItem
   ): string | null {
+    const editSubs = draftEdits[comanda.id]?.sustituciones;
+    if (
+      editSubs &&
+      Object.prototype.hasOwnProperty.call(editSubs, dish.id)
+    ) {
+      const explicitVal = editSubs[dish.id]?.trim() ?? "";
+      return explicitVal || null;
+    }
     const resolved = resolvedByComandaId.get(comanda.id);
     if (resolved?.byDishId[dish.id]) {
       return resolved.byDishId[dish.id];
     }
-    const direct = (comanda.sustituciones ?? {})[dish.id]?.trim();
+    const direct =
+      (comanda.sustituciones ?? {})[dish.id]?.trim() ||
+      (comanda.sustituciones ?? {})[dish.platillo]?.trim();
     if (direct) return direct;
     return null;
   }
 
+  function buildTicketObservations(c: ShiftComanda): string[] {
+    const cleanAlList = sanitizeAllergyList(c.alergias_limpias);
+    const gpAllergies = (c.guest_profiles ?? [])
+      .map((gp) => sanitizeAllergyText(gp.allergy))
+      .filter(Boolean);
+
+    const combinedAllergies: string[] = [];
+    const addAllergyToken = (token: string) => {
+      const trimmed = token.trim();
+      if (!trimmed) return;
+      const norm = trimmed.toLowerCase();
+      const stripQty = norm.replace(/^\d+\s+/, "");
+      const alreadyCovered = combinedAllergies.some((existing) => {
+        const exNorm = existing.toLowerCase();
+        const exStrip = exNorm.replace(/^\d+\s+/, "");
+        return exNorm === norm || exStrip === stripQty;
+      });
+      if (!alreadyCovered) {
+        combinedAllergies.push(trimmed);
+      }
+    };
+
+    for (const item of cleanAlList) addAllergyToken(item);
+    for (const item of gpAllergies) addAllergyToken(item);
+
+    const lines: string[] = [];
+    if (combinedAllergies.length > 0) {
+      lines.push(combinedAllergies.join(" / "));
+    }
+    const celeb = sanitizeCelebrationText(c.celebraciones);
+    if (celeb) {
+      lines.push(celeb);
+    }
+    return lines;
+  }
+
   const totalPaxSelected = useMemo(
-    () => comandas.reduce((acc, c) => acc + (c.pax || 0), 0),
-    [comandas]
+    () => effectiveComandas.reduce((acc, c) => acc + (c.pax || 0), 0),
+    [effectiveComandas]
   );
 
   const bentoStats = useMemo(() => {
@@ -399,7 +849,7 @@ export function ComandasDiaView({
     const celebrationMap = new Map<string, number>();
     const turnoSet = new Set<string>();
 
-    for (const c of comandas) {
+    for (const c of effectiveComandas) {
       turnoSet.add(TURNO_LABELS[c.turno]);
       const h = (c.hora || "20:00").trim();
       const w = waveMap.get(h) ?? { mesas: 0, pax: 0 };
@@ -418,14 +868,7 @@ export function ComandasDiaView({
       );
       const alList = sanitizeAllergyList(c.alergias_limpias);
 
-      if (gps.length > 0) {
-        allergyPaxCount += Math.min(c.pax || 0, gps.length);
-        for (const gp of gps) {
-          const label = sanitizeAllergyText(gp.allergy);
-          if (!label) continue;
-          allergyMap.set(label, (allergyMap.get(label) ?? 0) + 1);
-        }
-      } else if (alList.length > 0) {
+      if (alList.length > 0) {
         let tableRestricted = 0;
         for (const al of alList) {
           const m = al.match(/^(\d+)\s+(.+)$/);
@@ -434,10 +877,17 @@ export function ComandasDiaView({
           tableRestricted += count;
           allergyMap.set(cleanLabel, (allergyMap.get(cleanLabel) ?? 0) + count);
         }
-        allergyPaxCount += Math.min(c.pax || 0, tableRestricted);
+        allergyPaxCount += Math.min(c.pax || 0, Math.max(tableRestricted, gps.length));
+      } else if (gps.length > 0) {
+        allergyPaxCount += Math.min(c.pax || 0, gps.length);
+        for (const gp of gps) {
+          const label = sanitizeAllergyText(gp.allergy);
+          if (!label) continue;
+          allergyMap.set(label, (allergyMap.get(label) ?? 0) + 1);
+        }
       }
 
-      const celeb = (c.celebraciones ?? "").trim();
+      const celeb = sanitizeCelebrationText(c.celebraciones);
       if (celeb) {
         totalCelebrations += 1;
         celebrationMap.set(celeb, (celebrationMap.get(celeb) ?? 0) + 1);
@@ -455,9 +905,8 @@ export function ComandasDiaView({
     const kitchenConsolidation = activeMenu
       .map((dish) => {
         const counts = new Map<string, number>();
-        for (const c of comandas) {
-          const label =
-            resolvedByComandaId.get(c.id)?.byDishId[dish.id]?.trim() || "";
+        for (const c of effectiveComandas) {
+          const label = getDishChangeLabel(c, dish)?.trim() || "";
           if (label) {
             counts.set(label, (counts.get(label) ?? 0) + 1);
           }
@@ -479,7 +928,7 @@ export function ComandasDiaView({
 
     return {
       totalPax: totalPaxSelected,
-      totalMesas: comandas.length,
+      totalMesas: effectiveComandas.length,
       standardPaxCount,
       allergyPaxCount,
       totalCelebrations,
@@ -492,7 +941,7 @@ export function ComandasDiaView({
       preferenteTables,
       turnoLabel,
     };
-  }, [activeMenu, comandas, resolvedByComandaId, totalPaxSelected]);
+  }, [activeMenu, draftEdits, effectiveComandas, resolvedByComandaId, totalPaxSelected]);
 
   async function handleCopyBriefingWhatsapp() {
     const menuLabel =
@@ -513,25 +962,23 @@ export function ComandasDiaView({
       ...(briefingSummary.kitchenConsolidation.length === 0
         ? ["• 0 modificaciones de cocina para este turno"]
         : briefingSummary.kitchenConsolidation.map(
-            (k) =>
-              `• #${k.orden} ${k.platillo}: ${k.changes
-                .map((c) => `${c.qty}x ${c.text}`)
-                .join(" · ")}`
-          )),
+          (k) =>
+            `• #${k.orden} ${k.platillo}: ${k.changes
+              .map((c) => `${c.qty}x ${c.text}`)
+              .join(" · ")}`
+        )),
       "",
-      `*Alergias (${briefingSummary.allergyPaxCount} PAX):* ${
-        briefingSummary.allergyTotals.length === 0
-          ? "Sin alergias"
-          : briefingSummary.allergyTotals
-              .map(([label, qty]) => `${label}: ${qty} PAX`)
-              .join(" | ")
+      `*Alergias (${briefingSummary.allergyPaxCount} PAX):* ${briefingSummary.allergyTotals.length === 0
+        ? "Sin alergias"
+        : briefingSummary.allergyTotals
+          .map(([label, qty]) => `${label}: ${qty} PAX`)
+          .join(" | ")
       }`,
-      `*Pastelería / Celebraciones (${briefingSummary.totalCelebrations}):* ${
-        briefingSummary.celebrationTotals.length === 0
-          ? "Sin celebraciones"
-          : briefingSummary.celebrationTotals
-              .map(([label, qty]) => `${label}: ${qty}`)
-              .join(" | ")
+      `*Pastelería / Celebraciones (${briefingSummary.totalCelebrations}):* ${briefingSummary.celebrationTotals.length === 0
+        ? "Sin celebraciones"
+        : briefingSummary.celebrationTotals
+          .map(([label, qty]) => `${label}: ${qty}`)
+          .join(" | ")
       }`,
     ];
 
@@ -671,11 +1118,10 @@ export function ComandasDiaView({
                   key={day.fecha}
                   type="button"
                   onClick={() => onFechaChange(day.fecha)}
-                  className={`rounded-2xl border px-4 py-3 text-left transition-all cursor-pointer space-y-1.5 ${
-                    fecha === day.fecha
-                      ? "border-[#18181B] bg-[#18181B] text-white"
-                      : "border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] hover:border-[#18181B]/40"
-                  }`}
+                  className={`rounded-2xl border px-4 py-3 text-left transition-all cursor-pointer space-y-1.5 ${fecha === day.fecha
+                    ? "border-[#18181B] bg-[#18181B] text-white"
+                    : "border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] hover:border-[#18181B]/40"
+                    }`}
                 >
                   <div className="flex items-center justify-between font-mono text-xs font-semibold">
                     <span>{day.fecha}</span>
@@ -871,11 +1317,10 @@ export function ComandasDiaView({
                 key={f.key}
                 type="button"
                 onClick={() => setFilterTab(f.key)}
-                className={`rounded-full px-3 py-1 font-mono text-[10px] uppercase tracking-wider transition-all cursor-pointer ${
-                  filterTab === f.key
-                    ? "bg-[#11131A] text-white font-semibold"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
+                className={`rounded-full px-3 py-1 font-mono text-[10px] uppercase tracking-wider transition-all cursor-pointer ${filterTab === f.key
+                  ? "bg-[#11131A] text-white font-semibold"
+                  : "text-slate-600 hover:text-slate-900"
+                  }`}
               >
                 {f.label}
               </button>
@@ -899,11 +1344,10 @@ export function ComandasDiaView({
           <button
             type="button"
             onClick={() => setViewMode("cards")}
-            className={`rounded-full px-3 py-1 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-all ${
-              viewMode === "cards"
-                ? "bg-[#11131A] text-white font-semibold"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
+            className={`rounded-full px-3 py-1 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-all ${viewMode === "cards"
+              ? "bg-[#11131A] text-white font-semibold"
+              : "text-slate-600 hover:text-slate-900"
+              }`}
           >
             <LayoutGrid className="h-3 w-3" />
             <span>Acordeón</span>
@@ -911,11 +1355,10 @@ export function ComandasDiaView({
           <button
             type="button"
             onClick={() => setViewMode("table")}
-            className={`rounded-full px-3 py-1 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-all ${
-              viewMode === "table"
-                ? "bg-[#11131A] text-white font-semibold"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
+            className={`rounded-full px-3 py-1 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-all ${viewMode === "table"
+              ? "bg-[#11131A] text-white font-semibold"
+              : "text-slate-600 hover:text-slate-900"
+              }`}
           >
             <List className="h-3 w-3" />
             <span>Tabla</span>
@@ -955,8 +1398,8 @@ export function ComandasDiaView({
                 );
                 const modCount = Object.values(
                   resolvedByComandaId.get(c.id)?.byDishId ??
-                    c.sustituciones ??
-                    {}
+                  c.sustituciones ??
+                  {}
                 ).filter(
                   (v) => typeof v === "string" && v.trim().length > 0
                 ).length;
@@ -1035,9 +1478,8 @@ export function ComandasDiaView({
                   </span>
                   <div className="flex-1 h-px bg-slate-200 group-hover:bg-slate-300 transition-colors" />
                   <ChevronDown
-                    className={`h-4 w-4 text-slate-400 transition-transform ${
-                      isWaveCollapsed ? "-rotate-90" : ""
-                    }`}
+                    className={`h-4 w-4 text-slate-400 transition-transform ${isWaveCollapsed ? "-rotate-90" : ""
+                      }`}
                   />
                 </button>
 
@@ -1068,11 +1510,10 @@ export function ComandasDiaView({
                       return (
                         <div
                           key={c.id}
-                          className={`rounded-2xl bg-white border transition-all overflow-hidden ${
-                            isExpanded
-                              ? "border-slate-300 shadow-md"
-                              : "border-slate-200 shadow-xs hover:border-slate-300"
-                          }`}
+                          className={`rounded-2xl bg-white border transition-all overflow-hidden ${isExpanded
+                            ? "border-slate-300 shadow-md"
+                            : "border-slate-200 shadow-xs hover:border-slate-300"
+                            }`}
                         >
                           {/* Estado Comprimido (~56px) */}
                           <button
@@ -1121,20 +1562,18 @@ export function ComandasDiaView({
                                 </span>
                               )}
                               <span
-                                className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold ${
-                                  activeMods.length > 0
-                                    ? "bg-emerald-100 text-emerald-800"
-                                    : "bg-slate-100 text-slate-500"
-                                }`}
+                                className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold ${activeMods.length > 0
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : "bg-slate-100 text-slate-500"
+                                  }`}
                               >
                                 {activeMods.length > 0
                                   ? `${activeMods.length} cambios en menú`
                                   : "Sin cambios"}
                               </span>
                               <ChevronDown
-                                className={`h-4 w-4 text-slate-400 transition-transform duration-200 ${
-                                  isExpanded ? "rotate-180 text-slate-900" : ""
-                                }`}
+                                className={`h-4 w-4 text-slate-400 transition-transform duration-200 ${isExpanded ? "rotate-180 text-slate-900" : ""
+                                  }`}
                               />
                             </div>
                           </button>
@@ -1316,46 +1755,45 @@ export function ComandasDiaView({
                               {allergyTemplates.filter(
                                 (t) => t.activo && t.keyword.trim()
                               ).length > 0 && (
-                                <div className="rounded-xl bg-white border border-slate-200 p-3 space-y-2">
-                                  <p className="font-mono text-[9px] uppercase tracking-wider font-semibold text-slate-500">
-                                    Plantillas Rápidas (1 Clic)
-                                  </p>
-                                  <div className="flex flex-wrap gap-1.5">
-                                    {allergyTemplates
-                                      .filter(
-                                        (t) => t.activo && t.keyword.trim()
-                                      )
-                                      .map((tpl) => {
-                                        const label = tpl.keyword.trim();
-                                        const isChipActive = (
-                                          draft.alergias_limpias ?? []
-                                        ).some(
-                                          (a) =>
-                                            a.toLowerCase() ===
-                                            label.toLowerCase()
-                                        );
-                                        return (
-                                          <button
-                                            key={tpl.id}
-                                            type="button"
-                                            onClick={() =>
-                                              toggleTemplateChip(c, tpl)
-                                            }
-                                            className={`rounded-full px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider border transition-all cursor-pointer ${
-                                              isChipActive
+                                  <div className="rounded-xl bg-white border border-slate-200 p-3 space-y-2">
+                                    <p className="font-mono text-[9px] uppercase tracking-wider font-semibold text-slate-500">
+                                      Plantillas Rápidas (1 Clic)
+                                    </p>
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {allergyTemplates
+                                        .filter(
+                                          (t) => t.activo && t.keyword.trim()
+                                        )
+                                        .map((tpl) => {
+                                          const label = tpl.keyword.trim();
+                                          const isChipActive = (
+                                            draft.alergias_limpias ?? []
+                                          ).some(
+                                            (a) =>
+                                              a.toLowerCase() ===
+                                              label.toLowerCase()
+                                          );
+                                          return (
+                                            <button
+                                              key={tpl.id}
+                                              type="button"
+                                              onClick={() =>
+                                                toggleTemplateChip(c, tpl)
+                                              }
+                                              className={`rounded-full px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider border transition-all cursor-pointer ${isChipActive
                                                 ? "bg-[#E11D48] text-white border-[#E11D48] font-semibold"
                                                 : "bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-400"
-                                            }`}
-                                          >
-                                            {isChipActive
-                                              ? `✓ ${label}`
-                                              : `+ ${label}`}
-                                          </button>
-                                        );
-                                      })}
+                                                }`}
+                                            >
+                                              {isChipActive
+                                                ? `✓ ${label}`
+                                                : `+ ${label}`}
+                                            </button>
+                                          );
+                                        })}
+                                    </div>
                                   </div>
-                                </div>
-                              )}
+                                )}
 
                               {/* 3. Vista compacta de tiempos modificados + desplegable 26 tiempos */}
                               <div className="rounded-xl bg-white border border-slate-200 p-3 space-y-2.5">
@@ -1430,9 +1868,8 @@ export function ComandasDiaView({
                                             >
                                               <span>{sectionName}</span>
                                               <ChevronDown
-                                                className={`h-3.5 w-3.5 transition-transform ${
-                                                  isOpenSec ? "rotate-180" : ""
-                                                }`}
+                                                className={`h-3.5 w-3.5 transition-transform ${isOpenSec ? "rotate-180" : ""
+                                                  }`}
                                               />
                                             </button>
                                             {isOpenSec && (
@@ -1440,18 +1877,17 @@ export function ComandasDiaView({
                                                 {dishes.map((item) => {
                                                   const subVal =
                                                     (draft.sustituciones ?? {})[
-                                                      item.id
+                                                    item.id
                                                     ] ?? "";
                                                   const hasMod =
                                                     subVal.trim().length > 0;
                                                   return (
                                                     <div
                                                       key={item.id}
-                                                      className={`px-3 py-1.5 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center text-xs ${
-                                                        hasMod
-                                                          ? "bg-rose-50/70"
-                                                          : ""
-                                                      }`}
+                                                      className={`px-3 py-1.5 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center text-xs ${hasMod
+                                                        ? "bg-rose-50/70"
+                                                        : ""
+                                                        }`}
                                                     >
                                                       <div className="sm:col-span-5 font-medium text-slate-800">
                                                         <span className="font-mono text-[10px] text-slate-400 mr-1.5">
@@ -1475,11 +1911,10 @@ export function ComandasDiaView({
                                                             })
                                                           }
                                                           placeholder="Ej. * sin castacan..."
-                                                          className={`w-full rounded-lg border px-2.5 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-[#E11D48]/25 ${
-                                                            hasMod
-                                                              ? "border-rose-300 bg-white text-rose-800 font-semibold"
-                                                              : "border-slate-200 bg-slate-50 text-slate-800"
-                                                          }`}
+                                                          className={`w-full rounded-lg border px-2.5 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-[#E11D48]/25 ${hasMod
+                                                            ? "border-rose-300 bg-white text-rose-800 font-semibold"
+                                                            : "border-slate-200 bg-slate-50 text-slate-800"
+                                                            }`}
                                                         />
                                                       </div>
                                                     </div>
@@ -1575,7 +2010,10 @@ export function ComandasDiaView({
                     setPrintError("");
                     try {
                       if (!briefingRef.current) throw new Error("No se encontró el área de impresión.");
-                      await waitForPrintImages(briefingRef.current);
+                      await Promise.all([
+                        document.fonts?.ready ?? Promise.resolve(),
+                        waitForPrintImages(briefingRef.current),
+                      ]);
                       window.print();
                     } catch (error) {
                       setPrintError(error instanceof Error ? error.message : "No se pudo preparar la impresión.");
@@ -1789,11 +2227,11 @@ export function ComandasDiaView({
         </div>
       )}
 
-      {/* Modal: 3 en Blanco PDF (fondo blanco limpio para impresión económica) */}
+      {/* Modal: 3 en Blanco PDF (Carta Vertical · 3 tiras esbeltas de 58mm) */}
       {fullAccess && showBlank3Modal && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-center justify-center p-4">
-          <style>{`@media print { @page { size: letter landscape; margin: 6mm; } }`}</style>
-          <div className="bg-white text-black rounded-2xl w-full max-w-6xl p-5 space-y-4 max-h-[92vh] overflow-y-auto">
+          <style>{`@media print { @page { size: letter portrait; margin: 5mm 6mm; } }`}</style>
+          <div className="bg-white text-black rounded-2xl w-full max-w-3xl p-5 space-y-4 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-black pb-3 print:hidden">
               <div>
                 <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold">
@@ -1803,24 +2241,13 @@ export function ComandasDiaView({
                     : ""}
                 </h2>
                 <p className="font-mono text-[10px] text-neutral-500">
-                  Hoja carta horizontal · 3 comandas verticales por página
+                  Hoja carta vertical · 3 comandas esbeltas de 5.8 cm por página
                 </p>
               </div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={async () => {
-                    const { printBlank3PerPage } = await import(
-                      "@/lib/printTickets"
-                    );
-                    printBlank3PerPage({
-                      groupedSections: groupedMenuSections,
-                      headerTitle:
-                        activeEventMenu && useEventMenu
-                          ? activeEventMenu.event_name
-                          : `Le Chique (${formattedShortDate})`,
-                    });
-                  }}
+                  onClick={handlePrintBlank3Portrait}
                   className="rounded-xl bg-black text-white px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer"
                 >
                   <Printer className="h-3 w-3" />
@@ -1836,15 +2263,15 @@ export function ComandasDiaView({
               </div>
             </div>
 
-            <div className="print-sheet grid grid-cols-1 md:grid-cols-3 print:grid-cols-3 gap-3">
+            <div className="print-sheet grid grid-cols-1 md:grid-cols-[repeat(3,58mm)] print:grid-cols-[repeat(3,58mm)] justify-center gap-[5mm]">
               {[1, 2, 3].map((slot) => (
                 <div
                   key={slot}
-                  className="border border-black p-2 space-y-1.5 text-[10px] flex flex-col justify-between"
+                  className="w-full md:w-[58mm] print:w-[58mm] border border-black p-1.5 space-y-1 text-[9px] flex flex-col justify-between"
                 >
                   <div>
                     <div className="border-b border-black pb-1 font-mono space-y-0.5">
-                      <div className="flex justify-between font-bold text-[10px]">
+                      <div className="flex justify-between font-bold text-[8.5px]">
                         <span>
                           {activeEventMenu && useEventMenu
                             ? activeEventMenu.event_name
@@ -1852,24 +2279,24 @@ export function ComandasDiaView({
                         </span>
                         <span>#{slot}</span>
                       </div>
-                      <div className="flex justify-between items-baseline text-[11px]">
-                        <span className="font-bold">________________</span>
-                        <span className="text-[9px]">______</span>
+                      <div className="flex justify-between items-baseline text-[10px]">
+                        <span className="font-bold">____________</span>
+                        <span className="text-[8.5px]">_____</span>
                       </div>
-                      <div className="flex justify-between text-[8.5px]">
-                        <span>PAX: ___</span>
-                        <span>MESA: ____</span>
-                        <span>MESERO: ________</span>
+                      <div className="flex justify-between text-[7.5px]">
+                        <span>PAX: __</span>
+                        <span>MESA: ___</span>
+                        <span>MES: ______</span>
                       </div>
                     </div>
 
-                    <table className="w-full border-collapse text-[7.5pt] leading-[1.15]">
+                    <table className="w-full border-collapse text-[6.3pt] leading-[1.12] table-fixed">
                       <thead>
-                        <tr className="border-b border-black font-mono uppercase text-[7pt]">
-                          <th className="py-[1.2px] px-[3px] text-left">CURSO</th>
-                          <th className="py-[1.2px] px-[3px] text-left">CAMBIO</th>
-                          <th className="py-[1.2px] px-[3px] text-center w-7">TRAB</th>
-                          <th className="py-[1.2px] px-[3px] text-center w-7">SALE</th>
+                        <tr className="border-b border-black font-mono uppercase text-[5.8pt]">
+                          <th className="py-[1px] px-[1.5px] text-left w-[52%]">CURSO</th>
+                          <th className="py-[1px] px-[1.5px] text-left w-[30%]">CAMBIO</th>
+                          <th className="py-[1px] px-[1px] text-center w-[9%]">TR</th>
+                          <th className="py-[1px] px-[1px] text-center w-[9%]">SA</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1884,12 +2311,12 @@ export function ComandasDiaView({
                     </table>
                   </div>
 
-                  <div className="border-t border-black pt-1.5 font-mono text-[8.5px] min-h-[30mm]">
+                  <div className="border-t border-black pt-1 font-mono text-[8px] min-h-[26mm]">
                     <p className="font-bold">OBSERVACIONES:</p>
-                    <div className="border-b border-[#E4E4E7] h-[5.5mm]" />
-                    <div className="border-b border-[#E4E4E7] h-[5.5mm]" />
-                    <div className="border-b border-[#E4E4E7] h-[5.5mm]" />
-                    <div className="border-b border-[#E4E4E7] h-[5.5mm]" />
+                    <div className="border-b border-[#E4E4E7] h-[5mm]" />
+                    <div className="border-b border-[#E4E4E7] h-[5mm]" />
+                    <div className="border-b border-[#E4E4E7] h-[5mm]" />
+                    <div className="border-b border-[#E4E4E7] h-[5mm]" />
                   </div>
                 </div>
               ))}
@@ -1898,11 +2325,11 @@ export function ComandasDiaView({
         </div>
       )}
 
-      {/* Modal: IMPRIMIR COMANDAS DEL TURNO (3 POR HOJA) */}
+      {/* Modal: IMPRIMIR COMANDAS DEL TURNO (3 POR HOJA CARTA VERTICAL · 58mm) */}
       {fullAccess && showTurno3Modal && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-center justify-center p-4">
-          <style>{`@media print { @page { size: letter landscape; margin: 6mm; } }`}</style>
-          <div className="bg-white text-black rounded-2xl w-full max-w-6xl p-5 space-y-5 max-h-[92vh] overflow-y-auto">
+          <style>{`@media print { @page { size: letter portrait; margin: 5mm 6mm; } }`}</style>
+          <div className="bg-white text-black rounded-2xl w-full max-w-3xl p-5 space-y-5 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-black pb-3 print:hidden">
               <div>
                 <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold">
@@ -1913,43 +2340,13 @@ export function ComandasDiaView({
                 </h2>
                 <p className="font-mono text-[10px] text-neutral-500">
                   {comandas.length} comandas · {totalPaxSelected} PAX · Hoja
-                  carta horizontal
+                  carta vertical (3 tiras de 5.8 cm)
                 </p>
               </div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={async () => {
-                    const { printComandas3PerPage } = await import(
-                      "@/lib/printTickets"
-                    );
-                    printComandas3PerPage({
-                      comandas,
-                      groupedSections: groupedMenuSections,
-                      headerTitle:
-                        activeEventMenu && useEventMenu
-                          ? `${activeEventMenu.event_name} (${formattedShortDate})`
-                          : `Le Chique (${formattedShortDate})`,
-                      getDishChangeLabel,
-                      getObservationsText: (c) => {
-                        const gps = (c.guest_profiles ?? []).filter(
-                          (gp) => sanitizeAllergyText(gp.allergy).length > 0
-                        );
-                        const cleanAlList = sanitizeAllergyList(c.alergias_limpias);
-                        const celeb = c.celebraciones?.trim();
-                        const lines: string[] = [];
-                        if (gps.length > 0) {
-                          lines.push(
-                            gps.map((gp) => sanitizeAllergyText(gp.allergy)).join(" / ")
-                          );
-                        } else if (cleanAlList.length > 0) {
-                          lines.push(cleanAlList.join(" / "));
-                        }
-                        if (celeb) lines.push(celeb);
-                        return lines;
-                      },
-                    });
-                  }}
+                  onClick={handlePrintTurno3Portrait}
                   className="rounded-xl bg-black text-white px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer"
                 >
                   <Printer className="h-3 w-3" />
@@ -1965,57 +2362,60 @@ export function ComandasDiaView({
               </div>
             </div>
 
-            {chunkComandasBy3(comandas).map((pageGroup, pageIdx, allGroups) => (
+            {chunkComandasBy3(effectiveComandas).map((pageGroup, pageIdx, allGroups) => (
               <div
                 key={pageIdx}
-                className={`print-sheet grid grid-cols-1 md:grid-cols-3 print:grid-cols-3 gap-3 ${
-                  pageIdx < allGroups.length - 1 ? "break-after-page" : ""
-                }`}
+                className={`print-sheet grid grid-cols-1 md:grid-cols-[repeat(3,58mm)] print:grid-cols-[repeat(3,58mm)] justify-center gap-[5mm] ${pageIdx < allGroups.length - 1 ? "break-after-page" : ""
+                  }`}
               >
                 {pageGroup.map((c) => {
-                  const gps = (c.guest_profiles ?? []).filter(
-                    (gp) => sanitizeAllergyText(gp.allergy).length > 0
-                  );
-                  const cleanAlList = sanitizeAllergyList(c.alergias_limpias);
-                  const celeb = c.celebraciones?.trim();
-                  const surname = getSingleSurname(c.huesped);
+                  const obsLines = buildTicketObservations(c);
+                  const surname = resolveCleanTicketSurname(c.huesped);
+                  const waiterLabel =
+                    c.mesero?.trim() ||
+                    c.dessert_board?.server_name?.trim() ||
+                    "______";
 
                   return (
                     <div
                       key={c.id}
-                      className="border border-black p-2 space-y-1.5 text-[10px] flex flex-col justify-between"
+                      className="ticket w-full md:w-[58mm] print:w-[58mm] border border-black p-1.5 space-y-1 text-[9px] flex flex-col justify-between"
                     >
                       <div>
                         <div className="border-b border-black pb-1 font-mono space-y-0.5">
-                          <div className="flex justify-between font-bold text-[10px]">
-                            <span>
+                          <div className="flex justify-between font-bold text-[8.5px]">
+                            <span className="truncate">
                               {activeEventMenu && useEventMenu
                                 ? `${activeEventMenu.event_name} (${formattedShortDate})`
                                 : `Le Chique (${formattedShortDate})`}
                             </span>
                           </div>
-                          <div className="flex justify-between items-baseline text-[11pt]">
-                            <span className="font-extrabold uppercase truncate pr-2">
+                          <div className="flex justify-between items-baseline">
+                            <span className="text-[11.5pt] font-extrabold uppercase truncate pr-1">
                               {surname}
                             </span>
-                            <span className="shrink-0 text-[9pt] font-bold">
+                            <span className="shrink-0 text-[8.5pt] font-bold">
                               {c.hora || "20:00"}
                             </span>
                           </div>
-                          <div className="flex justify-between text-[8.5px]">
-                            <span>PAX: {c.pax}</span>
-                            <span>MESA: ____</span>
-                            <span>MESERO: {c.mesero || "________"}</span>
+                          <div className="flex justify-between text-[7.5px]">
+                            <span>
+                              PAX: <b>{c.pax}</b>
+                            </span>
+                            <span>MESA: ___</span>
+                            <span className="truncate max-w-[22mm]">
+                              MES: {waiterLabel}
+                            </span>
                           </div>
                         </div>
 
-                        <table className="w-full border-collapse text-[7.5pt] leading-[1.15]">
+                        <table className="w-full border-collapse text-[6.3pt] leading-[1.12] table-fixed">
                           <thead>
-                            <tr className="border-b border-black font-mono uppercase text-[7pt]">
-                              <th className="py-[1.2px] px-[3px] text-left">CURSO</th>
-                              <th className="py-[1.2px] px-[3px] text-left">CAMBIO</th>
-                              <th className="py-[1.2px] px-[3px] text-center w-7">TRAB</th>
-                              <th className="py-[1.2px] px-[3px] text-center w-7">SALE</th>
+                            <tr className="border-b border-black font-mono uppercase text-[5.8pt]">
+                              <th className="py-[1px] px-[1.5px] text-left w-[52%]">CURSO</th>
+                              <th className="py-[1px] px-[1.5px] text-left w-[30%]">CAMBIO</th>
+                              <th className="py-[1px] px-[1px] text-center w-[9%]">TR</th>
+                              <th className="py-[1px] px-[1px] text-center w-[9%]">SA</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -2032,27 +2432,16 @@ export function ComandasDiaView({
                         </table>
                       </div>
 
-                      <div className="border-t border-black pt-1.5 font-mono text-[8.5px] space-y-0.5 min-h-[30mm]">
+                      <div className="border-t border-black pt-1 font-mono text-[8px] space-y-0.5 min-h-[26mm]">
                         <p className="font-bold">OBSERVACIONES:</p>
-                        {gps.length > 0 ? (
-                          <p className="font-semibold">
-                            {gps
-                              .map((gp) => sanitizeAllergyText(gp.allergy))
-                              .join(" / ")}
-                            {celeb ? ` / ${celeb}` : ""}
+                        {obsLines.length > 0 ? (
+                          <p className="font-bold text-[8.2pt] leading-tight break-words">
+                            {obsLines.join(" / ")}
                           </p>
-                        ) : cleanAlList.length > 0 ? (
-                          <p className="font-semibold">
-                            {cleanAlList.join(" / ")}
-                            {celeb ? ` / ${celeb}` : ""}
-                          </p>
-                        ) : celeb ? (
-                          <p className="font-semibold">{celeb}</p>
                         ) : null}
-                        <div className="border-b border-[#E4E4E7] h-[5.5mm]" />
-                        <div className="border-b border-[#E4E4E7] h-[5.5mm]" />
-                        <div className="border-b border-[#E4E4E7] h-[5.5mm]" />
-                        <div className="border-b border-[#E4E4E7] h-[5.5mm]" />
+                        <div className="border-b border-[#E4E4E7] h-[5mm]" />
+                        <div className="border-b border-[#E4E4E7] h-[5mm]" />
+                        <div className="border-b border-[#E4E4E7] h-[5mm]" />
                       </div>
                     </div>
                   );
@@ -2079,10 +2468,10 @@ function FragmentBlock({
 }) {
   return (
     <>
-      <tr className="bg-neutral-100 border-b border-neutral-300">
+      <tr className="bg-neutral-900 text-white border-b border-black">
         <td
           colSpan={4}
-          className="py-[1.2px] px-[3px] font-mono text-[7pt] font-bold uppercase tracking-wider"
+          className="py-[1.1px] px-[2px] font-mono text-[5.8pt] font-bold uppercase tracking-wider text-center"
         >
           {sectionName}
         </td>
@@ -2093,17 +2482,20 @@ function FragmentBlock({
             ? getDishChangeLabel(comanda, dish)
             : null;
         return (
-          <tr key={dish.id} className="border-b border-neutral-200">
-            <td className="py-[1.2px] px-[3px]">{dish.platillo}</td>
-            <td className="py-[1.2px] px-[3px] font-bold">
+          <tr
+            key={dish.id}
+            className={`border-b border-neutral-300 ${changeLabel ? "bg-neutral-100" : ""}`}
+          >
+            <td className="py-[1.1px] px-[1.5px] truncate">{dish.platillo}</td>
+            <td className="py-[1.1px] px-[1.5px] font-bold break-words">
               {changeLabel
                 ? changeLabel.startsWith("*")
                   ? changeLabel
                   : `* ${changeLabel}`
                 : ""}
             </td>
-            <td className="py-[1.2px] px-[3px] text-center text-neutral-400">[ ]</td>
-            <td className="py-[1.2px] px-[3px] text-center text-neutral-400">[ ]</td>
+            <td className="py-[1.1px] px-[1px] text-center border-l border-neutral-300" />
+            <td className="py-[1.1px] px-[1px] text-center border-l border-neutral-300" />
           </tr>
         );
       })}
