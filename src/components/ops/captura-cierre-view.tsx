@@ -977,10 +977,9 @@ export function CapturaCierreView({
       .or(`fecha.eq.${targetDate},service_date.eq.${targetDate}`).maybeSingle();
     if (result.error) throw new Error(result.error.message);
     if (!result.data) return summarizeTableTimings([], {});
-    if (!("table_timers" in result.data)) throw new Error("Falta aplicar la migración de cronómetros.");
     return summarizeTableTimings(
       unpackShiftComandasRows([result.data], targetDate),
-      (result.data.table_timers ?? {}) as Record<string, TableTimer>
+      ((result.data as Record<string, unknown>).table_timers ?? {}) as Record<string, TableTimer>
     );
   }
 

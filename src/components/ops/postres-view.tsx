@@ -298,7 +298,6 @@ export function PostresView({
               success = true;
               break;
             }
-            if (error.code === "PGRST202" || error.code === "42883") throw new Error("Falta aplicar supabase/mejoras-operativas.sql.");
             if (error.code !== "40001" || attempt === 2) throw new Error(error.message || "Error de comunicación con el servidor.");
             const latest = await supabase.from("shift_comandas").select("dessert_board,comandas")
               .or(`fecha.eq.${dateVal},service_date.eq.${dateVal}`).abortSignal(controller.signal).maybeSingle();

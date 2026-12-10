@@ -333,9 +333,6 @@ export async function saveShiftComandasToCloud(
     p_payload: payload,
   });
   if (error) {
-    if (error.code === "PGRST202" || error.code === "42883") {
-      return { data: null, error: "No está disponible la función para crear turnos. Aplica supabase/unicidad-turnos-operativos.sql y actualiza la pantalla." };
-    }
     if (error.code === "23505") {
       return { data: null, error: "El turno se creó en otro dispositivo. Actualiza e intenta de nuevo.", conflict: expectedVersion === null };
     }

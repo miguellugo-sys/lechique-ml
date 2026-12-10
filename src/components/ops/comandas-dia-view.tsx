@@ -120,14 +120,14 @@ function buildAdaptivePrintCss(params: {
   isLandscape: boolean;
   columnsCount: number;
   ticketWidthMm: number;
-  ticketMinHeightMm: number;
   fontSizePt: number;
   lineHeight: number;
+  rowPadPx: number;
 }): string {
   const pageSize = params.isLandscape ? "letter landscape" : "letter portrait";
   const pageMargin = params.isLandscape ? "6mm 7mm" : "7mm 8mm";
   const gapMm = params.columnsCount >= 4 ? "3.2mm" : "4.5mm";
-  const obsMinHeightMm = params.isLandscape ? "18mm" : "24mm";
+  const obsBoxHeightMm = params.isLandscape ? "14mm" : "18mm";
 
   return `
     @page {
@@ -151,6 +151,7 @@ function buildAdaptivePrintCss(params: {
       display: grid;
       grid-template-columns: repeat(${params.columnsCount}, ${params.ticketWidthMm}mm);
       justify-content: center;
+      align-items: start;
       gap: ${gapMm};
       page-break-after: always;
       break-after: page;
@@ -161,29 +162,29 @@ function buildAdaptivePrintCss(params: {
     }
     .ticket {
       width: ${params.ticketWidthMm}mm;
-      min-height: ${params.ticketMinHeightMm}mm;
+      height: auto;
       border: 0.8pt solid #18181b;
       border-radius: 1.2mm;
-      padding: 1.5mm;
+      padding: 1.6mm;
       display: flex;
       flex-direction: column;
-      justify-content: space-between;
+      justify-content: flex-start;
       background: #ffffff;
       break-inside: avoid;
       page-break-inside: avoid;
     }
     .ticket-header {
       border-bottom: 0.8pt solid #18181b;
-      padding-bottom: 1mm;
-      margin-bottom: 0.9mm;
+      padding-bottom: 1.1mm;
+      margin-bottom: 1mm;
     }
     .ticket-brand {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      font-size: 6.4pt;
+      font-size: 6.8pt;
       font-weight: 700;
-      line-height: 1.15;
+      line-height: 1.2;
       color: #27272a;
     }
     .ticket-guest-row {
@@ -191,10 +192,10 @@ function buildAdaptivePrintCss(params: {
       justify-content: space-between;
       align-items: baseline;
       gap: 1.5mm;
-      margin-top: 0.5mm;
+      margin-top: 0.6mm;
     }
     .ticket-surname {
-      font-size: ${Math.min(10.5, params.fontSizePt + 3.4)}pt;
+      font-size: ${Math.min(11.5, params.fontSizePt + 3.6)}pt;
       font-weight: 800;
       text-transform: uppercase;
       overflow: hidden;
@@ -202,7 +203,7 @@ function buildAdaptivePrintCss(params: {
       white-space: nowrap;
     }
     .ticket-hour {
-      font-size: 7.4pt;
+      font-size: 7.8pt;
       font-weight: 700;
       white-space: nowrap;
     }
@@ -210,8 +211,8 @@ function buildAdaptivePrintCss(params: {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      font-size: 6.2pt;
-      margin-top: 0.5mm;
+      font-size: 6.6pt;
+      margin-top: 0.6mm;
       gap: 1mm;
       color: #18181b;
     }
@@ -232,13 +233,13 @@ function buildAdaptivePrintCss(params: {
     table.courses th {
       border-bottom: 0.8pt solid #18181b;
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 5.4pt;
+      font-size: 5.8pt;
       font-weight: 700;
       text-transform: uppercase;
-      padding: 0.8px 1px;
+      padding: ${params.rowPadPx}px 1.5px;
     }
     table.courses td {
-      padding: 0.9px 1.2px;
+      padding: ${params.rowPadPx}px 1.5px;
       border-bottom: 0.4pt solid #d4d4d8;
       vertical-align: middle;
     }
@@ -246,12 +247,12 @@ function buildAdaptivePrintCss(params: {
       background: #18181b;
       color: #ffffff;
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 5.3pt;
+      font-size: 5.8pt;
       font-weight: 700;
       text-align: center;
       letter-spacing: 0.04em;
       text-transform: uppercase;
-      padding: 1px 1.5px;
+      padding: ${Math.max(1, params.rowPadPx)}px 1.5px;
       border-bottom: 0.6pt solid #18181b;
     }
     tr.has-change td.col-dish,
@@ -277,33 +278,35 @@ function buildAdaptivePrintCss(params: {
     }
     .chk-sq {
       display: inline-block;
-      width: 2.6mm;
-      height: 2.6mm;
+      width: 2.8mm;
+      height: 2.8mm;
       border: 0.5pt solid #52525b;
       vertical-align: middle;
     }
     .ticket-obs {
       border-top: 0.8pt solid #18181b;
-      padding-top: 1mm;
-      margin-top: 1mm;
-      min-height: ${obsMinHeightMm};
-      font-size: 6.4pt;
+      padding-top: 1.2mm;
+      margin-top: 1.2mm;
+      font-size: 6.8pt;
     }
     .ticket-obs-title {
       font-weight: 700;
-      font-size: 6.2pt;
-      margin: 0 0 0.6mm 0;
+      font-size: 6.6pt;
+      margin: 0 0 0.8mm 0;
     }
     .ticket-obs-text {
       font-weight: 700;
-      font-size: 7.2pt;
-      line-height: 1.15;
-      margin: 0 0 0.8mm 0;
+      font-size: 7.6pt;
+      line-height: 1.18;
+      margin: 0 0 1mm 0;
       word-break: break-word;
     }
-    .obs-line {
-      border-bottom: 0.5pt solid #d4d4d8;
-      height: 4.4mm;
+    .obs-freebox {
+      border: 0.5pt solid #a1a1aa;
+      border-radius: 0.8mm;
+      min-height: ${obsBoxHeightMm};
+      padding: 1mm 1.2mm;
+      background: #ffffff;
     }
   `;
 }
@@ -612,7 +615,7 @@ export function ComandasDiaView({
 
     if (resolvedOrientation === "landscape") {
       const columnsCount = totalCourses > 28 ? 4 : 5;
-      const ticketWidthMm = columnsCount === 5 ? 49 : 61;
+      const ticketWidthMm = columnsCount === 5 ? 50 : 62;
       return {
         isLandscape: true,
         orientationLabel:
@@ -621,9 +624,9 @@ export function ComandasDiaView({
             : `Horizontal (${columnsCount} tiras/hoja)`,
         columnsCount,
         ticketWidthMm,
-        ticketMinHeightMm: 194,
-        fontSizePt: totalCourses > 24 ? 5.3 : 5.7,
-        lineHeight: 1.08,
+        fontSizePt: totalCourses > 24 ? 6.0 : 6.4,
+        lineHeight: 1.14,
+        rowPadPx: 1.8,
       };
     }
 
@@ -637,9 +640,9 @@ export function ComandasDiaView({
           : `Vertical (${columnsCount} tiras/hoja)`,
       columnsCount,
       ticketWidthMm,
-      ticketMinHeightMm: 256,
-      fontSizePt: heavyChanges || totalCourses > 24 ? 5.6 : 6.0,
-      lineHeight: 1.1,
+      fontSizePt: heavyChanges || totalCourses > 24 ? 6.1 : 6.5,
+      lineHeight: 1.14,
+      rowPadPx: 1.6,
     };
   }, [activeMenu.length, maxChangesInShift, printMode]);
 
@@ -709,39 +712,35 @@ export function ComandasDiaView({
     const ticketsHtml = slots
       .map(
         (slot) => `<div class="ticket">
-          <div>
-            <div class="ticket-header">
-              <div class="ticket-brand">
-                <span>${escapeHtml(headerTitle)}</span>
-                <span>#${slot}</span>
-              </div>
-              <div class="ticket-guest-row">
-                <span class="ticket-surname">__________</span>
-                <span class="ticket-hour">____</span>
-              </div>
-              <div class="ticket-meta">
-                <span>PAX:__</span>
-                <span>MESA:__</span>
-                <span>MES:_____</span>
-              </div>
+          <div class="ticket-header">
+            <div class="ticket-brand">
+              <span>${escapeHtml(headerTitle)}</span>
+              <span>#${slot}</span>
             </div>
-            <table class="courses">
-              <thead>
-                <tr>
-                  <th style="width:50%;text-align:left;">CURSO</th>
-                  <th style="width:32%;text-align:left;">CAMBIO</th>
-                  <th style="width:9%;text-align:center;">TR</th>
-                  <th style="width:9%;text-align:center;">SA</th>
-                </tr>
-              </thead>
-              <tbody>${rowsHtml}</tbody>
-            </table>
+            <div class="ticket-guest-row">
+              <span class="ticket-surname">__________</span>
+              <span class="ticket-hour">____</span>
+            </div>
+            <div class="ticket-meta">
+              <span>PAX:__</span>
+              <span>MESA:__</span>
+              <span>MES:_____</span>
+            </div>
           </div>
+          <table class="courses">
+            <thead>
+              <tr>
+                <th style="width:50%;text-align:left;">CURSO</th>
+                <th style="width:32%;text-align:left;">CAMBIO</th>
+                <th style="width:9%;text-align:center;">TR</th>
+                <th style="width:9%;text-align:center;">SA</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
           <div class="ticket-obs">
             <p class="ticket-obs-title">OBSERVACIONES:</p>
-            <div class="obs-line"></div>
-            <div class="obs-line"></div>
-            <div className="obs-line"></div>
+            <div class="obs-freebox"></div>
           </div>
         </div>`
       )
@@ -795,41 +794,38 @@ export function ComandasDiaView({
               .join("");
 
             return `<div class="ticket">
-              <div>
-                <div class="ticket-header">
-                  <div class="ticket-brand">
-                    <span>${escapeHtml(headerTitle)}</span>
-                  </div>
-                  <div class="ticket-guest-row">
-                    <span class="ticket-surname">${escapeHtml(surname)}</span>
-                    <span class="ticket-hour">${escapeHtml(c.hora || "20:00")}</span>
-                  </div>
-                  <div class="ticket-meta">
-                    <span>PAX:<b>${Number(c.pax) || 1}</b></span>
-                    <span>MESA:__</span>
-                    <span class="ticket-waiter">MES:${escapeHtml(waiterLabel)}</span>
-                  </div>
+              <div class="ticket-header">
+                <div class="ticket-brand">
+                  <span>${escapeHtml(headerTitle)}</span>
                 </div>
-                <table class="courses">
-                  <thead>
-                    <tr>
-                      <th style="width:50%;text-align:left;">CURSO</th>
-                      <th style="width:32%;text-align:left;">CAMBIO</th>
-                      <th style="width:9%;text-align:center;">TR</th>
-                      <th style="width:9%;text-align:center;">SA</th>
-                    </tr>
-                  </thead>
-                  <tbody>${rowsHtml}</tbody>
-                </table>
+                <div class="ticket-guest-row">
+                  <span class="ticket-surname">${escapeHtml(surname)}</span>
+                  <span class="ticket-hour">${escapeHtml(c.hora || "20:00")}</span>
+                </div>
+                <div class="ticket-meta">
+                  <span>PAX:<b>${Number(c.pax) || 1}</b></span>
+                  <span>MESA:__</span>
+                  <span class="ticket-waiter">MES:${escapeHtml(waiterLabel)}</span>
+                </div>
               </div>
+              <table class="courses">
+                <thead>
+                  <tr>
+                    <th style="width:50%;text-align:left;">CURSO</th>
+                    <th style="width:32%;text-align:left;">CAMBIO</th>
+                    <th style="width:9%;text-align:center;">TR</th>
+                    <th style="width:9%;text-align:center;">SA</th>
+                  </tr>
+                </thead>
+                <tbody>${rowsHtml}</tbody>
+              </table>
               <div class="ticket-obs">
                 <p class="ticket-obs-title">OBSERVACIONES:</p>
                 ${obsLines.length > 0
                 ? `<p class="ticket-obs-text">${escapeHtml(obsLines.join(" / "))}</p>`
                 : ""
               }
-                <div class="obs-line"></div>
-                <div class="obs-line"></div>
+                <div class="obs-freebox"></div>
               </div>
             </div>`;
           })
@@ -1255,7 +1251,6 @@ export function ComandasDiaView({
 
   return (
     <div className="space-y-4">
-      {/* Toggle Resumen + Bento Grid Superior con Color Real */}
       <div className="flex items-center justify-between print:hidden">
         <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-slate-500 font-semibold">
           Pulso Operativo del Turno
@@ -1281,7 +1276,6 @@ export function ComandasDiaView({
 
       {showKpis && (
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 print:hidden">
-          {/* 1. Ocupación del Turno */}
           <div className="rounded-2xl bg-white border border-slate-200 border-t-4 border-t-blue-600 p-4 shadow-xs flex flex-col justify-between gap-2.5">
             <div className="flex items-center justify-between">
               <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-500 font-semibold">
@@ -1312,7 +1306,6 @@ export function ComandasDiaView({
             </div>
           </div>
 
-          {/* 2. Radar de Alergias */}
           <div className="rounded-2xl bg-white border border-slate-200 border-t-4 border-t-[#E11D48] p-4 shadow-xs flex flex-col justify-between gap-2.5">
             <div className="flex items-center justify-between">
               <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-500 font-semibold">
@@ -1344,7 +1337,6 @@ export function ComandasDiaView({
             </div>
           </div>
 
-          {/* 3. Hospitalidad & VIP */}
           <div className="rounded-2xl bg-white border border-slate-200 border-t-4 border-t-amber-500 p-4 shadow-xs flex flex-col justify-between gap-2.5">
             <div className="flex items-center justify-between">
               <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-500 font-semibold">
@@ -1365,7 +1357,6 @@ export function ComandasDiaView({
             </span>
           </div>
 
-          {/* 4. Menú Activo */}
           <div className="rounded-2xl bg-white border border-slate-200 border-t-4 border-t-emerald-500 p-4 shadow-xs flex flex-col justify-between gap-2.5">
             <div className="flex items-center justify-between">
               <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-500 font-semibold">
@@ -1402,7 +1393,6 @@ export function ComandasDiaView({
         </div>
       )}
 
-      {/* Barra Sticky de Búsqueda y Filtros Rápidos */}
       <div className="sticky top-0 z-20 bg-[#F3F4F8]/95 backdrop-blur-md py-2.5 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-3 print:hidden">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
@@ -1478,7 +1468,6 @@ export function ComandasDiaView({
         </div>
       </div>
 
-      {/* Tablero Principal */}
       {filteredComandas.length === 0 ? (
         <div className="rounded-2xl bg-white border border-slate-200 p-12 text-center shadow-xs print:hidden">
           <p className="text-sm font-semibold text-slate-900">
@@ -2324,7 +2313,7 @@ export function ComandasDiaView({
         </div>
       )}
 
-      {/* Modal: 3 en Blanco PDF Adaptativo */}
+      {/* Modal: Plantilla en Blanco Adaptativa */}
       {fullAccess && showBlank3Modal && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-center justify-center p-4">
           <div className="bg-white text-black rounded-2xl w-full max-w-4xl p-5 space-y-4 max-h-[92vh] overflow-y-auto">
@@ -2337,7 +2326,7 @@ export function ComandasDiaView({
                     : ""}
                 </h2>
                 <p className="font-mono text-[10px] text-neutral-500">
-                  {adaptivePrintSpec.orientationLabel} · Márgenes uniformes
+                  {adaptivePrintSpec.orientationLabel} · Continuidad con observaciones
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -2360,7 +2349,7 @@ export function ComandasDiaView({
               </div>
             </div>
 
-            <div className="flex flex-wrap justify-center gap-3 p-2">
+            <div className="flex flex-wrap items-start justify-center gap-3 p-2">
               {Array.from(
                 { length: adaptivePrintSpec.columnsCount },
                 (_, idx) => idx + 1
@@ -2368,55 +2357,51 @@ export function ComandasDiaView({
                 <div
                   key={slot}
                   style={{ width: `${adaptivePrintSpec.ticketWidthMm}mm` }}
-                  className="border border-neutral-800 rounded-xs p-1.5 space-y-1 text-[8.5px] flex flex-col justify-between bg-white"
+                  className="border border-neutral-800 rounded-xs p-1.5 space-y-1 text-[8.5px] flex flex-col justify-start bg-white"
                 >
-                  <div>
-                    <div className="border-b border-neutral-800 pb-1 font-mono space-y-0.5">
-                      <div className="flex justify-between font-bold text-[8px] text-neutral-700">
-                        <span className="truncate">
-                          {activeEventMenu && useEventMenu
-                            ? activeEventMenu.event_name
-                            : `Le Chique (${formattedShortDate})`}
-                        </span>
-                        <span>#{slot}</span>
-                      </div>
-                      <div className="flex justify-between items-baseline text-[9.5px]">
-                        <span className="font-bold">__________</span>
-                        <span className="text-[8px]">____</span>
-                      </div>
-                      <div className="flex justify-between text-[7px] text-neutral-800">
-                        <span>PAX:__</span>
-                        <span>MESA:__</span>
-                        <span>MES:_____</span>
-                      </div>
+                  <div className="border-b border-neutral-800 pb-1 font-mono space-y-0.5">
+                    <div className="flex justify-between font-bold text-[8px] text-neutral-700">
+                      <span className="truncate">
+                        {activeEventMenu && useEventMenu
+                          ? activeEventMenu.event_name
+                          : `Le Chique (${formattedShortDate})`}
+                      </span>
+                      <span>#{slot}</span>
                     </div>
-
-                    <table className="w-full border-collapse text-[6pt] leading-[1.1] table-fixed">
-                      <thead>
-                        <tr className="border-b border-neutral-800 font-mono uppercase text-[5.5pt]">
-                          <th className="py-[1px] px-[1.5px] text-left w-[50%]">CURSO</th>
-                          <th className="py-[1px] px-[1.5px] text-left w-[32%]">CAMBIO</th>
-                          <th className="py-[1px] px-[1px] text-center w-[9%]">TR</th>
-                          <th className="py-[1px] px-[1px] text-center w-[9%]">SA</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {groupedMenuSections.map(([sectionName, dishes]) => (
-                          <FragmentBlock
-                            key={sectionName}
-                            sectionName={sectionName}
-                            dishes={dishes}
-                          />
-                        ))}
-                      </tbody>
-                    </table>
+                    <div className="flex justify-between items-baseline text-[9.5px]">
+                      <span className="font-bold">__________</span>
+                      <span className="text-[8px]">____</span>
+                    </div>
+                    <div className="flex justify-between text-[7px] text-neutral-800">
+                      <span>PAX:__</span>
+                      <span>MESA:__</span>
+                      <span>MES:_____</span>
+                    </div>
                   </div>
 
-                  <div className="border-t border-neutral-800 pt-1 font-mono text-[7.5px] min-h-[20mm]">
+                  <table className="w-full border-collapse text-[6.3pt] leading-[1.14] table-fixed">
+                    <thead>
+                      <tr className="border-b border-neutral-800 font-mono uppercase text-[5.8pt]">
+                        <th className="py-[1.5px] px-[1.5px] text-left w-[50%]">CURSO</th>
+                        <th className="py-[1.5px] px-[1.5px] text-left w-[32%]">CAMBIO</th>
+                        <th className="py-[1.5px] px-[1px] text-center w-[9%]">TR</th>
+                        <th className="py-[1.5px] px-[1px] text-center w-[9%]">SA</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {groupedMenuSections.map(([sectionName, dishes]) => (
+                        <FragmentBlock
+                          key={sectionName}
+                          sectionName={sectionName}
+                          dishes={dishes}
+                        />
+                      ))}
+                    </tbody>
+                  </table>
+
+                  <div className="border-t border-neutral-800 pt-1 font-mono text-[7.5px] space-y-1">
                     <p className="font-bold text-[7px]">OBSERVACIONES:</p>
-                    <div className="border-b border-neutral-200 h-[4.2mm]" />
-                    <div className="border-b border-neutral-200 h-[4.2mm]" />
-                    <div className="border-b border-neutral-200 h-[4.2mm]" />
+                    <div className="border border-neutral-400 rounded-xs min-h-[16mm] p-1 bg-white" />
                   </div>
                 </div>
               ))}
@@ -2466,7 +2451,7 @@ export function ComandasDiaView({
               (pageGroup, pageIdx, allGroups) => (
                 <div
                   key={pageIdx}
-                  className={`flex flex-wrap justify-center gap-3 p-2 ${pageIdx < allGroups.length - 1
+                  className={`flex flex-wrap items-start justify-center gap-3 p-2 ${pageIdx < allGroups.length - 1
                       ? "border-b border-dashed border-neutral-300 pb-4"
                       : ""
                     }`}
@@ -2483,68 +2468,65 @@ export function ComandasDiaView({
                       <div
                         key={c.id}
                         style={{ width: `${adaptivePrintSpec.ticketWidthMm}mm` }}
-                        className="border border-neutral-800 rounded-xs p-1.5 space-y-1 text-[8.5px] flex flex-col justify-between bg-white"
+                        className="border border-neutral-800 rounded-xs p-1.5 space-y-1 text-[8.5px] flex flex-col justify-start bg-white"
                       >
-                        <div>
-                          <div className="border-b border-neutral-800 pb-1 font-mono space-y-0.5">
-                            <div className="flex justify-between font-bold text-[7.5px] text-neutral-700">
-                              <span className="truncate">
-                                {activeEventMenu && useEventMenu
-                                  ? `${activeEventMenu.event_name} (${formattedShortDate})`
-                                  : `Le Chique (${formattedShortDate})`}
-                              </span>
-                            </div>
-                            <div className="flex justify-between items-baseline gap-1">
-                              <span className="text-[10pt] font-extrabold uppercase truncate">
-                                {surname}
-                              </span>
-                              <span className="shrink-0 text-[7.5pt] font-bold">
-                                {c.hora || "20:00"}
-                              </span>
-                            </div>
-                            <div className="flex justify-between text-[7px] text-neutral-800">
-                              <span>
-                                PAX:<b>{c.pax}</b>
-                              </span>
-                              <span>MESA:__</span>
-                              <span className="truncate max-w-[18mm]">
-                                MES:{waiterLabel}
-                              </span>
-                            </div>
+                        <div className="border-b border-neutral-800 pb-1 font-mono space-y-0.5">
+                          <div className="flex justify-between font-bold text-[7.5px] text-neutral-700">
+                            <span className="truncate">
+                              {activeEventMenu && useEventMenu
+                                ? `${activeEventMenu.event_name} (${formattedShortDate})`
+                                : `Le Chique (${formattedShortDate})`}
+                            </span>
                           </div>
-
-                          <table className="w-full border-collapse text-[6pt] leading-[1.1] table-fixed">
-                            <thead>
-                              <tr className="border-b border-neutral-800 font-mono uppercase text-[5.5pt]">
-                                <th className="py-[1px] px-[1.5px] text-left w-[50%]">CURSO</th>
-                                <th className="py-[1px] px-[1.5px] text-left w-[32%]">CAMBIO</th>
-                                <th className="py-[1px] px-[1px] text-center w-[9%]">TR</th>
-                                <th className="py-[1px] px-[1px] text-center w-[9%]">SA</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {groupedMenuSections.map(([sectionName, dishes]) => (
-                                <FragmentBlock
-                                  key={sectionName}
-                                  sectionName={sectionName}
-                                  dishes={dishes}
-                                  comanda={c}
-                                  getDishChangeLabel={getDishChangeLabel}
-                                />
-                              ))}
-                            </tbody>
-                          </table>
+                          <div className="flex justify-between items-baseline gap-1">
+                            <span className="text-[10.5pt] font-extrabold uppercase truncate">
+                              {surname}
+                            </span>
+                            <span className="shrink-0 text-[7.8pt] font-bold">
+                              {c.hora || "20:00"}
+                            </span>
+                          </div>
+                          <div className="flex justify-between text-[7px] text-neutral-800">
+                            <span>
+                              PAX:<b>{c.pax}</b>
+                            </span>
+                            <span>MESA:__</span>
+                            <span className="truncate max-w-[18mm]">
+                              MES:{waiterLabel}
+                            </span>
+                          </div>
                         </div>
 
-                        <div className="border-t border-neutral-800 pt-1 font-mono text-[7.5px] space-y-0.5 min-h-[20mm]">
+                        <table className="w-full border-collapse text-[6.3pt] leading-[1.14] table-fixed">
+                          <thead>
+                            <tr className="border-b border-neutral-800 font-mono uppercase text-[5.8pt]">
+                              <th className="py-[1.5px] px-[1.5px] text-left w-[50%]">CURSO</th>
+                              <th className="py-[1.5px] px-[1.5px] text-left w-[32%]">CAMBIO</th>
+                              <th className="py-[1.5px] px-[1px] text-center w-[9%]">TR</th>
+                              <th className="py-[1.5px] px-[1px] text-center w-[9%]">SA</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {groupedMenuSections.map(([sectionName, dishes]) => (
+                              <FragmentBlock
+                                key={sectionName}
+                                sectionName={sectionName}
+                                dishes={dishes}
+                                comanda={c}
+                                getDishChangeLabel={getDishChangeLabel}
+                              />
+                            ))}
+                          </tbody>
+                        </table>
+
+                        <div className="border-t border-neutral-800 pt-1 font-mono text-[7.5px] space-y-1">
                           <p className="font-bold text-[7px]">OBSERVACIONES:</p>
                           {obsLines.length > 0 ? (
-                            <p className="font-bold text-[7.5pt] leading-tight break-words">
+                            <p className="font-bold text-[7.6pt] leading-tight break-words">
                               {obsLines.join(" / ")}
                             </p>
                           ) : null}
-                          <div className="border-b border-neutral-200 h-[4.2mm]" />
-                          <div className="border-b border-neutral-200 h-[4.2mm]" />
+                          <div className="border border-neutral-400 rounded-xs min-h-[16mm] p-1 bg-white" />
                         </div>
                       </div>
                     );
@@ -2575,7 +2557,7 @@ function FragmentBlock({
       <tr className="bg-neutral-900 text-white border-b border-black">
         <td
           colSpan={4}
-          className="py-[1px] px-[1.5px] font-mono text-[5.4pt] font-bold uppercase tracking-wider text-center"
+          className="py-[1.5px] px-[1.5px] font-mono text-[5.8pt] font-bold uppercase tracking-wider text-center"
         >
           {sectionName}
         </td>
@@ -2590,18 +2572,18 @@ function FragmentBlock({
             key={dish.id}
             className={`border-b border-neutral-300 ${changeLabel ? "bg-neutral-100" : ""}`}
           >
-            <td className="py-[0.9px] px-[1.2px] truncate">{dish.platillo}</td>
-            <td className="py-[0.9px] px-[1.2px] font-bold break-words">
+            <td className="py-[1.6px] px-[1.5px] truncate">{dish.platillo}</td>
+            <td className="py-[1.6px] px-[1.5px] font-bold break-words">
               {changeLabel
                 ? changeLabel.startsWith("*")
                   ? changeLabel
                   : `* ${changeLabel}`
                 : ""}
             </td>
-            <td className="py-[0.9px] px-[1px] text-center border-l border-neutral-300 whitespace-nowrap">
+            <td className="py-[1.6px] px-[1px] text-center border-l border-neutral-300 whitespace-nowrap">
               <span className="inline-block w-2.5 h-2.5 border border-neutral-500 align-middle" />
             </td>
-            <td className="py-[0.9px] px-[1px] text-center border-l border-neutral-300 whitespace-nowrap">
+            <td className="py-[1.6px] px-[1px] text-center border-l border-neutral-300 whitespace-nowrap">
               <span className="inline-block w-2.5 h-2.5 border border-neutral-500 align-middle" />
             </td>
           </tr>

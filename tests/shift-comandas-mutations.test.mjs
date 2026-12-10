@@ -125,7 +125,7 @@ test("reports a missing creation RPC instead of inserting without the uniqueness
   db.client.rpc = async () => ({ data: null, error: { code: "PGRST202", message: "Función no disponible" } });
   const result = await modifyShiftComandasInCloud(db.client, fecha,
     { kind: "add", rows: [row("new", "cena", "3")] }, "user", "Usuario");
-  assert.match(result.error, /unicidad-turnos-operativos\.sql/);
+  assert.equal(result.error, "Función no disponible");
   assert.equal(db.getState(), null);
 });
 

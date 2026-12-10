@@ -432,11 +432,7 @@ export function TableTimersProvider({
           })
           .abortSignal(controller.signal);
         if (writeError) {
-          throw new Error(
-            writeError.code === "PGRST202" || writeError.code === "42883"
-              ? "Falta aplicar supabase/mejoras-operativas.sql."
-              : writeError.message
-          );
+          throw new Error(writeError.message);
         }
         if (currentGeneration !== generation.current) return;
         request.current += 1;

@@ -28,9 +28,7 @@ export function WaiterSelect({ fecha, reservationId, guest, name, waiters, loade
         p_fecha: fecha, p_reserva_id: reservationId, p_waiter: next || null,
       });
       if (rpcError) {
-        setWriteError(rpcError.code === "PGRST202" || rpcError.code === "42883"
-          ? "Falta aplicar supabase/mejoras-operativas.sql."
-          : rpcError.message);
+        setWriteError(rpcError.message);
         return;
       }
       onAssigned?.();
