@@ -20,7 +20,13 @@ const {
   sanitizeOpenTablePax,
   selectComandasSnapshot,
 } = await import("../src/lib/closureNormalizer.ts");
-const { getSingleSurname } = await import("../src/lib/printTickets.ts");
+const {
+  buildAdaptivePrintCss,
+  chunkTicketsByColumns,
+  computeAdaptivePrintSpec,
+  getSingleSurname,
+  resolveCleanTicketSurname,
+} = await import("../src/lib/printTickets.ts");
 const {
   resolveDishChangesForReservation,
   sanitizeAllergyText,
@@ -163,4 +169,81 @@ test("resolves multiple Spanish and English allergies on the same table into per
   );
   assert.equal(enResolved.byDishId.m2, "* 1 s/ croutones");
   assert.equal(enResolved.byDishId.m3, "* 1 vegetal");
+});
+
+test("adaptive ticket print spec switches Auto from landscape (4-5 cols) to portrait (3-4 cols) on heavy changes and enforces natural height + 18mm obs box", () => {
+  const autoNormal = computeAdaptivePrintSpec({
+    mode: "auto",
+    totalCourses: 26,
+    sectionCount: 7,
+    ticketCount: 11,
+    maxDishChanges: 2,
+    maxWrappedChangeLines: 1,
+    maxObsChars: 24,
+  });
+  assert.equal(autoNormal.isLandscape, true);
+  assert.equal(autoNormal.columnsCount, 5);
+  assert.equal(autoNormal.ticketWidthMm, 49.5);
+  assert.ok(autoNormal.fontSizePt >= 6.5);
+  assert.ok(autoNormal.rowPadPx >= 1.8 && autoNormal.rowPadPx <= 2.2);
+  assert.ok(autoNormal.lineHeight >= 1.15 && autoNormal.lineHeight <= 1.18);
+  assert.equal(autoNormal.obsBoxHeightMm, 18);
+
+  const auto4Cols = computeAdaptivePrintSpec({
+    mode: "auto",
+    totalCourses: 26,
+    sectionCount: 7,
+    ticketCount: 8,
+    maxDishChanges: 3,
+    maxWrappedChangeLines: 1,
+    maxObsChars: 20,
+  });
+  assert.equal(auto4Cols.isLandscape, true);
+  assert.equal(auto4Cols.columnsCount, 4);
+  assert.equal(auto4Cols.ticketWidthMm, 60);
+
+  const autoHeavy = computeAdaptivePrintSpec({
+    mode: "auto",
+    totalCourses: 26,
+    sectionCount: 7,
+    ticketCount: 11,
+    maxDishChanges: 6,
+    maxWrappedChangeLines: 5,
+    maxObsChars: 90,
+  });
+  assert.equal(autoHeavy.isLandscape, false);
+  assert.equal(autoHeavy.columnsCount, 3);
+  assert.equal(autoHeavy.ticketWidthMm, 60);
+  assert.equal(autoHeavy.obsBoxHeightMm, 18);
+
+  const portrait4 = computeAdaptivePrintSpec({
+    mode: "portrait",
+    totalCourses: 26,
+    sectionCount: 7,
+    ticketCount: 8,
+    maxDishChanges: 1,
+  });
+  assert.equal(portrait4.isLandscape, false);
+  assert.equal(portrait4.columnsCount, 4);
+  assert.equal(portrait4.ticketWidthMm, 46);
+
+  const cssLandscape = buildAdaptivePrintCss(autoNormal);
+  assert.match(cssLandscape, /size:\s*letter landscape;/);
+  assert.match(cssLandscape, /margin:\s*6mm 7mm;/);
+  assert.match(cssLandscape, /align-items:\s*start;/);
+  assert.match(cssLandscape, /height:\s*auto;/);
+  assert.match(cssLandscape, /min-height:\s*18mm;/);
+  assert.match(cssLandscape, /width:\s*2\.8mm;/);
+  const ticketRule = cssLandscape.match(/\.ticket\s*\{[^}]+\}/)?.[0] ?? "";
+  assert.match(ticketRule, /height:\s*auto;/);
+  assert.match(ticketRule, /justify-content:\s*flex-start;/);
+  assert.doesNotMatch(ticketRule, /justify-content:\s*space-between/);
+  assert.doesNotMatch(cssLandscape, /256mm|264mm/);
+
+  const cssPortrait = buildAdaptivePrintCss(autoHeavy);
+  assert.match(cssPortrait, /size:\s*letter portrait;/);
+  assert.match(cssPortrait, /margin:\s*7mm 8mm;/);
+
+  assert.equal(resolveCleanTicketSurname("Juan Perez 12"), "PEREZ");
+  assert.equal(chunkTicketsByColumns([1, 2, 3, 4, 5, 6], 5).length, 2);
 });

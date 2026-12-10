@@ -459,12 +459,167 @@ export function getSingleSurname(fullName: string): string {
   return extractTicketSurname(fullName).toUpperCase();
 }
 
-export function chunkTicketsBy3<T>(items: T[]): T[][] {
+export function resolveCleanTicketSurname(rawGuestName: string): string {
+  const withoutNumbers = (rawGuestName || "")
+    .replace(/\b(?:mesa|hab|habitacion|habitación)\s*\d+\b/gi, " ")
+    .replace(/\b\d+\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const candidate = getSingleSurname(withoutNumbers || rawGuestName).trim();
+  if (candidate && !/^\d+$/.test(candidate)) {
+    return candidate.toUpperCase();
+  }
+  const tokens = withoutNumbers
+    .split(" ")
+    .map((t) => t.trim())
+    .filter((t) => t.length > 0 && !/^\d+$/.test(t));
+  return (tokens[tokens.length - 1] || "RESERVA").toUpperCase();
+}
+
+export type PrintOrientationMode = "auto" | "landscape" | "portrait";
+
+export interface AdaptivePrintSpec {
+  mode: PrintOrientationMode;
+  resolvedOrientation: "landscape" | "portrait";
+  isLandscape: boolean;
+  orientationLabel: string;
+  columnsCount: number;
+  ticketWidthMm: number;
+  gapMm: number;
+  fontSizePt: number;
+  secFontSizePt: number;
+  lineHeight: number;
+  rowPadPx: number;
+  obsBoxHeightMm: number;
+  heavyChanges: boolean;
+}
+
+export interface ComputeAdaptiveSpecParams {
+  mode: PrintOrientationMode;
+  totalCourses: number;
+  sectionCount: number;
+  ticketCount: number;
+  maxDishChanges?: number;
+  maxWrappedChangeLines?: number;
+  maxObsChars?: number;
+}
+
+export function computeAdaptivePrintSpec({
+  mode,
+  totalCourses,
+  sectionCount,
+  ticketCount,
+  maxDishChanges = 0,
+  maxWrappedChangeLines = 0,
+  maxObsChars = 0,
+}: ComputeAdaptiveSpecParams): AdaptivePrintSpec {
+  // Estimar el alto físico real (en mm) de la comanda más cargada del turno:
+  // Cabecera (~13.5mm) + secciones (~3.3mm c/u) + tiempos (~3.95mm c/u con +0.5pt y padding ~2px)
+  // + líneas extra por wrap en CAMBIO (~2.8mm c/u) + texto OBSERVACIONES + cuadro libre (18mm).
+  const obsLinesEst = maxObsChars > 0 ? Math.ceil(maxObsChars / 25) : 0;
+  const estimatedTallestMm =
+    13.8 +
+    Math.max(1, sectionCount) * 3.3 +
+    Math.max(1, totalCourses) * 3.95 +
+    maxWrappedChangeLines * 2.8 +
+    (obsLinesEst > 0 ? 5.2 + obsLinesEst * 3.3 : 4.6) +
+    18;
+
+  // Área imprimible horizontal carta (215.9mm - 12mm margen = 203.9mm).
+  // Si alguna comanda se acerca al borde o tiene muchos cambios/observaciones extensas,
+  // Auto cambia TODAS las hojas a Vertical (279.4mm - 14mm = 265.4mm libres).
+  const heavyChanges =
+    estimatedTallestMm > 195 ||
+    maxDishChanges >= 5 ||
+    maxWrappedChangeLines >= 4 ||
+    (maxDishChanges >= 3 && maxObsChars > 45) ||
+    maxObsChars > 80 ||
+    totalCourses > 29;
+
+  const resolvedOrientation: "landscape" | "portrait" =
+    mode === "auto" ? (heavyChanges ? "portrait" : "landscape") : mode;
+
+  if (resolvedOrientation === "landscape") {
+    // Horizontal (letter landscape, 265.4mm imprimibles con margen 6mm 7mm):
+    // 4 columnas (~60mm) o 5 columnas (~49.5mm) autoajustadas al turno.
+    const use4Cols =
+      totalCourses > 28 ||
+      maxDishChanges >= 3 ||
+      (ticketCount > 0 && (ticketCount === 4 || (ticketCount <= 8 && ticketCount % 4 === 0)));
+    const columnsCount = use4Cols ? 4 : 5;
+    const ticketWidthMm = columnsCount === 5 ? 49.5 : 60;
+    const gapMm = columnsCount === 5 ? 3.0 : 3.8;
+    const fontSizePt = totalCourses > 26 ? 6.5 : 6.7;
+
+    return {
+      mode,
+      resolvedOrientation,
+      isLandscape: true,
+      orientationLabel:
+        mode === "auto"
+          ? `Auto · Horizontal (${columnsCount} comandas/hoja)`
+          : `Horizontal (${columnsCount} comandas/hoja)`,
+      columnsCount,
+      ticketWidthMm,
+      gapMm,
+      fontSizePt,
+      secFontSizePt: 6.2,
+      lineHeight: 1.16,
+      rowPadPx: 1.9,
+      obsBoxHeightMm: 18,
+      heavyChanges,
+    };
+  }
+
+  // Vertical (letter portrait, 199.9mm imprimibles con margen 7mm 8mm):
+  // 3 columnas (~60mm) o 4 columnas (~46mm) autoajustadas a la cantidad y densidad del turno.
+  const use4PortraitCols =
+    !heavyChanges &&
+    ticketCount >= 4 &&
+    (ticketCount % 4 === 0 || (ticketCount > 6 && ticketCount % 3 !== 0));
+  const columnsCount = use4PortraitCols ? 4 : 3;
+  const ticketWidthMm = columnsCount === 3 ? 60 : 46;
+  const gapMm = columnsCount === 3 ? 4.2 : 3.0;
+  const fontSizePt =
+    columnsCount === 3
+      ? totalCourses > 26
+        ? 6.7
+        : 6.9
+      : totalCourses > 26
+        ? 6.5
+        : 6.7;
+
+  return {
+    mode,
+    resolvedOrientation,
+    isLandscape: false,
+    orientationLabel:
+      mode === "auto"
+        ? `Auto · Vertical (${columnsCount} comandas/hoja por extensión)`
+        : `Vertical (${columnsCount} comandas/hoja)`,
+    columnsCount,
+    ticketWidthMm,
+    gapMm,
+    fontSizePt,
+    secFontSizePt: 6.3,
+    lineHeight: 1.17,
+    rowPadPx: 2.1,
+    obsBoxHeightMm: 18,
+    heavyChanges,
+  };
+}
+
+export function chunkTicketsByColumns<T>(items: T[], columnsCount: number): T[][] {
+  const step = Math.max(1, Math.round(columnsCount) || 3);
   const chunks: T[][] = [];
-  for (let i = 0; i < items.length; i += 3) {
-    chunks.push(items.slice(i, i + 3));
+  for (let i = 0; i < items.length; i += step) {
+    chunks.push(items.slice(i, i + step));
   }
   return chunks;
+}
+
+export function chunkTicketsBy3<T>(items: T[]): T[][] {
+  return chunkTicketsByColumns(items, 3);
 }
 
 function escapeHtml(raw: string): string {
@@ -472,17 +627,24 @@ function escapeHtml(raw: string): string {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
-function buildPrintStyles(): string {
+export function buildAdaptivePrintCss(spec: AdaptivePrintSpec): string {
+  const pageSize = spec.isLandscape ? "letter landscape" : "letter portrait";
+  const pageMargin = spec.isLandscape ? "6mm 7mm" : "7mm 8mm";
+  const surnamePt = Math.min(11.4, Number((spec.fontSizePt + 3.5).toFixed(1)));
+
   return `
     @page {
-      size: letter landscape;
-      margin: 5mm 6mm;
+      size: ${pageSize};
+      margin: ${pageMargin};
     }
     * {
       box-sizing: border-box;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
     }
     html, body {
       margin: 0;
@@ -490,17 +652,16 @@ function buildPrintStyles(): string {
       background: #ffffff;
       color: #000000;
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-      -webkit-print-color-adjust: exact;
-      print-color-adjust: exact;
     }
     .print-sheet {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 4mm;
       width: 100%;
-      max-height: 204mm;
-      page-break-inside: avoid;
+      display: grid;
+      grid-template-columns: repeat(${spec.columnsCount}, ${spec.ticketWidthMm}mm);
+      justify-content: center;
+      align-items: start;
+      gap: ${spec.gapMm}mm;
       break-inside: avoid;
+      page-break-inside: avoid;
       page-break-after: always;
       break-after: page;
     }
@@ -509,126 +670,163 @@ function buildPrintStyles(): string {
       break-after: auto;
     }
     .ticket {
-      border: 1px solid #000000;
-      padding: 1.8mm 2.1mm;
+      width: ${spec.ticketWidthMm}mm;
+      height: auto;
+      border: 0.8pt solid #18181b;
+      border-radius: 1mm;
+      padding: 1.6mm;
       display: flex;
       flex-direction: column;
-      justify-content: space-between;
+      justify-content: flex-start;
       background: #ffffff;
-      max-height: 204mm;
-      overflow: hidden;
       break-inside: avoid;
       page-break-inside: avoid;
     }
     .ticket-header {
-      border-bottom: 1px solid #000000;
-      padding-bottom: 1mm;
-      margin-bottom: 0.8mm;
+      border-bottom: 0.8pt solid #18181b;
+      padding-bottom: 1.1mm;
+      margin-bottom: 0.9mm;
     }
     .ticket-brand {
       display: flex;
       justify-content: space-between;
-      font-size: 8.2pt;
+      align-items: center;
+      font-size: 6.9pt;
       font-weight: 700;
-      line-height: 1.12;
+      line-height: 1.18;
+      color: #18181b;
     }
     .ticket-guest-row {
       display: flex;
       justify-content: space-between;
       align-items: baseline;
+      gap: 1.5mm;
       margin-top: 0.5mm;
-      gap: 2mm;
     }
     .ticket-surname {
-      font-size: 11pt;
+      font-size: ${surnamePt}pt;
       font-weight: 800;
-      line-height: 1.1;
+      line-height: 1.08;
       text-transform: uppercase;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    .ticket-time {
-      font-size: 8.5pt;
+    .ticket-hour {
+      font-size: 7.9pt;
       font-weight: 700;
+      white-space: nowrap;
       flex-shrink: 0;
     }
     .ticket-meta {
       display: flex;
       justify-content: space-between;
-      font-size: 7.4pt;
+      align-items: center;
+      font-size: 6.8pt;
       margin-top: 0.6mm;
-      gap: 1.5mm;
+      gap: 1mm;
+      color: #18181b;
     }
-    .courses-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 7.3pt;
-      line-height: 1.12;
-    }
-    .courses-table tr {
-      break-inside: avoid;
-      page-break-inside: avoid;
-    }
-    .courses-table th {
-      border-bottom: 1px solid #000000;
-      padding: 1px 2.5px;
-      text-align: left;
-      font-size: 6.9pt;
-      text-transform: uppercase;
-    }
-    .courses-table th.center,
-    .courses-table td.center {
-      text-align: center;
-      width: 18px;
+    .ticket-waiter {
+      max-width: ${spec.ticketWidthMm >= 58 ? "22mm" : "17mm"};
+      overflow: hidden;
+      text-overflow: ellipsis;
       white-space: nowrap;
     }
-    .section-row td {
-      background: #f4f4f5;
-      border-bottom: 1px solid #d4d4d8;
-      padding: 1px 2.5px;
-      font-size: 6.7pt;
+    table.courses {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-size: ${spec.fontSizePt}pt;
+      line-height: ${spec.lineHeight};
+    }
+    table.courses tr {
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    table.courses th {
+      border-bottom: 0.8pt solid #18181b;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 6.1pt;
       font-weight: 700;
       text-transform: uppercase;
+      padding: ${spec.rowPadPx}px 1.5px;
+    }
+    table.courses td {
+      padding: ${spec.rowPadPx}px 1.6px;
+      border-bottom: 0.45pt solid #d4d4d8;
+      vertical-align: middle;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    tr.sec-row td {
+      background: #18181b;
+      color: #ffffff;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: ${spec.secFontSizePt}pt;
+      font-weight: 700;
+      text-align: center;
       letter-spacing: 0.04em;
+      text-transform: uppercase;
+      padding: ${Math.max(1.6, Number((spec.rowPadPx - 0.1).toFixed(1)))}px 1.8px;
+      border-bottom: 0.6pt solid #18181b;
     }
-    .dish-row td {
-      border-bottom: 1px solid #e4e4e7;
-      padding: 1px 2.5px;
-      vertical-align: top;
-      break-inside: avoid;
-      page-break-inside: avoid;
+    tr.has-change td.col-dish,
+    tr.has-change td.col-change {
+      background: #f4f4f5;
     }
-    .dish-change {
+    td.col-dish {
+      width: 50%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    td.col-change {
+      width: 32%;
       font-weight: 700;
-    }
-    .check-box {
-      color: #71717a;
-      font-size: 6.8pt;
-    }
-    .obs-box {
-      border-top: 1px solid #000000;
-      margin-top: 1mm;
-      padding-top: 1mm;
-      min-height: 24mm;
-      font-size: 7.3pt;
-      line-height: 1.18;
-      break-inside: avoid;
-      page-break-inside: avoid;
-    }
-    .obs-title {
-      font-weight: 700;
-      font-size: 7.3pt;
-    }
-    .obs-notes {
-      margin-top: 0.4mm;
-      font-weight: 600;
       word-break: break-word;
     }
-    .obs-line {
-      border-bottom: 1px solid #e4e4e7;
-      height: 4.8mm;
-      width: 100%;
+    td.col-box {
+      width: 9%;
+      border-left: 0.45pt solid #a1a1aa;
+      text-align: center;
+      white-space: nowrap;
+    }
+    .chk-sq {
+      display: inline-block;
+      width: 2.8mm;
+      height: 2.8mm;
+      border: 0.5pt solid #3f3f46;
+      vertical-align: middle;
+      background: #ffffff;
+    }
+    .ticket-obs {
+      border-top: 0.8pt solid #18181b;
+      padding-top: 1.1mm;
+      margin-top: 0.9mm;
+      font-size: 7pt;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .ticket-obs-title {
+      font-weight: 700;
+      font-size: 6.8pt;
+      margin: 0 0 0.7mm 0;
+    }
+    .ticket-obs-text {
+      font-weight: 700;
+      font-size: 7.7pt;
+      line-height: 1.18;
+      margin: 0 0 0.9mm 0;
+      word-break: break-word;
+    }
+    .obs-freebox {
+      border: 0.5pt solid #71717a;
+      border-radius: 0.8mm;
+      min-height: ${spec.obsBoxHeightMm}mm;
+      padding: 1mm 1.2mm;
+      background: #ffffff;
     }
   `;
 }
@@ -684,227 +882,283 @@ function triggerIframePrint(htmlDocument: string) {
         win.focus();
         win.print();
       } finally {
-        // Si el navegador no dispara onafterprint, el fallback de 60s limpia el iframe sin truncar la vista previa
         void fallbackCleanupTimer;
       }
     }, 60);
   })();
 }
 
-function renderHandwritingLines(obsCharCount: number): string {
-  const lineCount = obsCharCount > 110 ? 2 : obsCharCount > 45 ? 3 : 4;
-  return Array.from({ length: lineCount }, () => '<div class="obs-line"></div>').join("");
+export function openAdaptivePrintDocument(
+  title: string,
+  bodyHtml: string,
+  spec: AdaptivePrintSpec
+): void {
+  if (typeof window === "undefined") return;
+  const css = buildAdaptivePrintCss(spec);
+  const fullHtml = `<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(title)}</title>
+  <style>${css}</style>
+</head>
+<body>
+  ${bodyHtml}
+  <script>
+    (function () {
+      function runPrint() {
+        var ready = (document.fonts && document.fonts.ready) ? document.fonts.ready : Promise.resolve();
+        Promise.resolve(ready).finally(function () {
+          setTimeout(function () {
+            window.focus();
+            window.print();
+          }, 120);
+        });
+      }
+      if (document.readyState === "complete") {
+        runPrint();
+      } else {
+        window.addEventListener("load", runPrint);
+      }
+    })();
+  </script>
+</body>
+</html>`;
+
+  const win = window.open("", "_blank", "width=1080,height=920");
+  if (!win) {
+    // Fallback seguro en iframe aislado si el navegador bloquea ventanas emergentes
+    triggerIframePrint(`<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(title)}</title>
+  <style>${css}</style>
+</head>
+<body>${bodyHtml}</body>
+</html>`);
+    return;
+  }
+
+  win.document.open();
+  win.document.write(fullHtml);
+  win.document.close();
 }
 
 export interface PrintComandasParams {
   comandas: ShiftComanda[];
   groupedSections: Array<[string, MenuItem[]]>;
   headerTitle: string;
+  documentTitle?: string;
+  spec?: AdaptivePrintSpec;
   getDishChangeLabel: (comanda: ShiftComanda, dish: MenuItem) => string | null;
   getObservationsText: (comanda: ShiftComanda) => string[];
 }
 
-export function printComandas3PerPage({
+export function printAdaptiveTurnoTickets({
   comandas,
   groupedSections,
   headerTitle,
+  documentTitle,
+  spec,
   getDishChangeLabel,
   getObservationsText,
-}: PrintComandasParams) {
-  const sheets = chunkTicketsBy3(comandas);
+}: PrintComandasParams): void {
+  const totalCourses = groupedSections.reduce(
+    (sum, [, dishes]) => sum + dishes.length,
+    0
+  );
+  const effectiveSpec =
+    spec ??
+    computeAdaptivePrintSpec({
+      mode: "auto",
+      totalCourses,
+      sectionCount: groupedSections.length,
+      ticketCount: comandas.length,
+    });
 
+  const sheets = chunkTicketsByColumns(comandas, effectiveSpec.columnsCount);
   const sheetsHtml = sheets
     .map((group) => {
-      const ticketsHtml = group
+      const cards = group
         .map((c) => {
-          const surname = getSingleSurname(c.huesped) || "RESERVA";
-          const obsLines = getObservationsText(c).filter(Boolean);
-          const joinedObs = obsLines.join(" / ");
-          const obsHtml =
-            obsLines.length > 0
-              ? `<div class="obs-notes">${obsLines
-                  .map((l) => escapeHtml(l))
-                  .join(" / ")}</div>`
-              : "";
+          const surname = resolveCleanTicketSurname(c.huesped);
           const waiterLabel =
             c.mesero?.trim() ||
             c.dessert_board?.server_name?.trim() ||
-            "________";
+            "_____";
           const paxClean = Math.max(1, Math.round(Number(c.pax) || 1));
+          const obsLines = getObservationsText(c).filter(Boolean);
 
-          const sectionsHtml = groupedSections
-            .map(([sectionName, dishes]) => {
-              const dishesHtml = dishes
-                .map((dish) => {
-                  const change = getDishChangeLabel(c, dish);
-                  const changeText = change
-                    ? change.startsWith("*")
-                      ? change
-                      : `* ${change}`
+          const rowsHtml = groupedSections
+            .map(([secName, dishes]) => {
+              const secRow = `<tr class="sec-row"><td colspan="4">${escapeHtml(secName)}</td></tr>`;
+              const dishRows = dishes
+                .map((d) => {
+                  const rawChange = getDishChangeLabel(c, d);
+                  const formattedChange = rawChange
+                    ? rawChange.startsWith("*")
+                      ? rawChange
+                      : `* ${rawChange}`
                     : "";
-                  return `
-                    <tr class="dish-row">
-                      <td>${escapeHtml(dish.platillo)}</td>
-                      <td class="dish-change">${escapeHtml(changeText)}</td>
-                      <td class="center check-box">[ ]</td>
-                      <td class="center check-box">[ ]</td>
-                    </tr>
-                  `;
+                  return `<tr class="${formattedChange ? "has-change" : ""}">
+                    <td class="col-dish">${escapeHtml(d.platillo)}</td>
+                    <td class="col-change">${escapeHtml(formattedChange)}</td>
+                    <td class="col-box"><span class="chk-sq"></span></td>
+                    <td class="col-box"><span class="chk-sq"></span></td>
+                  </tr>`;
                 })
                 .join("");
-
-              return `
-                <tr class="section-row">
-                  <td colspan="4">${escapeHtml(sectionName)}</td>
-                </tr>
-                ${dishesHtml}
-              `;
+              return secRow + dishRows;
             })
             .join("");
 
-          return `
-            <div class="ticket">
-              <div>
-                <div class="ticket-header">
-                  <div class="ticket-brand">
-                    <span>${escapeHtml(headerTitle)}</span>
-                  </div>
-                  <div class="ticket-guest-row">
-                    <span class="ticket-surname">${escapeHtml(surname)}</span>
-                    <span class="ticket-time">${escapeHtml(c.hora || "20:00")}</span>
-                  </div>
-                  <div class="ticket-meta">
-                    <span>PAX: ${escapeHtml(String(paxClean))}</span>
-                    <span>MESA: ____</span>
-                    <span>MESERO: ${escapeHtml(waiterLabel)}</span>
-                  </div>
-                </div>
-                <table class="courses-table">
-                  <thead>
-                    <tr>
-                      <th>CURSO</th>
-                      <th>CAMBIO</th>
-                      <th class="center">TRAB</th>
-                      <th class="center">SALE</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    ${sectionsHtml}
-                  </tbody>
-                </table>
-              </div>
-              <div class="obs-box">
-                <div class="obs-title">OBSERVACIONES:</div>
-                ${obsHtml}
-                ${renderHandwritingLines(joinedObs.length)}
-              </div>
-            </div>
-          `;
-        })
-        .join("");
-
-      return `<div class="print-sheet">${ticketsHtml}</div>`;
-    })
-    .join("");
-
-  const html = `<!DOCTYPE html>
-<html lang="es">
-  <head>
-    <meta charset="utf-8" />
-    <title>${escapeHtml(headerTitle)}</title>
-    <style>${buildPrintStyles()}</style>
-  </head>
-  <body>${sheetsHtml}</body>
-</html>`;
-
-  triggerIframePrint(html);
-}
-
-export function printBlank3PerPage({
-  groupedSections,
-  headerTitle,
-}: {
-  groupedSections: Array<[string, MenuItem[]]>;
-  headerTitle: string;
-}) {
-  const sectionsHtml = groupedSections
-    .map(([sectionName, dishes]) => {
-      const dishesHtml = dishes
-        .map(
-          (dish) => `
-            <tr class="dish-row">
-              <td>${escapeHtml(dish.platillo)}</td>
-              <td></td>
-              <td class="center check-box">[ ]</td>
-              <td class="center check-box">[ ]</td>
-            </tr>
-          `
-        )
-        .join("");
-      return `
-        <tr class="section-row">
-          <td colspan="4">${escapeHtml(sectionName)}</td>
-        </tr>
-        ${dishesHtml}
-      `;
-    })
-    .join("");
-
-  const ticketsHtml = [1, 2, 3]
-    .map(
-      (slot) => `
-        <div class="ticket">
-          <div>
+          return `<div class="ticket">
             <div class="ticket-header">
               <div class="ticket-brand">
                 <span>${escapeHtml(headerTitle)}</span>
-                <span>#${slot}</span>
               </div>
               <div class="ticket-guest-row">
-                <span class="ticket-surname">________________</span>
-                <span class="ticket-time">______</span>
+                <span class="ticket-surname">${escapeHtml(surname)}</span>
+                <span class="ticket-hour">${escapeHtml(c.hora || "20:00")}</span>
               </div>
               <div class="ticket-meta">
-                <span>PAX: ___</span>
-                <span>MESA: ____</span>
-                <span>MESERO: ________</span>
+                <span>PAX: <b>${escapeHtml(String(paxClean))}</b></span>
+                <span>MESA: __</span>
+                <span class="ticket-waiter">MES: ${escapeHtml(waiterLabel)}</span>
               </div>
             </div>
-            <table class="courses-table">
+            <table class="courses">
               <thead>
                 <tr>
-                  <th>CURSO</th>
-                  <th>CAMBIO</th>
-                  <th class="center">TRAB</th>
-                  <th class="center">SALE</th>
+                  <th style="width:50%;text-align:left;">CURSO</th>
+                  <th style="width:32%;text-align:left;">CAMBIO</th>
+                  <th style="width:9%;text-align:center;">TR</th>
+                  <th style="width:9%;text-align:center;">SA</th>
                 </tr>
               </thead>
-              <tbody>
-                ${sectionsHtml}
-              </tbody>
+              <tbody>${rowsHtml}</tbody>
             </table>
+            <div class="ticket-obs">
+              <p class="ticket-obs-title">OBSERVACIONES:</p>
+              ${
+                obsLines.length > 0
+                  ? `<p class="ticket-obs-text">${escapeHtml(obsLines.join(" / "))}</p>`
+                  : ""
+              }
+              <div class="obs-freebox"></div>
+            </div>
+          </div>`;
+        })
+        .join("");
+
+      return `<div class="print-sheet">${cards}</div>`;
+    })
+    .join("");
+
+  openAdaptivePrintDocument(
+    documentTitle || headerTitle,
+    sheetsHtml,
+    effectiveSpec
+  );
+}
+
+export function printAdaptiveBlankTickets({
+  groupedSections,
+  headerTitle,
+  documentTitle,
+  spec,
+}: {
+  groupedSections: Array<[string, MenuItem[]]>;
+  headerTitle: string;
+  documentTitle?: string;
+  spec?: AdaptivePrintSpec;
+}): void {
+  const totalCourses = groupedSections.reduce(
+    (sum, [, dishes]) => sum + dishes.length,
+    0
+  );
+  const effectiveSpec =
+    spec ??
+    computeAdaptivePrintSpec({
+      mode: "auto",
+      totalCourses,
+      sectionCount: groupedSections.length,
+      ticketCount: 0,
+    });
+
+  const rowsHtml = groupedSections
+    .map(([secName, dishes]) => {
+      const secRow = `<tr class="sec-row"><td colspan="4">${escapeHtml(secName)}</td></tr>`;
+      const dishRows = dishes
+        .map(
+          (d) => `<tr>
+            <td class="col-dish">${escapeHtml(d.platillo)}</td>
+            <td class="col-change"></td>
+            <td class="col-box"><span class="chk-sq"></span></td>
+            <td class="col-box"><span class="chk-sq"></span></td>
+          </tr>`
+        )
+        .join("");
+      return secRow + dishRows;
+    })
+    .join("");
+
+  const slots = Array.from(
+    { length: effectiveSpec.columnsCount },
+    (_, idx) => idx + 1
+  );
+  const ticketsHtml = slots
+    .map(
+      (slot) => `<div class="ticket">
+        <div class="ticket-header">
+          <div class="ticket-brand">
+            <span>${escapeHtml(headerTitle)}</span>
+            <span>#${slot}</span>
           </div>
-          <div class="obs-box">
-            <div class="obs-title">OBSERVACIONES:</div>
-            <div class="obs-line"></div>
-            <div class="obs-line"></div>
-            <div class="obs-line"></div>
-            <div class="obs-line"></div>
+          <div class="ticket-guest-row">
+            <span class="ticket-surname">__________</span>
+            <span class="ticket-hour">____</span>
+          </div>
+          <div class="ticket-meta">
+            <span>PAX: <b>__</b></span>
+            <span>MESA: __</span>
+            <span>MES: _____</span>
           </div>
         </div>
-      `
+        <table class="courses">
+          <thead>
+            <tr>
+              <th style="width:50%;text-align:left;">CURSO</th>
+              <th style="width:32%;text-align:left;">CAMBIO</th>
+              <th style="width:9%;text-align:center;">TR</th>
+              <th style="width:9%;text-align:center;">SA</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+        <div class="ticket-obs">
+          <p class="ticket-obs-title">OBSERVACIONES:</p>
+          <div class="obs-freebox"></div>
+        </div>
+      </div>`
     )
     .join("");
 
-  const html = `<!DOCTYPE html>
-<html lang="es">
-  <head>
-    <meta charset="utf-8" />
-    <title>${escapeHtml(headerTitle)}</title>
-    <style>${buildPrintStyles()}</style>
-  </head>
-  <body><div class="print-sheet">${ticketsHtml}</div></body>
-</html>`;
+  openAdaptivePrintDocument(
+    documentTitle || headerTitle,
+    `<div class="print-sheet">${ticketsHtml}</div>`,
+    effectiveSpec
+  );
+}
 
-  triggerIframePrint(html);
+export function printComandas3PerPage(params: PrintComandasParams): void {
+  printAdaptiveTurnoTickets(params);
+}
+
+export function printBlank3PerPage(params: {
+  groupedSections: Array<[string, MenuItem[]]>;
+  headerTitle: string;
+}): void {
+  printAdaptiveBlankTickets(params);
 }

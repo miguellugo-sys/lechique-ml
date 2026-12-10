@@ -24,7 +24,15 @@ import { BrandLogos } from "@/components/brand-logos";
 import { MenuProgress, TableTimerControls } from "@/components/ops/table-timers";
 import { useWaiterRotation } from "@/components/ops/use-waiter-rotation";
 import { WaiterSelect } from "@/components/ops/waiter-select";
-import { getSingleSurname } from "@/lib/printTickets";
+import {
+  chunkTicketsByColumns,
+  computeAdaptivePrintSpec,
+  printAdaptiveBlankTickets,
+  printAdaptiveTurnoTickets,
+  resolveCleanTicketSurname,
+  type AdaptivePrintSpec,
+  type PrintOrientationMode,
+} from "@/lib/printTickets";
 import { waitForPrintImages } from "@/lib/waitForPrintImages";
 import {
   resolveDishChangesForReservation,
@@ -86,229 +94,6 @@ interface ComandasDiaViewProps {
     guest_profiles: import("@/types/ops").GuestProfile[];
     cambios_aplicados: number;
   } | null>;
-}
-
-type PrintOrientationMode = "auto" | "portrait" | "landscape";
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function resolveCleanTicketSurname(rawGuestName: string): string {
-  const withoutNumbers = (rawGuestName || "")
-    .replace(/\b(?:mesa|hab|habitacion|habitación)\s*\d+\b/gi, " ")
-    .replace(/\b\d+\b/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  const candidate = getSingleSurname(withoutNumbers || rawGuestName).trim();
-  if (candidate && !/^\d+$/.test(candidate)) {
-    return candidate.toUpperCase();
-  }
-  const tokens = withoutNumbers
-    .split(" ")
-    .map((t) => t.trim())
-    .filter((t) => t.length > 0 && !/^\d+$/.test(t));
-  return (tokens[tokens.length - 1] || "RESERVA").toUpperCase();
-}
-
-function buildAdaptivePrintCss(params: {
-  isLandscape: boolean;
-  columnsCount: number;
-  ticketWidthMm: number;
-  fontSizePt: number;
-  lineHeight: number;
-  rowPadPx: number;
-}): string {
-  const pageSize = params.isLandscape ? "letter landscape" : "letter portrait";
-  const pageMargin = params.isLandscape ? "6mm 7mm" : "7mm 8mm";
-  const gapMm = params.columnsCount >= 4 ? "3.2mm" : "4.5mm";
-  const obsBoxHeightMm = params.isLandscape ? "14mm" : "18mm";
-
-  return `
-    @page {
-      size: ${pageSize};
-      margin: ${pageMargin};
-    }
-    * {
-      box-sizing: border-box;
-      -webkit-print-color-adjust: exact;
-      print-color-adjust: exact;
-    }
-    html, body {
-      margin: 0;
-      padding: 0;
-      background: #ffffff;
-      color: #000000;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-    }
-    .print-sheet {
-      width: 100%;
-      display: grid;
-      grid-template-columns: repeat(${params.columnsCount}, ${params.ticketWidthMm}mm);
-      justify-content: center;
-      align-items: start;
-      gap: ${gapMm};
-      page-break-after: always;
-      break-after: page;
-    }
-    .print-sheet:last-child {
-      page-break-after: auto;
-      break-after: auto;
-    }
-    .ticket {
-      width: ${params.ticketWidthMm}mm;
-      height: auto;
-      border: 0.8pt solid #18181b;
-      border-radius: 1.2mm;
-      padding: 1.6mm;
-      display: flex;
-      flex-direction: column;
-      justify-content: flex-start;
-      background: #ffffff;
-      break-inside: avoid;
-      page-break-inside: avoid;
-    }
-    .ticket-header {
-      border-bottom: 0.8pt solid #18181b;
-      padding-bottom: 1.1mm;
-      margin-bottom: 1mm;
-    }
-    .ticket-brand {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-size: 6.8pt;
-      font-weight: 700;
-      line-height: 1.2;
-      color: #27272a;
-    }
-    .ticket-guest-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      gap: 1.5mm;
-      margin-top: 0.6mm;
-    }
-    .ticket-surname {
-      font-size: ${Math.min(11.5, params.fontSizePt + 3.6)}pt;
-      font-weight: 800;
-      text-transform: uppercase;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .ticket-hour {
-      font-size: 7.8pt;
-      font-weight: 700;
-      white-space: nowrap;
-    }
-    .ticket-meta {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-size: 6.6pt;
-      margin-top: 0.6mm;
-      gap: 1mm;
-      color: #18181b;
-    }
-    .ticket-waiter {
-      max-width: 18mm;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    table.courses {
-      width: 100%;
-      border-collapse: collapse;
-      table-layout: fixed;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      font-size: ${params.fontSizePt}pt;
-      line-height: ${params.lineHeight};
-    }
-    table.courses th {
-      border-bottom: 0.8pt solid #18181b;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 5.8pt;
-      font-weight: 700;
-      text-transform: uppercase;
-      padding: ${params.rowPadPx}px 1.5px;
-    }
-    table.courses td {
-      padding: ${params.rowPadPx}px 1.5px;
-      border-bottom: 0.4pt solid #d4d4d8;
-      vertical-align: middle;
-    }
-    tr.sec-row td {
-      background: #18181b;
-      color: #ffffff;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 5.8pt;
-      font-weight: 700;
-      text-align: center;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-      padding: ${Math.max(1, params.rowPadPx)}px 1.5px;
-      border-bottom: 0.6pt solid #18181b;
-    }
-    tr.has-change td.col-dish,
-    tr.has-change td.col-change {
-      background: #f4f4f5;
-    }
-    td.col-dish {
-      width: 50%;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    td.col-change {
-      width: 32%;
-      font-weight: 700;
-      word-break: break-word;
-    }
-    td.col-box {
-      width: 9%;
-      border-left: 0.4pt solid #a1a1aa;
-      text-align: center;
-      white-space: nowrap;
-    }
-    .chk-sq {
-      display: inline-block;
-      width: 2.8mm;
-      height: 2.8mm;
-      border: 0.5pt solid #52525b;
-      vertical-align: middle;
-    }
-    .ticket-obs {
-      border-top: 0.8pt solid #18181b;
-      padding-top: 1.2mm;
-      margin-top: 1.2mm;
-      font-size: 6.8pt;
-    }
-    .ticket-obs-title {
-      font-weight: 700;
-      font-size: 6.6pt;
-      margin: 0 0 0.8mm 0;
-    }
-    .ticket-obs-text {
-      font-weight: 700;
-      font-size: 7.6pt;
-      line-height: 1.18;
-      margin: 0 0 1mm 0;
-      word-break: break-word;
-    }
-    .obs-freebox {
-      border: 0.5pt solid #a1a1aa;
-      border-radius: 0.8mm;
-      min-height: ${obsBoxHeightMm};
-      padding: 1mm 1.2mm;
-      background: #ffffff;
-    }
-  `;
 }
 
 export function ComandasDiaView({
@@ -588,102 +373,67 @@ export function ComandasDiaView({
     return lines;
   }
 
-  const maxChangesInShift = useMemo(() => {
-    let maxFound = 0;
+  const shiftPrintMetrics = useMemo(() => {
+    let maxDishChanges = 0;
+    let maxWrappedChangeLines = 0;
+    let maxObsChars = 0;
+
     for (const c of effectiveComandas) {
-      let count = 0;
+      let dishChanges = 0;
+      let wrappedExtraLines = 0;
       for (const dish of activeMenu) {
-        if (getDishChangeLabel(c, dish)) count += 1;
+        const rawChange = getDishChangeLabel(c, dish);
+        if (rawChange) {
+          dishChanges += 1;
+          const formatted = rawChange.startsWith("*") ? rawChange : `* ${rawChange}`;
+          wrappedExtraLines += Math.max(0, Math.ceil(formatted.length / 13) - 1);
+        }
       }
-      const obsLen = buildTicketObservations(c).join(" ").length;
-      const score = count + (obsLen > 75 ? 3 : obsLen > 35 ? 1 : 0);
-      if (score > maxFound) maxFound = score;
+      const obsChars = buildTicketObservations(c).join(" / ").length;
+      if (dishChanges > maxDishChanges) maxDishChanges = dishChanges;
+      if (wrappedExtraLines > maxWrappedChangeLines) {
+        maxWrappedChangeLines = wrappedExtraLines;
+      }
+      if (obsChars > maxObsChars) maxObsChars = obsChars;
     }
-    return maxFound;
+
+    return {
+      maxDishChanges,
+      maxWrappedChangeLines,
+      maxObsChars,
+    };
   }, [activeMenu, effectiveComandas, resolvedByComandaId, draftEdits]);
 
-  const adaptivePrintSpec = useMemo(() => {
-    const totalCourses = activeMenu.length;
-    const heavyChanges = maxChangesInShift >= 4;
+  const adaptivePrintSpec = useMemo(
+    () =>
+      computeAdaptivePrintSpec({
+        mode: printMode,
+        totalCourses: activeMenu.length,
+        sectionCount: groupedMenuSections.length,
+        ticketCount: effectiveComandas.length,
+        maxDishChanges: shiftPrintMetrics.maxDishChanges,
+        maxWrappedChangeLines: shiftPrintMetrics.maxWrappedChangeLines,
+        maxObsChars: shiftPrintMetrics.maxObsChars,
+      }),
+    [
+      activeMenu.length,
+      effectiveComandas.length,
+      groupedMenuSections.length,
+      printMode,
+      shiftPrintMetrics,
+    ]
+  );
 
-    const resolvedOrientation: "landscape" | "portrait" =
-      printMode === "auto"
-        ? heavyChanges
-          ? "portrait"
-          : "landscape"
-        : printMode;
-
-    if (resolvedOrientation === "landscape") {
-      const columnsCount = totalCourses > 28 ? 4 : 5;
-      const ticketWidthMm = columnsCount === 5 ? 50 : 62;
-      return {
-        isLandscape: true,
-        orientationLabel:
-          printMode === "auto"
-            ? `Auto · Horizontal (${columnsCount} tiras/hoja)`
-            : `Horizontal (${columnsCount} tiras/hoja)`,
-        columnsCount,
-        ticketWidthMm,
-        fontSizePt: totalCourses > 24 ? 6.0 : 6.4,
-        lineHeight: 1.14,
-        rowPadPx: 1.8,
-      };
-    }
-
-    const columnsCount = heavyChanges ? 3 : 4;
-    const ticketWidthMm = columnsCount === 3 ? 62 : 46;
-    return {
-      isLandscape: false,
-      orientationLabel:
-        printMode === "auto"
-          ? `Auto · Vertical (${columnsCount} tiras/hoja por cambios)`
-          : `Vertical (${columnsCount} tiras/hoja)`,
-      columnsCount,
-      ticketWidthMm,
-      fontSizePt: heavyChanges || totalCourses > 24 ? 6.1 : 6.5,
-      lineHeight: 1.14,
-      rowPadPx: 1.6,
-    };
-  }, [activeMenu.length, maxChangesInShift, printMode]);
-
-  function chunkComandasForPrint(list: ShiftComanda[]): ShiftComanda[][] {
-    const perPage = adaptivePrintSpec.columnsCount;
-    const pages: ShiftComanda[][] = [];
-    for (let i = 0; i < list.length; i += perPage) {
-      pages.push(list.slice(i, i + perPage));
-    }
-    return pages;
-  }
-
-  function openAdaptivePrintDocument(title: string, bodyHtml: string) {
-    const css = buildAdaptivePrintCss(adaptivePrintSpec);
-    const win = window.open("", "_blank", "width=980,height=1100");
-    if (!win) {
-      window.print();
-      return;
-    }
-    win.document.open();
-    win.document.write(`<!DOCTYPE html>
-<html lang="es">
-<head>
-  <meta charset="utf-8" />
-  <title>${escapeHtml(title)}</title>
-  <style>${css}</style>
-</head>
-<body>
-  ${bodyHtml}
-  <script>
-    window.addEventListener("load", function () {
-      setTimeout(function () {
-        window.focus();
-        window.print();
-      }, 180);
-    });
-  </script>
-</body>
-</html>`);
-    win.document.close();
-  }
+  const blankPrintSpec = useMemo(
+    () =>
+      computeAdaptivePrintSpec({
+        mode: printMode,
+        totalCourses: activeMenu.length,
+        sectionCount: groupedMenuSections.length,
+        ticketCount: 0,
+      }),
+    [activeMenu.length, groupedMenuSections.length, printMode]
+  );
 
   function handlePrintBlankAdaptive() {
     const headerTitle =
@@ -691,65 +441,12 @@ export function ComandasDiaView({
         ? activeEventMenu.event_name
         : `Le Chique (${formattedShortDate})`;
 
-    const rowsHtml = groupedMenuSections
-      .map(([secName, dishes]) => {
-        const secRow = `<tr class="sec-row"><td colspan="4">${escapeHtml(secName)}</td></tr>`;
-        const dishRows = dishes
-          .map(
-            (d) => `<tr>
-              <td class="col-dish">${escapeHtml(d.platillo)}</td>
-              <td class="col-change"></td>
-              <td class="col-box"><span class="chk-sq"></span></td>
-              <td class="col-box"><span class="chk-sq"></span></td>
-            </tr>`
-          )
-          .join("");
-        return secRow + dishRows;
-      })
-      .join("");
-
-    const slots = Array.from({ length: adaptivePrintSpec.columnsCount }, (_, idx) => idx + 1);
-    const ticketsHtml = slots
-      .map(
-        (slot) => `<div class="ticket">
-          <div class="ticket-header">
-            <div class="ticket-brand">
-              <span>${escapeHtml(headerTitle)}</span>
-              <span>#${slot}</span>
-            </div>
-            <div class="ticket-guest-row">
-              <span class="ticket-surname">__________</span>
-              <span class="ticket-hour">____</span>
-            </div>
-            <div class="ticket-meta">
-              <span>PAX:__</span>
-              <span>MESA:__</span>
-              <span>MES:_____</span>
-            </div>
-          </div>
-          <table class="courses">
-            <thead>
-              <tr>
-                <th style="width:50%;text-align:left;">CURSO</th>
-                <th style="width:32%;text-align:left;">CAMBIO</th>
-                <th style="width:9%;text-align:center;">TR</th>
-                <th style="width:9%;text-align:center;">SA</th>
-              </tr>
-            </thead>
-            <tbody>${rowsHtml}</tbody>
-          </table>
-          <div class="ticket-obs">
-            <p class="ticket-obs-title">OBSERVACIONES:</p>
-            <div class="obs-freebox"></div>
-          </div>
-        </div>`
-      )
-      .join("");
-
-    openAdaptivePrintDocument(
-      `Comandas_Blanco_${formattedShortDate}`,
-      `<div class="print-sheet">${ticketsHtml}</div>`
-    );
+    printAdaptiveBlankTickets({
+      groupedSections: groupedMenuSections,
+      headerTitle,
+      documentTitle: `Comandas_Blanco_${formattedShortDate}`,
+      spec: blankPrintSpec,
+    });
   }
 
   function handlePrintTurnoAdaptive() {
@@ -758,87 +455,15 @@ export function ComandasDiaView({
         ? `${activeEventMenu.event_name} (${formattedShortDate})`
         : `Le Chique (${formattedShortDate})`;
 
-    const pages = chunkComandasForPrint(effectiveComandas);
-    const sheetsHtml = pages
-      .map((group) => {
-        const cards = group
-          .map((c) => {
-            const surname = resolveCleanTicketSurname(c.huesped);
-            const waiterLabel =
-              c.mesero?.trim() ||
-              c.dessert_board?.server_name?.trim() ||
-              "_____";
-            const obsLines = buildTicketObservations(c);
-
-            const rowsHtml = groupedMenuSections
-              .map(([secName, dishes]) => {
-                const secRow = `<tr class="sec-row"><td colspan="4">${escapeHtml(secName)}</td></tr>`;
-                const dishRows = dishes
-                  .map((d) => {
-                    const rawChange = getDishChangeLabel(c, d);
-                    const formattedChange = rawChange
-                      ? rawChange.startsWith("*")
-                        ? rawChange
-                        : `* ${rawChange}`
-                      : "";
-                    return `<tr class="${formattedChange ? "has-change" : ""}">
-                      <td class="col-dish">${escapeHtml(d.platillo)}</td>
-                      <td class="col-change">${escapeHtml(formattedChange)}</td>
-                      <td class="col-box"><span class="chk-sq"></span></td>
-                      <td class="col-box"><span class="chk-sq"></span></td>
-                    </tr>`;
-                  })
-                  .join("");
-                return secRow + dishRows;
-              })
-              .join("");
-
-            return `<div class="ticket">
-              <div class="ticket-header">
-                <div class="ticket-brand">
-                  <span>${escapeHtml(headerTitle)}</span>
-                </div>
-                <div class="ticket-guest-row">
-                  <span class="ticket-surname">${escapeHtml(surname)}</span>
-                  <span class="ticket-hour">${escapeHtml(c.hora || "20:00")}</span>
-                </div>
-                <div class="ticket-meta">
-                  <span>PAX:<b>${Number(c.pax) || 1}</b></span>
-                  <span>MESA:__</span>
-                  <span class="ticket-waiter">MES:${escapeHtml(waiterLabel)}</span>
-                </div>
-              </div>
-              <table class="courses">
-                <thead>
-                  <tr>
-                    <th style="width:50%;text-align:left;">CURSO</th>
-                    <th style="width:32%;text-align:left;">CAMBIO</th>
-                    <th style="width:9%;text-align:center;">TR</th>
-                    <th style="width:9%;text-align:center;">SA</th>
-                  </tr>
-                </thead>
-                <tbody>${rowsHtml}</tbody>
-              </table>
-              <div class="ticket-obs">
-                <p class="ticket-obs-title">OBSERVACIONES:</p>
-                ${obsLines.length > 0
-                ? `<p class="ticket-obs-text">${escapeHtml(obsLines.join(" / "))}</p>`
-                : ""
-              }
-                <div class="obs-freebox"></div>
-              </div>
-            </div>`;
-          })
-          .join("");
-
-        return `<div class="print-sheet">${cards}</div>`;
-      })
-      .join("");
-
-    openAdaptivePrintDocument(
-      `Comandas_Le_Chique_${formattedShortDate}`,
-      sheetsHtml
-    );
+    printAdaptiveTurnoTickets({
+      comandas: effectiveComandas,
+      groupedSections: groupedMenuSections,
+      headerTitle,
+      documentTitle: `Comandas_Le_Chique_${formattedShortDate}`,
+      spec: adaptivePrintSpec,
+      getDishChangeLabel,
+      getObservationsText: buildTicketObservations,
+    });
   }
 
   const totalPaxSelected = useMemo(
@@ -1239,8 +864,8 @@ export function ComandasDiaView({
           type="button"
           onClick={() => setPrintMode(opt.id)}
           className={`px-2 py-1 rounded-md cursor-pointer transition-colors ${printMode === opt.id
-              ? "bg-black text-white font-semibold"
-              : "text-neutral-700 hover:bg-neutral-200/60"
+            ? "bg-black text-white font-semibold"
+            : "text-neutral-700 hover:bg-neutral-200/60"
             }`}
         >
           {opt.label}
@@ -2316,7 +1941,7 @@ export function ComandasDiaView({
       {/* Modal: Plantilla en Blanco Adaptativa */}
       {fullAccess && showBlank3Modal && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-white text-black rounded-2xl w-full max-w-4xl p-5 space-y-4 max-h-[92vh] overflow-y-auto">
+          <div className="bg-white text-black rounded-2xl w-full max-w-6xl p-5 space-y-4 max-h-[92vh] overflow-y-auto">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black pb-3 print:hidden">
               <div>
                 <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold">
@@ -2326,7 +1951,7 @@ export function ComandasDiaView({
                     : ""}
                 </h2>
                 <p className="font-mono text-[10px] text-neutral-500">
-                  {adaptivePrintSpec.orientationLabel} · Continuidad con observaciones
+                  {blankPrintSpec.orientationLabel} · Continuidad directa con observaciones · Largo recortable
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -2349,18 +1974,21 @@ export function ComandasDiaView({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-start justify-center gap-3 p-2">
+            <div
+              className="flex flex-wrap items-start justify-center p-2"
+              style={{ gap: `${blankPrintSpec.gapMm}mm` }}
+            >
               {Array.from(
-                { length: adaptivePrintSpec.columnsCount },
+                { length: blankPrintSpec.columnsCount },
                 (_, idx) => idx + 1
               ).map((slot) => (
                 <div
                   key={slot}
-                  style={{ width: `${adaptivePrintSpec.ticketWidthMm}mm` }}
-                  className="border border-neutral-800 rounded-xs p-1.5 space-y-1 text-[8.5px] flex flex-col justify-start bg-white"
+                  style={{ width: `${blankPrintSpec.ticketWidthMm}mm` }}
+                  className="h-auto border border-zinc-900 rounded-[1mm] p-[1.6mm] flex flex-col justify-start bg-white"
                 >
-                  <div className="border-b border-neutral-800 pb-1 font-mono space-y-0.5">
-                    <div className="flex justify-between font-bold text-[8px] text-neutral-700">
+                  <div className="border-b border-zinc-900 pb-[1.1mm] mb-[0.9mm] font-mono space-y-0.5">
+                    <div className="flex justify-between font-bold text-[6.9pt] text-zinc-900">
                       <span className="truncate">
                         {activeEventMenu && useEventMenu
                           ? activeEventMenu.event_name
@@ -2368,24 +1996,64 @@ export function ComandasDiaView({
                       </span>
                       <span>#{slot}</span>
                     </div>
-                    <div className="flex justify-between items-baseline text-[9.5px]">
-                      <span className="font-bold">__________</span>
-                      <span className="text-[8px]">____</span>
+                    <div className="flex justify-between items-baseline text-[10pt]">
+                      <span className="font-extrabold">__________</span>
+                      <span className="text-[7.9pt] font-bold">____</span>
                     </div>
-                    <div className="flex justify-between text-[7px] text-neutral-800">
-                      <span>PAX:__</span>
-                      <span>MESA:__</span>
-                      <span>MES:_____</span>
+                    <div className="flex justify-between text-[6.8pt] text-zinc-900">
+                      <span>
+                        PAX: <b>__</b>
+                      </span>
+                      <span>MESA: __</span>
+                      <span>MES: _____</span>
                     </div>
                   </div>
 
-                  <table className="w-full border-collapse text-[6.3pt] leading-[1.14] table-fixed">
+                  <table
+                    className="w-full border-collapse table-fixed"
+                    style={{
+                      fontSize: `${blankPrintSpec.fontSizePt}pt`,
+                      lineHeight: blankPrintSpec.lineHeight,
+                    }}
+                  >
                     <thead>
-                      <tr className="border-b border-neutral-800 font-mono uppercase text-[5.8pt]">
-                        <th className="py-[1.5px] px-[1.5px] text-left w-[50%]">CURSO</th>
-                        <th className="py-[1.5px] px-[1.5px] text-left w-[32%]">CAMBIO</th>
-                        <th className="py-[1.5px] px-[1px] text-center w-[9%]">TR</th>
-                        <th className="py-[1.5px] px-[1px] text-center w-[9%]">SA</th>
+                      <tr className="border-b border-zinc-900 font-mono uppercase text-[6.1pt]">
+                        <th
+                          style={{
+                            paddingTop: `${blankPrintSpec.rowPadPx}px`,
+                            paddingBottom: `${blankPrintSpec.rowPadPx}px`,
+                          }}
+                          className="px-[1.5px] text-left w-[50%]"
+                        >
+                          CURSO
+                        </th>
+                        <th
+                          style={{
+                            paddingTop: `${blankPrintSpec.rowPadPx}px`,
+                            paddingBottom: `${blankPrintSpec.rowPadPx}px`,
+                          }}
+                          className="px-[1.5px] text-left w-[32%]"
+                        >
+                          CAMBIO
+                        </th>
+                        <th
+                          style={{
+                            paddingTop: `${blankPrintSpec.rowPadPx}px`,
+                            paddingBottom: `${blankPrintSpec.rowPadPx}px`,
+                          }}
+                          className="px-[1px] text-center w-[9%]"
+                        >
+                          TR
+                        </th>
+                        <th
+                          style={{
+                            paddingTop: `${blankPrintSpec.rowPadPx}px`,
+                            paddingBottom: `${blankPrintSpec.rowPadPx}px`,
+                          }}
+                          className="px-[1px] text-center w-[9%]"
+                        >
+                          SA
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
@@ -2394,14 +2062,20 @@ export function ComandasDiaView({
                           key={sectionName}
                           sectionName={sectionName}
                           dishes={dishes}
+                          spec={blankPrintSpec}
                         />
                       ))}
                     </tbody>
                   </table>
 
-                  <div className="border-t border-neutral-800 pt-1 font-mono text-[7.5px] space-y-1">
-                    <p className="font-bold text-[7px]">OBSERVACIONES:</p>
-                    <div className="border border-neutral-400 rounded-xs min-h-[16mm] p-1 bg-white" />
+                  <div className="border-t border-zinc-900 pt-[1.1mm] mt-[0.9mm] font-mono">
+                    <p className="font-bold text-[6.8pt] mb-[0.7mm]">
+                      OBSERVACIONES:
+                    </p>
+                    <div
+                      style={{ minHeight: `${blankPrintSpec.obsBoxHeightMm}mm` }}
+                      className="border border-zinc-500 rounded-[0.8mm] p-[1mm] bg-white"
+                    />
                   </div>
                 </div>
               ))}
@@ -2413,7 +2087,7 @@ export function ComandasDiaView({
       {/* Modal: IMPRIMIR COMANDAS DEL TURNO (ADAPTATIVO) */}
       {fullAccess && showTurno3Modal && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-white text-black rounded-2xl w-full max-w-4xl p-5 space-y-4 max-h-[92vh] overflow-y-auto">
+          <div className="bg-white text-black rounded-2xl w-full max-w-6xl p-5 space-y-4 max-h-[92vh] overflow-y-auto">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black pb-3 print:hidden">
               <div>
                 <h2 className="font-mono text-xs uppercase tracking-[0.18em] font-semibold">
@@ -2423,8 +2097,8 @@ export function ComandasDiaView({
                     : ""}
                 </h2>
                 <p className="font-mono text-[10px] text-neutral-500">
-                  {comandas.length} comandas · {totalPaxSelected} PAX ·{" "}
-                  {adaptivePrintSpec.orientationLabel}
+                  {effectiveComandas.length} comandas · {totalPaxSelected} PAX ·{" "}
+                  {adaptivePrintSpec.orientationLabel} · Largo recortable
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -2447,93 +2121,151 @@ export function ComandasDiaView({
               </div>
             </div>
 
-            {chunkComandasForPrint(effectiveComandas).map(
-              (pageGroup, pageIdx, allGroups) => (
-                <div
-                  key={pageIdx}
-                  className={`flex flex-wrap items-start justify-center gap-3 p-2 ${pageIdx < allGroups.length - 1
-                      ? "border-b border-dashed border-neutral-300 pb-4"
-                      : ""
-                    }`}
-                >
-                  {pageGroup.map((c) => {
-                    const obsLines = buildTicketObservations(c);
-                    const surname = resolveCleanTicketSurname(c.huesped);
-                    const waiterLabel =
-                      c.mesero?.trim() ||
-                      c.dessert_board?.server_name?.trim() ||
-                      "_____";
+            {chunkTicketsByColumns(
+              effectiveComandas,
+              adaptivePrintSpec.columnsCount
+            ).map((pageGroup, pageIdx, allGroups) => (
+              <div
+                key={pageIdx}
+                style={{ gap: `${adaptivePrintSpec.gapMm}mm` }}
+                className={`flex flex-wrap items-start justify-center p-2 ${
+                  pageIdx < allGroups.length - 1
+                    ? "border-b border-dashed border-neutral-300 pb-4"
+                    : ""
+                }`}
+              >
+                {pageGroup.map((c) => {
+                  const obsLines = buildTicketObservations(c);
+                  const surname = resolveCleanTicketSurname(c.huesped);
+                  const waiterLabel =
+                    c.mesero?.trim() ||
+                    c.dessert_board?.server_name?.trim() ||
+                    "_____";
+                  const paxClean = Math.max(1, Math.round(Number(c.pax) || 1));
 
-                    return (
-                      <div
-                        key={c.id}
-                        style={{ width: `${adaptivePrintSpec.ticketWidthMm}mm` }}
-                        className="border border-neutral-800 rounded-xs p-1.5 space-y-1 text-[8.5px] flex flex-col justify-start bg-white"
-                      >
-                        <div className="border-b border-neutral-800 pb-1 font-mono space-y-0.5">
-                          <div className="flex justify-between font-bold text-[7.5px] text-neutral-700">
-                            <span className="truncate">
-                              {activeEventMenu && useEventMenu
-                                ? `${activeEventMenu.event_name} (${formattedShortDate})`
-                                : `Le Chique (${formattedShortDate})`}
-                            </span>
-                          </div>
-                          <div className="flex justify-between items-baseline gap-1">
-                            <span className="text-[10.5pt] font-extrabold uppercase truncate">
-                              {surname}
-                            </span>
-                            <span className="shrink-0 text-[7.8pt] font-bold">
-                              {c.hora || "20:00"}
-                            </span>
-                          </div>
-                          <div className="flex justify-between text-[7px] text-neutral-800">
-                            <span>
-                              PAX:<b>{c.pax}</b>
-                            </span>
-                            <span>MESA:__</span>
-                            <span className="truncate max-w-[18mm]">
-                              MES:{waiterLabel}
-                            </span>
-                          </div>
+                  return (
+                    <div
+                      key={c.id}
+                      style={{ width: `${adaptivePrintSpec.ticketWidthMm}mm` }}
+                      className="h-auto border border-zinc-900 rounded-[1mm] p-[1.6mm] flex flex-col justify-start bg-white"
+                    >
+                      <div className="border-b border-zinc-900 pb-[1.1mm] mb-[0.9mm] font-mono space-y-0.5">
+                        <div className="flex justify-between font-bold text-[6.9pt] text-zinc-900">
+                          <span className="truncate">
+                            {activeEventMenu && useEventMenu
+                              ? `${activeEventMenu.event_name} (${formattedShortDate})`
+                              : `Le Chique (${formattedShortDate})`}
+                          </span>
                         </div>
-
-                        <table className="w-full border-collapse text-[6.3pt] leading-[1.14] table-fixed">
-                          <thead>
-                            <tr className="border-b border-neutral-800 font-mono uppercase text-[5.8pt]">
-                              <th className="py-[1.5px] px-[1.5px] text-left w-[50%]">CURSO</th>
-                              <th className="py-[1.5px] px-[1.5px] text-left w-[32%]">CAMBIO</th>
-                              <th className="py-[1.5px] px-[1px] text-center w-[9%]">TR</th>
-                              <th className="py-[1.5px] px-[1px] text-center w-[9%]">SA</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {groupedMenuSections.map(([sectionName, dishes]) => (
-                              <FragmentBlock
-                                key={sectionName}
-                                sectionName={sectionName}
-                                dishes={dishes}
-                                comanda={c}
-                                getDishChangeLabel={getDishChangeLabel}
-                              />
-                            ))}
-                          </tbody>
-                        </table>
-
-                        <div className="border-t border-neutral-800 pt-1 font-mono text-[7.5px] space-y-1">
-                          <p className="font-bold text-[7px]">OBSERVACIONES:</p>
-                          {obsLines.length > 0 ? (
-                            <p className="font-bold text-[7.6pt] leading-tight break-words">
-                              {obsLines.join(" / ")}
-                            </p>
-                          ) : null}
-                          <div className="border border-neutral-400 rounded-xs min-h-[16mm] p-1 bg-white" />
+                        <div className="flex justify-between items-baseline gap-1">
+                          <span
+                            style={{
+                              fontSize: `${Math.min(
+                                11.4,
+                                Number((adaptivePrintSpec.fontSizePt + 3.5).toFixed(1))
+                              )}pt`,
+                            }}
+                            className="font-extrabold uppercase truncate leading-[1.08]"
+                          >
+                            {surname}
+                          </span>
+                          <span className="shrink-0 text-[7.9pt] font-bold whitespace-nowrap">
+                            {c.hora || "20:00"}
+                          </span>
+                        </div>
+                        <div className="flex justify-between items-center text-[6.8pt] text-zinc-900 gap-1">
+                          <span>
+                            PAX: <b>{paxClean}</b>
+                          </span>
+                          <span>MESA: __</span>
+                          <span className="truncate max-w-[20mm]">
+                            MES: {waiterLabel}
+                          </span>
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
-              )
-            )}
+
+                      <table
+                        className="w-full border-collapse table-fixed"
+                        style={{
+                          fontSize: `${adaptivePrintSpec.fontSizePt}pt`,
+                          lineHeight: adaptivePrintSpec.lineHeight,
+                        }}
+                      >
+                        <thead>
+                          <tr className="border-b border-zinc-900 font-mono uppercase text-[6.1pt]">
+                            <th
+                              style={{
+                                paddingTop: `${adaptivePrintSpec.rowPadPx}px`,
+                                paddingBottom: `${adaptivePrintSpec.rowPadPx}px`,
+                              }}
+                              className="px-[1.5px] text-left w-[50%]"
+                            >
+                              CURSO
+                            </th>
+                            <th
+                              style={{
+                                paddingTop: `${adaptivePrintSpec.rowPadPx}px`,
+                                paddingBottom: `${adaptivePrintSpec.rowPadPx}px`,
+                              }}
+                              className="px-[1.5px] text-left w-[32%]"
+                            >
+                              CAMBIO
+                            </th>
+                            <th
+                              style={{
+                                paddingTop: `${adaptivePrintSpec.rowPadPx}px`,
+                                paddingBottom: `${adaptivePrintSpec.rowPadPx}px`,
+                              }}
+                              className="px-[1px] text-center w-[9%]"
+                            >
+                              TR
+                            </th>
+                            <th
+                              style={{
+                                paddingTop: `${adaptivePrintSpec.rowPadPx}px`,
+                                paddingBottom: `${adaptivePrintSpec.rowPadPx}px`,
+                              }}
+                              className="px-[1px] text-center w-[9%]"
+                            >
+                              SA
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {groupedMenuSections.map(([sectionName, dishes]) => (
+                            <FragmentBlock
+                              key={sectionName}
+                              sectionName={sectionName}
+                              dishes={dishes}
+                              spec={adaptivePrintSpec}
+                              comanda={c}
+                              getDishChangeLabel={getDishChangeLabel}
+                            />
+                          ))}
+                        </tbody>
+                      </table>
+
+                      <div className="border-t border-zinc-900 pt-[1.1mm] mt-[0.9mm] font-mono">
+                        <p className="font-bold text-[6.8pt] mb-[0.7mm]">
+                          OBSERVACIONES:
+                        </p>
+                        {obsLines.length > 0 ? (
+                          <p className="font-bold text-[7.7pt] leading-[1.18] mb-[0.9mm] break-words">
+                            {obsLines.join(" / ")}
+                          </p>
+                        ) : null}
+                        <div
+                          style={{
+                            minHeight: `${adaptivePrintSpec.obsBoxHeightMm}mm`,
+                          }}
+                          className="border border-zinc-500 rounded-[0.8mm] p-[1mm] bg-white"
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
           </div>
         </div>
       )}
@@ -2544,20 +2276,28 @@ export function ComandasDiaView({
 function FragmentBlock({
   sectionName,
   dishes,
+  spec,
   comanda,
   getDishChangeLabel,
 }: {
   sectionName: string;
   dishes: MenuItem[];
+  spec: AdaptivePrintSpec;
   comanda?: ShiftComanda;
   getDishChangeLabel?: (c: ShiftComanda, d: MenuItem) => string | null;
 }) {
+  const secPadPx = Math.max(1.6, Number((spec.rowPadPx - 0.1).toFixed(1)));
   return (
     <>
-      <tr className="bg-neutral-900 text-white border-b border-black">
+      <tr className="bg-zinc-900 text-white border-b border-black">
         <td
           colSpan={4}
-          className="py-[1.5px] px-[1.5px] font-mono text-[5.8pt] font-bold uppercase tracking-wider text-center"
+          style={{
+            fontSize: `${spec.secFontSizePt}pt`,
+            paddingTop: `${secPadPx}px`,
+            paddingBottom: `${secPadPx}px`,
+          }}
+          className="px-[1.8px] font-mono font-bold uppercase tracking-[0.04em] text-center"
         >
           {sectionName}
         </td>
@@ -2570,21 +2310,49 @@ function FragmentBlock({
         return (
           <tr
             key={dish.id}
-            className={`border-b border-neutral-300 ${changeLabel ? "bg-neutral-100" : ""}`}
+            className={`border-b border-zinc-300 ${
+              changeLabel ? "bg-zinc-100" : ""
+            }`}
           >
-            <td className="py-[1.6px] px-[1.5px] truncate">{dish.platillo}</td>
-            <td className="py-[1.6px] px-[1.5px] font-bold break-words">
+            <td
+              style={{
+                paddingTop: `${spec.rowPadPx}px`,
+                paddingBottom: `${spec.rowPadPx}px`,
+              }}
+              className="px-[1.6px] truncate align-middle"
+            >
+              {dish.platillo}
+            </td>
+            <td
+              style={{
+                paddingTop: `${spec.rowPadPx}px`,
+                paddingBottom: `${spec.rowPadPx}px`,
+              }}
+              className="px-[1.6px] font-bold break-words align-middle"
+            >
               {changeLabel
                 ? changeLabel.startsWith("*")
                   ? changeLabel
                   : `* ${changeLabel}`
                 : ""}
             </td>
-            <td className="py-[1.6px] px-[1px] text-center border-l border-neutral-300 whitespace-nowrap">
-              <span className="inline-block w-2.5 h-2.5 border border-neutral-500 align-middle" />
+            <td
+              style={{
+                paddingTop: `${spec.rowPadPx}px`,
+                paddingBottom: `${spec.rowPadPx}px`,
+              }}
+              className="px-[1px] text-center border-l border-zinc-400 whitespace-nowrap align-middle"
+            >
+              <span className="inline-block w-[2.8mm] h-[2.8mm] border-[0.5pt] border-zinc-700 bg-white align-middle" />
             </td>
-            <td className="py-[1.6px] px-[1px] text-center border-l border-neutral-300 whitespace-nowrap">
-              <span className="inline-block w-2.5 h-2.5 border border-neutral-500 align-middle" />
+            <td
+              style={{
+                paddingTop: `${spec.rowPadPx}px`,
+                paddingBottom: `${spec.rowPadPx}px`,
+              }}
+              className="px-[1px] text-center border-l border-zinc-400 whitespace-nowrap align-middle"
+            >
+              <span className="inline-block w-[2.8mm] h-[2.8mm] border-[0.5pt] border-zinc-700 bg-white align-middle" />
             </td>
           </tr>
         );
