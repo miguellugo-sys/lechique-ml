@@ -243,21 +243,44 @@ begin
   v_now := greatest(clock_timestamp(), coalesce(v_row.updated_at, '-infinity'::timestamptz) + interval '1 millisecond');
   v_timer := coalesce(v_row.table_timers->p_reserva_id, '{}'::jsonb);
   if p_action = 'start' then
-    if v_timer->>'status' in ('EN_CURSO', 'PAUSADA', 'FINALIZADA') then raise exception 'La mesa ya tiene un cronómetro; actualiza la pantalla'; end if;
-    v_timer := v_timer || jsonb_build_object('status', 'EN_CURSO', 'started_at', v_now, 'mezcal_at', v_now,
-      'mezcal_elapsed_seconds', 0, 'started_by', v_name, 'running_since', v_now, 'elapsed_seconds', 0);
-  elsif p_action = 'pause' and v_timer->>'status' = 'EN_CURSO' then
-    v_elapsed := coalesce((v_timer->>'elapsed_seconds')::numeric, 0)
-      + greatest(0, extract(epoch from (v_now - (v_timer->>'running_since')::timestamptz)));
-    v_timer := (v_timer - 'running_since') || jsonb_build_object('status', 'PAUSADA', 'paused_at', v_now, 'elapsed_seconds', v_elapsed);
+    if v_timer->>'status' = 'EN_CURSO' then
+      v_timer := v_timer || jsonb_build_object('mezcal_at', coalesce((v_timer->>'mezcal_at')::timestamptz, v_now));
+    else
+      v_timer := (v_timer - 'paused_at' - 'finished_at') || jsonb_build_object('status', 'EN_CURSO',
+        'started_at', coalesce((v_timer->>'started_at')::timestamptz, v_now),
+        'mezcal_at', coalesce((v_timer->>'mezcal_at')::timestamptz, v_now),
+        'mezcal_elapsed_seconds', coalesce((v_timer->>'mezcal_elapsed_seconds')::numeric, 0),
+        'started_by', coalesce(nullif(v_timer->>'started_by', ''), v_name),
+        'running_since', v_now, 'elapsed_seconds', coalesce((v_timer->>'elapsed_seconds')::numeric, 0));
+    end if;
+  elsif p_action = 'pause' then
+    if v_timer->>'status' = 'EN_CURSO' then
+      v_elapsed := coalesce((v_timer->>'elapsed_seconds')::numeric, 0)
+        + greatest(0, extract(epoch from (v_now - (v_timer->>'running_since')::timestamptz)));
+      v_timer := (v_timer - 'running_since') || jsonb_build_object('status', 'PAUSADA', 'paused_at', v_now, 'elapsed_seconds', v_elapsed);
+    end if;
   elsif p_action = 'reset' then
     v_timer := jsonb_build_object('status', 'EN_CURSO', 'started_at', v_now, 'mezcal_at', v_now,
       'mezcal_elapsed_seconds', 0, 'started_by', v_name, 'running_since', v_now, 'elapsed_seconds', 0,
       'dessert_timestamps', coalesce(v_timer->'dessert_timestamps', '{}'::jsonb));
-  elsif p_action = 'resume' and v_timer->>'status' = 'PAUSADA' then
-    v_timer := (v_timer - 'paused_at') || jsonb_build_object('status', 'EN_CURSO', 'running_since', v_now);
+  elsif p_action = 'resume' then
+    v_timer := (v_timer - 'paused_at' - 'finished_at') || jsonb_build_object('status', 'EN_CURSO',
+      'started_at', coalesce((v_timer->>'started_at')::timestamptz, v_now),
+      'mezcal_at', coalesce((v_timer->>'mezcal_at')::timestamptz, v_now),
+      'started_by', coalesce(nullif(v_timer->>'started_by', ''), v_name),
+      'running_since', v_now, 'elapsed_seconds', coalesce((v_timer->>'elapsed_seconds')::numeric, 0));
+  elsif p_action = 'finish' then
+    if v_timer->>'status' is distinct from 'FINALIZADA' then
+      v_elapsed := coalesce((v_timer->>'elapsed_seconds')::numeric, 0);
+      if v_timer->>'status' = 'EN_CURSO' and v_timer->>'running_since' is not null then
+        v_elapsed := v_elapsed + greatest(0, extract(epoch from (v_now - (v_timer->>'running_since')::timestamptz)));
+      end if;
+      v_timer := (v_timer - 'running_since' - 'paused_at') || jsonb_build_object('status', 'FINALIZADA',
+        'started_at', coalesce((v_timer->>'started_at')::timestamptz, v_now),
+        'finished_at', v_now, 'elapsed_seconds', v_elapsed, 'total_minutes', floor(v_elapsed / 60));
+    end if;
   else
-    raise exception 'Acción inválida; el cronómetro solo finaliza al servir Bombones & Ocultos';
+    raise exception 'Acción de cronómetro inválida: %', p_action;
   end if;
   update public.shift_comandas set table_timers = jsonb_set(coalesce(table_timers, '{}'::jsonb), array[p_reserva_id], v_timer, true),
     updated_at = v_now where id = v_row.id;
@@ -346,8 +369,35 @@ begin
   v_result := public.save_dessert_board_before_milestones(p_fecha, p_reserva_id, p_board, p_expected_updated_at, p_finish_dish_id);
   select * into strict v_row from public.shift_comandas where id = v_row.id;
   v_timer := coalesce(v_row.table_timers->p_reserva_id, '{}'::jsonb);
+  v_now := greatest(clock_timestamp(), v_row.updated_at + interval '1 millisecond');
+  if p_finish_dish_id is not null and coalesce(v_timer->>'status', 'SIN_INICIAR') <> 'FINALIZADA' then
+    v_elapsed := coalesce((v_timer->>'elapsed_seconds')::numeric, 0);
+    if v_timer->>'status' = 'EN_CURSO' and v_timer->>'running_since' is not null then
+      v_elapsed := v_elapsed + greatest(0, extract(epoch from (v_now - (v_timer->>'running_since')::timestamptz)));
+    end if;
+    v_timer := (v_timer - 'running_since' - 'paused_at') || jsonb_build_object(
+      'status', 'FINALIZADA',
+      'started_at', coalesce((v_timer->>'started_at')::timestamptz, v_now),
+      'finished_at', v_now,
+      'elapsed_seconds', v_elapsed,
+      'total_minutes', floor(v_elapsed / 60)
+    );
+    update public.shift_comandas set table_timers = jsonb_set(coalesce(table_timers, '{}'::jsonb), array[p_reserva_id], v_timer, true),
+      updated_at = v_now where id = v_row.id;
+  elsif coalesce(v_timer->>'status', 'SIN_INICIAR') = 'SIN_INICIAR'
+    and exists (select 1 from jsonb_array_elements(coalesce(p_board->'dishes', '[]'::jsonb)) d where d->>'estado' in ('en_preparacion', 'listo')) then
+    v_timer := v_timer || jsonb_build_object(
+      'status', 'EN_CURSO',
+      'started_at', v_now,
+      'mezcal_at', v_now,
+      'mezcal_elapsed_seconds', 0,
+      'running_since', v_now,
+      'elapsed_seconds', 0
+    );
+    update public.shift_comandas set table_timers = jsonb_set(coalesce(table_timers, '{}'::jsonb), array[p_reserva_id], v_timer, true),
+      updated_at = v_now where id = v_row.id;
+  end if;
   if v_served and v_timer->>'postres_at' is null then
-    v_now := greatest(clock_timestamp(), v_row.updated_at + interval '1 millisecond');
     v_timer := v_timer || jsonb_build_object('postres_at', v_now);
     if v_timer->>'status' in ('EN_CURSO', 'PAUSADA', 'FINALIZADA') then
       v_elapsed := coalesce((v_timer->>'elapsed_seconds')::numeric, 0);

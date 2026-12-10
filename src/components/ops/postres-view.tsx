@@ -18,7 +18,14 @@ import {
 } from "lucide-react";
 import { sanitizeAllergyList } from "@/lib/allergyResolver";
 import { analyzeDessertAllergies, getRecordedDessertChanges } from "@/lib/allergyResolver";
-import { getFinishedDessertId, getMenuDesserts, prepareDessertBoard } from "@/lib/dessertBoard";
+import {
+  getFinishedDessertId,
+  getMenuDesserts,
+  isBombonesCourse,
+  isOfficialDessertCourse,
+  prepareDessertBoard,
+  sanitizeOfficialDessertBoard,
+} from "@/lib/dessertBoard";
 import { getSingleSurname } from "@/lib/printTickets";
 import { DessertWorkIndicator, TableTimerControls, useTableTimers } from "@/components/ops/table-timers";
 import { useWaiterRotation } from "@/components/ops/use-waiter-rotation";
@@ -94,7 +101,18 @@ function readLocalBoards(fecha: string): Record<string, DessertBoardState> {
   try {
     const raw = window.localStorage.getItem(getLocalStorageKey(fecha));
     if (!raw) return {};
-    return JSON.parse(raw) as Record<string, DessertBoardState>;
+    const parsed = JSON.parse(raw) as Record<string, DessertBoardState>;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const sanitized: Record<string, DessertBoardState> = {};
+    for (const [key, val] of Object.entries(parsed)) {
+      if (!val || typeof val !== "object") continue;
+      sanitized[key] = sanitizeOfficialDessertBoard(
+        val,
+        Boolean(val.has_celebration),
+        { comandaId: key }
+      );
+    }
+    return sanitized;
   } catch {
     return {};
   }
@@ -144,22 +162,24 @@ export function PostresView({
 }: PostresViewProps) {
   const supabase = useMemo(() => getSupabaseClient(), []);
   const rotation = useWaiterRotation();
-  const { refresh: refreshTimers } = useTableTimers();
+  const {
+    timers,
+    update: updateTimer,
+    refresh: refreshTimers,
+  } = useTableTimers();
   const boardQueues = useRef<Record<string, BoardQueue>>({});
   const attemptedMigration = useRef(new Set<string>());
   const [filter, setFilter] = useState<PostresFilter>("todas");
   const [boardOverrides, setBoardOverrides] = useState<
     Record<string, { board: DessertBoardState; pending: boolean }>
   >({});
+  const [busyButtons, setBusyButtons] = useState<Record<string, boolean>>({});
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftMesa, setDraftMesa] = useState("");
   const [draftPax, setDraftPax] = useState(2);
   const [draftCelebraciones, setDraftCelebraciones] = useState("");
   const [draftNotas, setDraftNotas] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
-  const [newDishTextByComanda, setNewDishTextByComanda] = useState<
-    Record<string, string>
-  >({});
 
   const { boards, migrationBoards } = useMemo(() => {
     const local = readLocalBoards(fecha);
@@ -216,29 +236,65 @@ export function PostresView({
         const operation = queue.pending[0];
         let success = false;
         const controller = new AbortController();
-        const timeout = window.setTimeout(() => controller.abort(), 15000);
+        const timeout = window.setTimeout(() => controller.abort(), 6000);
         try {
           for (let attempt = 0; attempt < 3; attempt++) {
-            const nextBoard = operation.change(queue.base);
+            const rawNextBoard = operation.change(queue.base);
+            const effectiveHasCeleb =
+              typeof rawNextBoard.has_celebration === "boolean"
+                ? rawNextBoard.has_celebration
+                : hasCelebration;
+            const nextBoard = sanitizeOfficialDessertBoard(
+              rawNextBoard,
+              effectiveHasCeleb,
+              {
+                comandaId,
+                menuItems,
+                recordedChanges: changesByComanda[comandaId],
+                defaultServerName: comanda?.mesero,
+              }
+            );
             const timerChanged = nextBoard.dishes.some((dish) =>
               dish.estado !== "pendiente" &&
               dish.estado !== (queue.base.dishes.find((previous) => previous.id === dish.id)?.estado ?? "pendiente")
             );
+            const bombonesDish = nextBoard.dishes.find((dish) =>
+              isBombonesCourse(dish.nombre)
+            );
+            const shouldFinishTable =
+              Boolean(operation.finishDishId) ||
+              (bombonesDish?.estado === "listo" &&
+                (queue.base.dishes.find((d) => isBombonesCourse(d.nombre))?.estado ??
+                  "pendiente") !== "listo");
+
             const { data, error } = await supabase.rpc("save_dessert_board_v2", {
               p_fecha: dateVal,
               p_reserva_id: comandaId,
               p_board: nextBoard,
               p_expected_updated_at: queue.base.updated_at ?? null,
-              p_finish_dish_id: operation.finishDishId
-                ? nextBoard.dishes.find((dish) => dish.nombre === "Bombones & Ocultos")?.id ?? null
+              p_finish_dish_id: shouldFinishTable
+                ? bombonesDish?.id ?? operation.finishDishId
                 : null,
               p_mark_served: operation.markServed,
             }).abortSignal(controller.signal);
             if (!error) {
               if (!data || !Array.isArray(data.dishes)) throw new Error("El servidor devolvió un tablero inválido.");
-              queue.base = data as DessertBoardState;
+              queue.base = sanitizeOfficialDessertBoard(
+                data as DessertBoardState,
+                effectiveHasCeleb,
+                {
+                  comandaId,
+                  menuItems,
+                  recordedChanges: changesByComanda[comandaId],
+                  defaultServerName: comanda?.mesero,
+                }
+              );
               writeLocalBoard(dateVal, comandaId, queue.base);
-              if (timerChanged) void refreshTimers();
+              if (shouldFinishTable) {
+                await updateTimer(comandaId, "finish").catch(() => {});
+              } else if (timerChanged) {
+                void refreshTimers();
+              }
               success = true;
               break;
             }
@@ -254,12 +310,12 @@ export function PostresView({
               : null;
             queue.base = prepareDessertBoard(
               comandaId, aggregate?.[comandaId] ?? nested, menuItems,
-              hasCelebration, menuReady
+              hasCelebration, menuReady, changesByComanda[comandaId]
             ).board;
           }
         } catch (error) {
           onNotify("error", controller.signal.aborted
-            ? "El guardado tardó demasiado. Actualiza y verifica el tablero antes de reintentar."
+            ? "Tiempo de espera agotado (6s) al guardar postre. Reintenta."
             : `No se guardó el tablero: ${error instanceof Error ? error.message : "Error inesperado."}`);
         } finally {
           window.clearTimeout(timeout);
@@ -277,7 +333,7 @@ export function PostresView({
       showPending();
       if (!queue.running) void drain();
     });
-  }, [boards, comandas, fecha, menuItems, menuReady, onNotify, refreshTimers, supabase]);
+  }, [boards, changesByComanda, comandas, fecha, menuItems, menuReady, onNotify, refreshTimers, supabase, updateTimer]);
 
   useEffect(() => {
     if (!canEditModule) return;
@@ -292,6 +348,29 @@ export function PostresView({
     }
   }, [canEditModule, comandas, migrationBoards, fecha, menuItems, menuReady, persistBoard]);
 
+  async function runWithButtonGuard(buttonKey: string, task: () => Promise<void>) {
+    if (busyButtons[buttonKey]) return;
+    setBusyButtons((prev) => ({ ...prev, [buttonKey]: true }));
+    const safetyId = window.setTimeout(() => {
+      setBusyButtons((prev) => {
+        if (!prev[buttonKey]) return prev;
+        const next = { ...prev };
+        delete next[buttonKey];
+        return next;
+      });
+    }, 6250);
+    try {
+      await task();
+    } finally {
+      window.clearTimeout(safetyId);
+      setBusyButtons((prev) => {
+        const next = { ...prev };
+        delete next[buttonKey];
+        return next;
+      });
+    }
+  }
+
   function cycleDishStatus(comandaId: string, dishId: string) {
     const comanda = comandas.find((item) => item.id === comandaId);
     const queue = boardQueues.current[`${comanda?.fecha || comanda?.service_date || fecha}:${comandaId}`];
@@ -305,23 +384,59 @@ export function PostresView({
     const nextEstado: DessertItemStatus = selected.estado === "pendiente"
       ? "en_preparacion" : selected.estado === "en_preparacion" ? "listo" : "pendiente";
     const hora = nextEstado === "listo" ? getCancunTimeNow() : null;
-    void persistBoard(comandaId, (current) => ({
-      ...current,
-      dishes: current.dishes.map((dish) =>
-        dish.id === dishId || (selected.menu_item_id && dish.menu_item_id === selected.menu_item_id) || dish.nombre === selected.nombre
-          ? { ...dish, estado: nextEstado, listo_hora: hora } : dish),
-    }), getFinishedDessertId(selected, nextEstado), nextEstado === "listo");
+    const finishId = getFinishedDessertId(selected, nextEstado);
+    const currentTimerStatus = timers[comandaId]?.status ?? "SIN_INICIAR";
+
+    void runWithButtonGuard(`${comandaId}:${dishId}`, async () => {
+      if (
+        !finishId &&
+        (nextEstado === "en_preparacion" || nextEstado === "listo") &&
+        currentTimerStatus === "SIN_INICIAR"
+      ) {
+        await updateTimer(comandaId, "start").catch(() => {});
+      }
+      await persistBoard(
+        comandaId,
+        (current) => ({
+          ...current,
+          dishes: current.dishes.map((dish) =>
+            dish.id === dishId ||
+            (selected.menu_item_id && dish.menu_item_id === selected.menu_item_id) ||
+            dish.nombre === selected.nombre
+              ? { ...dish, estado: nextEstado, listo_hora: hora }
+              : dish
+          ),
+        }),
+        finishId,
+        nextEstado === "listo"
+      );
+    });
   }
 
   async function updateInlineField(
     comanda: ShiftComanda,
     patch: Partial<ShiftComanda>
   ) {
-    await onUpdateComanda(comanda.id, {
+    const saved = await onUpdateComanda(comanda.id, {
       fecha: comanda.fecha || comanda.service_date || fecha,
       service_date: comanda.fecha || comanda.service_date || fecha,
       ...patch,
     }, "postres.inline_edited");
+    if (saved && "celebraciones" in patch) {
+      const hasCeleb = Boolean(patch.celebraciones && patch.celebraciones.trim().length > 0);
+      await persistBoard(comanda.id, (current) =>
+        sanitizeOfficialDessertBoard(
+          { ...current, has_celebration: hasCeleb },
+          hasCeleb,
+          {
+            comandaId: comanda.id,
+            menuItems,
+            recordedChanges: changesByComanda[comanda.id],
+            defaultServerName: comanda.mesero,
+          }
+        )
+      );
+    }
   }
 
   function toggleDishStatus(
@@ -336,13 +451,35 @@ export function PostresView({
     const selected = board.dishes.find((dish) => dish.id === dishId);
     if (!selected) return;
     const nextEstado: DessertItemStatus = selected.estado === targetStatus ? "pendiente" : targetStatus;
+    const finishId = getFinishedDessertId(selected, nextEstado);
+    const currentTimerStatus = timers[comandaId]?.status ?? "SIN_INICIAR";
 
-    void persistBoard(comandaId, (current) => ({
-      ...current,
-      dishes: current.dishes.map((dish) => dish.id === dishId
-        ? { ...dish, estado: nextEstado, listo_hora: nextEstado === "listo" ? hora : null }
-        : dish),
-    }), getFinishedDessertId(selected, nextEstado), nextEstado === "listo");
+    void runWithButtonGuard(`${comandaId}:${dishId}:${targetStatus}`, async () => {
+      if (
+        !finishId &&
+        (nextEstado === "en_preparacion" || nextEstado === "listo") &&
+        currentTimerStatus === "SIN_INICIAR"
+      ) {
+        await updateTimer(comandaId, "start").catch(() => {});
+      }
+      await persistBoard(
+        comandaId,
+        (current) => ({
+          ...current,
+          dishes: current.dishes.map((dish) =>
+            dish.id === dishId
+              ? {
+                  ...dish,
+                  estado: nextEstado,
+                  listo_hora: nextEstado === "listo" ? hora : null,
+                }
+              : dish
+          ),
+        }),
+        finishId,
+        nextEstado === "listo"
+      );
+    });
   }
 
   function toggleWholeTable(comandaId: string, targetStatus: DessertItemStatus) {
@@ -352,6 +489,10 @@ export function PostresView({
     const allInTarget = board.dishes.every((d) => d.estado === targetStatus);
     const nextEstado: DessertItemStatus = allInTarget ? "pendiente" : targetStatus;
     const hora = nextEstado === "listo" ? getCancunTimeNow() : null;
+    const bombonesDish = board.dishes.find((d) => isBombonesCourse(d.nombre));
+    const finishId =
+      nextEstado === "listo" && bombonesDish ? bombonesDish.id : null;
+    const currentTimerStatus = timers[comandaId]?.status ?? "SIN_INICIAR";
 
     const nextDishes = board.dishes.map((d) => ({
       ...d,
@@ -359,29 +500,25 @@ export function PostresView({
       listo_hora: hora,
     }));
 
-    void persistBoard(comandaId, (current) => ({
-      ...current,
-      dishes: current.dishes.map((dish) => nextDishes.find((next) => next.id === dish.id) ?? dish),
-    }), null, nextEstado === "listo");
-  }
-
-  function handleAddDish(comandaId: string) {
-    const label = (newDishTextByComanda[comandaId] ?? "").trim();
-    if (!label) return;
-    const board = boards[comandaId];
-    if (!board) return;
-
-    const nextDishes: DessertBoardDish[] = [
-      ...board.dishes,
-      {
-        id: `${comandaId}-custom-${crypto.randomUUID()}`,
-        nombre: label,
-        estado: "pendiente",
-        listo_hora: null,
-      },
-    ];
-    setNewDishTextByComanda((prev) => ({ ...prev, [comandaId]: "" }));
-    void persistBoard(comandaId, (current) => ({ ...current, dishes: [...current.dishes, nextDishes[nextDishes.length - 1]] }));
+    void runWithButtonGuard(`${comandaId}:whole:${targetStatus}`, async () => {
+      if (
+        nextEstado === "en_preparacion" &&
+        currentTimerStatus === "SIN_INICIAR"
+      ) {
+        await updateTimer(comandaId, "start").catch(() => {});
+      }
+      await persistBoard(
+        comandaId,
+        (current) => ({
+          ...current,
+          dishes: current.dishes.map(
+            (dish) => nextDishes.find((next) => next.id === dish.id) ?? dish
+          ),
+        }),
+        finishId,
+        nextEstado === "listo"
+      );
+    });
   }
 
   function startEditing(comanda: ShiftComanda) {
@@ -654,13 +791,16 @@ export function PostresView({
                         /buñuelo/i.test(dish.nombre) && allergyAnalysis.sweetAffected && !change && !dish.alergia_nota
                           ? allergyAnalysis.keywords.join(", ") : null].filter(Boolean).join(" · ");
                       const needsAdjustment =
-                        Boolean(note) || (allergyAnalysis.sweetAffected &&
-                        /buñuelo|marquesita|pastel|donita|cítrico|citrico|plátano|platano|tonka|trufa/i.test(dish.nombre));
+                        Boolean(note) ||
+                        (allergyAnalysis.sweetAffected &&
+                          isOfficialDessertCourse(dish.nombre) &&
+                          !isBombonesCourse(dish.nombre));
                       return (
                         <span key={dish.id} className="flex w-max max-w-36 shrink-0 flex-col items-center gap-1 sm:max-w-44">
                           <button
                             type="button"
                             title={dish.nombre}
+                            disabled={Boolean(busyButtons[`${comanda.id}:${dish.id}`])}
                             onClick={() => cycleDishStatus(comanda.id, dish.id)}
                             className={`touch-manipulation relative min-h-11 w-full rounded-lg border px-2 py-1.5 text-xs font-semibold whitespace-normal leading-tight [overflow-wrap:anywhere] disabled:opacity-100 disabled:[-webkit-text-fill-color:currentColor] ${
                               ready
@@ -840,15 +980,16 @@ export function PostresView({
                           /buñuelo/i.test(dish.nombre) && allergyAnalysis.sweetAffected && !change && !dish.alergia_nota
                             ? allergyAnalysis.keywords.join(", ") : null].filter(Boolean).join(" · ");
                         const needsAdjustment =
-                          Boolean(note) || (allergyAnalysis.sweetAffected &&
-                          /buñuelo|marquesita|pastel|donita|citrico|platano|tonka|trufa/i.test(
-                            dish.nombre
-                          ));
+                          Boolean(note) ||
+                          (allergyAnalysis.sweetAffected &&
+                            isOfficialDessertCourse(dish.nombre) &&
+                            !isBombonesCourse(dish.nombre));
                         return (
                           <span key={dish.id} className="flex w-max max-w-44 shrink-0 flex-col items-center gap-1">
                             <button
                               type="button"
                               title={dish.nombre}
+                              disabled={Boolean(busyButtons[`${comanda.id}:${dish.id}`])}
                               onClick={() => cycleDishStatus(comanda.id, dish.id)}
                               className={`touch-manipulation relative min-h-11 w-full rounded-lg border px-2 py-1.5 text-xs font-semibold whitespace-normal leading-tight [overflow-wrap:anywhere] transition disabled:opacity-100 disabled:[-webkit-text-fill-color:currentColor] ${
                                 ready
@@ -1117,35 +1258,6 @@ export function PostresView({
                     })}
                   </div>
 
-                  {/* Agregar plato extra a esta mesa */}
-                  <div className="mt-2.5 flex items-center gap-2">
-                    <input
-                      type="text"
-                      value={newDishTextByComanda[comanda.id] ?? ""}
-                      onChange={(e) =>
-                        setNewDishTextByComanda((prev) => ({
-                          ...prev,
-                          [comanda.id]: e.target.value,
-                        }))
-                      }
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          handleAddDish(comanda.id);
-                        }
-                      }}
-                      placeholder="+ Agregar postre o nota extra..."
-                      className="flex-1 rounded-xl border border-[#E7E5DE] bg-white px-3 py-1.5 text-xs focus:border-[#18181B] focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => handleAddDish(comanda.id)}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-1.5 text-xs font-medium text-[#18181B] hover:bg-[#EFECE4]"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      <span>Agregar</span>
-                    </button>
-                  </div>
                 </div>
 
                 {/* Acciones globales de la mesa */}

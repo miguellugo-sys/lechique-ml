@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import { sanitizeAllergyText } from "@/lib/allergyResolver";
+import { buildDeterministicReservationId } from "@/lib/closureNormalizer";
 import {
   formatGeminiErrorMessage,
   GeminiClientError,
@@ -619,6 +620,7 @@ ${cleanedTextPromptSection}`;
       menuItems,
     });
 
+    const usedIds = new Set<string>();
     const enrichedReservations = rawReservations.map((r, idx) => {
       const paxVal = Math.max(1, Math.round(Number(r.pax) || 2));
       const tableVal = (r.table_number ?? "").trim();
@@ -671,9 +673,40 @@ ${cleanedTextPromptSection}`;
         }
       }
 
+      let stableId = buildDeterministicReservationId(
+        serviceDate,
+        horaClean,
+        tableVal,
+        guestClean
+      );
+      if (usedIds.has(stableId)) {
+        let counter = 2;
+        while (
+          usedIds.has(
+            buildDeterministicReservationId(
+              serviceDate,
+              horaClean,
+              tableVal,
+              guestClean,
+              counter
+            )
+          )
+        ) {
+          counter += 1;
+        }
+        stableId = buildDeterministicReservationId(
+          serviceDate,
+          horaClean,
+          tableVal,
+          guestClean,
+          counter
+        );
+      }
+      usedIds.add(stableId);
+
       return {
-        id: `res_${serviceDate}_${String(horaClean.match(/\d{1,2}:\d{2}/)?.[0] ?? "18:00").replace(":", "")}_${guestClean.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "mesa"}_${idx}`,
-        rowKey: `res_${serviceDate}_${String(horaClean.match(/\d{1,2}:\d{2}/)?.[0] ?? "18:00").replace(":", "")}_${guestClean.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "mesa"}_${idx}`,
+        id: stableId,
+        rowKey: stableId,
         rowIndex: idx,
         folio: r.folio || `OT-${serviceDate.replaceAll("-", "").slice(2)}-${String(idx + 1).padStart(2, "0")}`,
         fecha: serviceDate,

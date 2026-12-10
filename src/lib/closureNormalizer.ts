@@ -1,3 +1,4 @@
+import { sanitizeOfficialDessertBoard } from "@/lib/dessertBoard";
 import type {
   ComandaEstado,
   DessertBoardState,
@@ -370,19 +371,45 @@ function slugReservationName(value: string): string {
     .replace(/^_+|_+$/g, "") || "mesa";
 }
 
+function extractReservationSurnameSlug(fullName: string): string {
+  const cleaned = cleanGuestPrefix((fullName ?? "").replace(/\([^)]*\)/g, " ").trim());
+  const words = cleaned.split(/\s+/).filter(Boolean);
+  if (words.length <= 1) {
+    return slugReservationName(words[0] ?? "huesped");
+  }
+  if (words.length === 2) {
+    return slugReservationName(`${words[1]}_${words[0]}`);
+  }
+  const surnamePart = words.slice(1).join("_");
+  return slugReservationName(`${surnamePart}_${words[0]}`);
+}
+
 function normalizeReservationHour(value: string): string {
   const match = (value ?? "").match(/^(\d{1,2}):(\d{2})/);
   if (!match) return "1800";
   return `${String(Number(match[1])).padStart(2, "0")}${match[2]}`;
 }
 
-function makeDeterministicReservationId(
+export function buildDeterministicReservationId(
   date: string,
   hour: string,
+  mesa: string,
   name: string,
-  index: number
+  disambiguator?: number
 ): string {
-  return `res_${date}_${normalizeReservationHour(hour)}_${slugReservationName(name)}_${Math.max(0, index)}`;
+  const datePart = (date || "turno").trim().slice(0, 10) || "turno";
+  const hourPart = normalizeReservationHour(hour);
+  const tableClean = String(mesa ?? "").trim().replace(/^mesa\s+/i, "").trim();
+  const tablePart =
+    !tableClean || /^(?:s\s*[/.-]?\s*[mn]|sin\s+mesa|ninguna?)$/i.test(tableClean)
+      ? "sm"
+      : slugReservationName(tableClean);
+  const surnamePart = extractReservationSurnameSlug(name);
+  const suffix =
+    typeof disambiguator === "number" && disambiguator > 0
+      ? `_${Math.round(disambiguator)}`
+      : "";
+  return `res_${datePart}_${hourPart}_${tablePart}_${surnamePart}${suffix}`.slice(0, 240);
 }
 
 function parsePaxNumber(raw: unknown): number {
@@ -592,7 +619,7 @@ export function normalizeComandaItem(
           ? (p.menu_changes as Record<string, string>)
           : {};
 
-  const dessertBoard =
+  const rawDessertBoard =
     row.dessert_board && typeof row.dessert_board === "object"
       ? (row.dessert_board as DessertBoardState)
       : p?.dessert_board && typeof p.dessert_board === "object"
@@ -606,8 +633,39 @@ export function normalizeComandaItem(
       : typeof row.reservation_index === "number"
         ? Math.max(0, Math.round(row.reservation_index))
         : 0;
-  const deterministicId = explicitId ||
-    makeDeterministicReservationId(dateVal, hora, finalHuesped, reservationIndex);
+  const deterministicId =
+    explicitId ||
+    buildDeterministicReservationId(
+      dateVal,
+      hora,
+      mesa,
+      finalHuesped,
+      reservationIndex > 0 ? reservationIndex : undefined
+    );
+
+  const meseroVal = str(row.mesero, row.waiter, p?.mesero, p?.waiter) || null;
+  const celebracionesVal =
+    str(
+      row.celebration,
+      row.celebracion,
+      row.celebraciones,
+      row.celebrations,
+      row.occasion,
+      row.vip,
+      p?.celebraciones,
+      p?.celebrations
+    ) || null;
+  const detectedCeleb = Boolean(celebracionesVal && celebracionesVal.trim().length > 0);
+  const effectiveHasCeleb =
+    typeof rawDessertBoard?.has_celebration === "boolean"
+      ? rawDessertBoard.has_celebration
+      : detectedCeleb;
+  const dessertBoard = rawDessertBoard
+    ? sanitizeOfficialDessertBoard(rawDessertBoard, effectiveHasCeleb, {
+        comandaId: deterministicId,
+        defaultServerName: meseroVal,
+      })
+    : null;
 
   return {
     id: deterministicId,
@@ -619,7 +677,7 @@ export function normalizeComandaItem(
     hora,
     categoria,
     habitacion,
-    mesero: str(row.mesero, row.waiter, p?.mesero, p?.waiter) || null,
+    mesero: meseroVal,
     descuento,
     bebida: str(row.bebida, p?.bebida) || null,
     bebida_monto: Math.max(
@@ -628,17 +686,7 @@ export function normalizeComandaItem(
     ),
     barra: str(row.barra, p?.barra) || null,
     vip_tags,
-    celebraciones:
-      str(
-        row.celebration,
-        row.celebracion,
-        row.celebraciones,
-        row.celebrations,
-        row.occasion,
-        row.vip,
-        p?.celebraciones,
-        p?.celebrations
-      ) || null,
+    celebraciones: celebracionesVal,
     guest_profiles: guestProfiles,
     alergias_limpias: alergiasLimpias,
     cambios_aplicados: Math.round(
@@ -727,32 +775,80 @@ export function unpackShiftComandasRows(
         row.dessert_board && typeof row.dessert_board === "object" && !Array.isArray(row.dessert_board)
           ? row.dessert_board as Record<string, unknown>
           : {};
-      nestedArray.forEach((entry, idx) => {
+      const usedIds = new Set<string>();
+      nestedArray.forEach((entry, entryIdx) => {
         if (!entry || typeof entry !== "object") return;
+        const entryObj = entry as Record<string, unknown>;
+        const existingEntryId = [
+          entryObj.id,
+          entryObj.reservation_id,
+          entryObj.rowKey,
+          entryObj.res_id,
+        ]
+          .map((v) => (typeof v === "string" ? v.trim() : ""))
+          .find((v) => v.length > 0) ?? "";
+        const entryHora = String(
+          entryObj.hora ?? entryObj.reservation_time ?? entryObj.time ?? "18:00"
+        );
+        const entryMesa = String(
+          entryObj.mesa ?? entryObj.table_number ?? entryObj.table ?? ""
+        );
+        const entryName = String(
+          entryObj.huesped ?? entryObj.guest_name ?? entryObj.nombre ?? "Mesa"
+        );
+        let candidateId =
+          existingEntryId ||
+          buildDeterministicReservationId(rowDate, entryHora, entryMesa, entryName);
+        if (usedIds.has(candidateId)) {
+          let counter = 2;
+          while (
+            usedIds.has(
+              buildDeterministicReservationId(
+                rowDate,
+                entryHora,
+                entryMesa,
+                entryName,
+                counter
+              )
+            )
+          ) {
+            counter += 1;
+          }
+          candidateId = buildDeterministicReservationId(
+            rowDate,
+            entryHora,
+            entryMesa,
+            entryName,
+            counter
+          );
+        }
+        usedIds.add(candidateId);
+
         const item = normalizeComandaItem(
           {
-            ...(entry as Record<string, unknown>),
-            fecha: (entry as Record<string, unknown>).fecha || rowDate,
-            service_date:
-              (entry as Record<string, unknown>).service_date || rowDate,
-            id:
-              (entry as Record<string, unknown>).id ||
-              (entry as Record<string, unknown>).reservation_id ||
-              (entry as Record<string, unknown>).rowKey ||
-              makeDeterministicReservationId(
-                rowDate,
-                String((entry as Record<string, unknown>).hora ?? (entry as Record<string, unknown>).reservation_time ?? "18:00"),
-                String((entry as Record<string, unknown>).huesped ?? (entry as Record<string, unknown>).guest_name ?? (entry as Record<string, unknown>).nombre ?? "Mesa"),
-                idx
-              ),
-            rowIndex: idx,
+            ...entryObj,
+            fecha: entryObj.fecha || rowDate,
+            service_date: entryObj.service_date || rowDate,
+            id: candidateId,
+            rowIndex: entryIdx,
           },
           rowDate
         );
         if (!item) return;
         const aggregateBoard = dessertBoards[item.id];
         if (aggregateBoard && typeof aggregateBoard === "object" && !Array.isArray(aggregateBoard)) {
-          item.dessert_board = aggregateBoard as DessertBoardState;
+          const rawAgg = aggregateBoard as DessertBoardState;
+          const detectedCeleb = Boolean(
+            item.celebraciones && item.celebraciones.trim().length > 0
+          );
+          const hasCeleb =
+            typeof rawAgg.has_celebration === "boolean"
+              ? rawAgg.has_celebration
+              : detectedCeleb;
+          item.dessert_board = sanitizeOfficialDessertBoard(rawAgg, hasCeleb, {
+            comandaId: item.id,
+            defaultServerName: item.mesero,
+          });
         }
         const dedupeKey = `${item.fecha}|${item.huesped.toLowerCase()}|${item.hora}|${item.mesa}`;
         if (!seen.has(dedupeKey)) {

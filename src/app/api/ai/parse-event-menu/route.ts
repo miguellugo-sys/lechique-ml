@@ -42,7 +42,7 @@ Extrae TODOS los tiempos de este Menú Evento (${eventName || "Cena Especial"} �
 
 Para cada platillo devuelve:
 - orden: número secuencial (1.0, 2.0, 3.0...)
-- seccion: ej. "Snack", "Entrada", "Mar", "Tierra", "Postre", "Petit Fours"
+- seccion: ej. "Botanas", "Entrantes", "Mar", "Principales", "Postres", "Golosinas"
 - platillo: nombre limpio del tiempo
 - firma: "Le Chique" o "${guestChef || "Chef Invitado"}" según corresponda
 - alergenos: lista separada por comas de ingredientes/alérgenos probables (ej. "mariscos, camaron, cerdo, lacteos, gluten, nueces, alcohol"), o "" si no aplica.

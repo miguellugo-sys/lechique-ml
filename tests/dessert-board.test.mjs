@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getFinishedDessertId, getMenuDesserts, prepareDessertBoard } from "../src/lib/dessertBoard.ts";
+import {
+  OFFICIAL_DESSERT_COURSES,
+  getFinishedDessertId,
+  getMenuDesserts,
+  prepareDessertBoard,
+  sanitizeOfficialDessertBoard,
+} from "../src/lib/dessertBoard.ts";
 import { getRecordedDessertChanges } from "../src/lib/allergyResolver.ts";
 
 const dish = (id, nombre, estado = "pendiente", extra = {}) => ({ id, nombre, estado, ...extra });
@@ -78,4 +84,37 @@ test("repairs missing and duplicate ids and applies recorded allergy substitutio
       { original_dish: "Buñuelo", sort_order: 6, replacement_dish: "s/ canela" },
     ] }],
   }, getMenuDesserts(menu)), { bunuelo: "Comensal 1: * s/ canela" });
+});
+
+test("sanitizeOfficialDessertBoard eradicates generic legacy courses and keeps exact 6-course sequence", () => {
+  assert.deepEqual(OFFICIAL_DESSERT_COURSES, [
+    "Cítricos Oxkutzcab",
+    "Marquesita + Trufa Negra",
+    "Pastel de celebración",
+    "Buñuelo",
+    "Plátano + cacao + tonka",
+    "Bombones & Ocultos",
+  ]);
+  const dirty = {
+    dishes: [
+      dish("1", "Pre-postre", "listo"),
+      dish("2", "Pre postre", "listo"),
+      dish("3", "Prepostre", "listo"),
+      dish("4", "Postre 1", "listo"),
+      dish("5", "Postre 2", "listo"),
+      dish("6", "Postre principal", "listo"),
+      dish("7", "Marquesita + Trufa Negra", "en_preparacion", { alergia_nota: "sin lacteos" }),
+      dish("8", "Bombones & Ocultos", "listo", { listo_hora: "22:15" }),
+    ],
+    updated_at: "2026-12-09T22:15:00.000Z",
+  };
+  const cleanNoCeleb = sanitizeOfficialDessertBoard(dirty, false, { comandaId: "m53" });
+  assert.deepEqual(cleanNoCeleb.dishes.map((d) => d.nombre), names);
+  assert.equal(cleanNoCeleb.dishes[1].estado, "en_preparacion");
+  assert.equal(cleanNoCeleb.dishes[1].alergia_nota, "sin lacteos");
+  assert.equal(cleanNoCeleb.dishes[4].estado, "listo");
+  assert.equal(cleanNoCeleb.dishes[4].listo_hora, "22:15");
+
+  const cleanWithCeleb = sanitizeOfficialDessertBoard(dirty, true, { comandaId: "m53" });
+  assert.deepEqual(cleanWithCeleb.dishes.map((d) => d.nombre), [...OFFICIAL_DESSERT_COURSES]);
 });

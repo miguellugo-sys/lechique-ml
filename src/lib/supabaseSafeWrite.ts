@@ -1,6 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { unpackShiftComandasRows } from "@/lib/closureNormalizer";
-import type { ShiftComanda } from "@/types/ops";
+import {
+  buildDeterministicReservationId,
+  unpackShiftComandasRows,
+} from "@/lib/closureNormalizer";
+import { sanitizeOfficialDessertBoard } from "@/lib/dessertBoard";
+import type { DessertBoardState, ShiftComanda } from "@/types/ops";
 
 export type SafeWriteOperation = "insert" | "update" | "upsert";
 
@@ -179,9 +183,62 @@ export async function saveShiftComandasToCloud(
     return { data: null, error: "El turno cambió en otro dispositivo. Actualiza e intenta de nuevo.", conflict: true };
   }
 
+  const usedRowIds = new Set<string>();
+  const sanitizedBoardsFromRows: Record<string, DessertBoardState> = {};
   const rows = comandasArray
     .filter((item) => item && typeof item === "object")
-    .map((item) => item as Record<string, unknown>);
+    .map((item) => {
+      const rec = { ...(item as Record<string, unknown>) };
+      const existingId =
+        typeof rec.id === "string" && rec.id.trim()
+          ? rec.id.trim()
+          : typeof rec.reservation_id === "string" && rec.reservation_id.trim()
+            ? rec.reservation_id.trim()
+            : "";
+      const horaVal = String(rec.hora ?? rec.reservation_time ?? "18:00");
+      const mesaVal = String(rec.mesa ?? rec.table_number ?? "");
+      const nameVal = String(rec.huesped ?? rec.guest_name ?? rec.nombre ?? "Mesa");
+      let finalId =
+        existingId ||
+        buildDeterministicReservationId(fecha, horaVal, mesaVal, nameVal);
+      if (usedRowIds.has(finalId)) {
+        let counter = 2;
+        while (
+          usedRowIds.has(
+            buildDeterministicReservationId(fecha, horaVal, mesaVal, nameVal, counter)
+          )
+        ) {
+          counter += 1;
+        }
+        finalId = buildDeterministicReservationId(
+          fecha,
+          horaVal,
+          mesaVal,
+          nameVal,
+          counter
+        );
+      }
+      usedRowIds.add(finalId);
+      rec.id = finalId;
+
+      const detectedCeleb = Boolean(
+        typeof rec.celebraciones === "string" && rec.celebraciones.trim().length > 0
+      );
+      if (rec.dessert_board && typeof rec.dessert_board === "object" && !Array.isArray(rec.dessert_board)) {
+        const rawB = rec.dessert_board as DessertBoardState;
+        const hasCeleb =
+          typeof rawB.has_celebration === "boolean"
+            ? rawB.has_celebration
+            : detectedCeleb;
+        const cleanBoard = sanitizeOfficialDessertBoard(rawB, hasCeleb, {
+          comandaId: finalId,
+          defaultServerName: typeof rec.mesero === "string" ? rec.mesero : null,
+        });
+        rec.dessert_board = cleanBoard;
+        sanitizedBoardsFromRows[finalId] = cleanBoard;
+      }
+      return rec;
+    });
 
   const turnoSet = new Set(
     rows
@@ -211,8 +268,48 @@ export async function saveShiftComandasToCloud(
     updated_by_name: updatedByName ?? null,
     updated_at: new Date(Math.max(Date.now(), existing?.updated_at ? Date.parse(existing.updated_at) + 1 : 0)).toISOString(),
   };
-  if (dessertBoard && typeof dessertBoard === "object" && !Array.isArray(dessertBoard)) {
-    payload.dessert_board = { ...(existing?.dessert_board as Record<string, unknown> ?? {}), ...dessertBoard };
+  const existingBoardsRaw =
+    existing?.dessert_board &&
+    typeof existing.dessert_board === "object" &&
+    !Array.isArray(existing.dessert_board)
+      ? (existing.dessert_board as Record<string, unknown>)
+      : null;
+
+  if (existingBoardsRaw || (dessertBoard && typeof dessertBoard === "object" && !Array.isArray(dessertBoard))) {
+    const combinedRaw: Record<string, unknown> = {
+      ...(existingBoardsRaw ?? {}),
+      ...(dessertBoard && typeof dessertBoard === "object" && !Array.isArray(dessertBoard)
+        ? dessertBoard
+        : {}),
+    };
+    const sanitizedAggregate: Record<string, DessertBoardState> = {};
+    for (const [boardKey, rawVal] of Object.entries(combinedRaw)) {
+      if (!rawVal || typeof rawVal !== "object" || Array.isArray(rawVal)) continue;
+      const typedVal = rawVal as DessertBoardState;
+      const matchingRow = rows.find((r) => r.id === boardKey);
+      const rowCeleb = Boolean(
+        matchingRow &&
+          typeof matchingRow.celebraciones === "string" &&
+          matchingRow.celebraciones.trim().length > 0
+      );
+      const hasCeleb =
+        typeof typedVal.has_celebration === "boolean"
+          ? typedVal.has_celebration
+          : rowCeleb;
+      sanitizedAggregate[boardKey] = sanitizeOfficialDessertBoard(typedVal, hasCeleb, {
+        comandaId: boardKey,
+        defaultServerName:
+          matchingRow && typeof matchingRow.mesero === "string"
+            ? matchingRow.mesero
+            : null,
+      });
+    }
+    for (const [rowId, rowBoard] of Object.entries(sanitizedBoardsFromRows)) {
+      if (!sanitizedAggregate[rowId]) {
+        sanitizedAggregate[rowId] = rowBoard;
+      }
+    }
+    payload.dessert_board = sanitizedAggregate;
   }
 
   if (existing?.id) {

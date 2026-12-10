@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { EditorialFooter } from "@/components/editorial-footer";
 import {
+  buildDeterministicReservationId,
   clearLocalComandasForDate,
   normalizeComandaItem,
   readLocalComandasForDate,
@@ -48,11 +49,13 @@ import {
 } from "@/lib/timezone";
 import { recordLoginEvent } from "@/lib/loginLogs";
 import {
+  getRecordedDessertChanges,
   resolveDishChangesForReservation,
   sanitizeAllergyList,
   sanitizeAllergyText,
   withAsteriskPrefix,
 } from "@/lib/allergyResolver";
+import { sanitizeOfficialDessertBoard } from "@/lib/dessertBoard";
 import { AssistantDrawer } from "@/components/ops/assistant-drawer";
 import { CapturaCierreView } from "@/components/ops/captura-cierre-view";
 import { ComandasDiaView } from "@/components/ops/comandas-dia-view";
@@ -537,7 +540,35 @@ export function ComandasWorkspace({
     const normalizedRows = rows
       .map((row) => normalizeComandaItem(row, dateVal))
       .filter((row): row is ShiftComanda => row !== null)
-      .map((row) => ({ ...row, isManual: true }));
+      .map((row) => {
+        const stableId =
+          (row.id && row.id.trim()) ||
+          buildDeterministicReservationId(
+            dateVal,
+            row.hora ?? "18:00",
+            row.mesa,
+            row.huesped
+          );
+        const hasCeleb = Boolean(row.celebraciones && row.celebraciones.trim().length > 0);
+        const withId: ShiftComanda = { ...row, id: stableId, isManual: true };
+        const recordedChanges = getRecordedDessertChanges(withId, effectiveMenuItems);
+        const sanitizedBoard = sanitizeOfficialDessertBoard(
+          withId.dessert_board,
+          typeof withId.dessert_board?.has_celebration === "boolean"
+            ? withId.dessert_board.has_celebration
+            : hasCeleb,
+          {
+            comandaId: stableId,
+            menuItems: effectiveMenuItems,
+            recordedChanges,
+            defaultServerName: withId.mesero,
+          }
+        );
+        return {
+          ...withId,
+          dessert_board: sanitizedBoard,
+        };
+      });
     const result = await modifyShiftComandasInCloud(
       supabase, dateVal, { kind: "add", rows: normalizedRows }, profile.id, profile.nombre
     );
@@ -571,15 +602,50 @@ export function ComandasWorkspace({
           100 + Math.random() * 900
         )}`;
 
+      const horaVal = newHora.trim() || "20:00";
+      const mesaVal = newMesa.trim();
+      const huespedVal = newHuesped.trim();
+      const existingIds = new Set(comandas.map((c) => c.id));
+      let newStableId = buildDeterministicReservationId(
+        fecha,
+        horaVal,
+        mesaVal,
+        huespedVal || folioValue
+      );
+      if (existingIds.has(newStableId)) {
+        let counter = 2;
+        while (
+          existingIds.has(
+            buildDeterministicReservationId(
+              fecha,
+              horaVal,
+              mesaVal,
+              huespedVal || folioValue,
+              counter
+            )
+          )
+        ) {
+          counter += 1;
+        }
+        newStableId = buildDeterministicReservationId(
+          fecha,
+          horaVal,
+          mesaVal,
+          huespedVal || folioValue,
+          counter
+        );
+      }
+
       const { count, error } = await resilientInsertComandas([
         {
+          id: newStableId,
           fecha,
           turno: newTurno,
           folio: folioValue,
-          mesa: newMesa.trim(),
-          hora: newHora.trim() || "20:00",
+          mesa: mesaVal,
+          hora: horaVal,
           categoria: newCategoria,
-          huesped: newHuesped.trim(),
+          huesped: huespedVal,
           pax: Number(newPax) || 1,
           estado: "pendiente",
           origen: "manual",
@@ -827,6 +893,31 @@ export function ComandasWorkspace({
       .filter((item) => item.allergiesText.length > 0);
 
     if (candidates.length === 0) {
+      // Sanitizar igualmente cualquier tablero de postres legado del turno
+      for (const c of comandas) {
+        if (!c.dessert_board) continue;
+        const detectedCeleb = Boolean(c.celebraciones && c.celebraciones.trim().length > 0);
+        const hasCeleb =
+          typeof c.dessert_board.has_celebration === "boolean"
+            ? c.dessert_board.has_celebration
+            : detectedCeleb;
+        const sanitized = sanitizeOfficialDessertBoard(c.dessert_board, hasCeleb, {
+          comandaId: c.id,
+          menuItems: effectiveMenuItems,
+          recordedChanges: getRecordedDessertChanges(c, effectiveMenuItems),
+          defaultServerName: c.mesero,
+        });
+        if (JSON.stringify(sanitized.dishes) !== JSON.stringify(c.dessert_board.dishes)) {
+          await modifyShiftComandasInCloud(
+            supabase,
+            fecha,
+            { kind: "update", id: c.id, patch: { dessert_board: sanitized } },
+            profile.id,
+            profile.nombre
+          );
+        }
+      }
+      await fetchComandas(fecha, turno);
       setFeedback({
         type: "info",
         message:
@@ -922,6 +1013,34 @@ export function ComandasWorkspace({
       );
 
       if (appliedCount > 0 || gps.length > 0) {
+        const mergedSustituciones = { ...dishNameMap, ...nextSubs };
+        const updatedComandaForDessert: ShiftComanda = {
+          ...target,
+          alergias_limpias: labels,
+          guest_profiles: gps.length > 0 ? gps : target.guest_profiles ?? [],
+          sustituciones: mergedSustituciones,
+        };
+        const detectedCeleb = Boolean(
+          target.celebraciones && target.celebraciones.trim().length > 0
+        );
+        const hasCeleb =
+          typeof target.dessert_board?.has_celebration === "boolean"
+            ? target.dessert_board.has_celebration
+            : detectedCeleb;
+        const sanitizedBoard = sanitizeOfficialDessertBoard(
+          target.dessert_board,
+          hasCeleb,
+          {
+            comandaId: target.id,
+            menuItems: effectiveMenuItems,
+            recordedChanges: getRecordedDessertChanges(
+              updatedComandaForDessert,
+              effectiveMenuItems
+            ),
+            defaultServerName: target.mesero,
+          }
+        );
+
         const result = await modifyShiftComandasInCloud(supabase, fecha, {
           kind: "update",
           id: target.id,
@@ -929,7 +1048,8 @@ export function ComandasWorkspace({
             alergias_limpias: labels,
             guest_profiles: gps.length > 0 ? gps : target.guest_profiles ?? [],
             cambios_aplicados: appliedCount,
-            sustituciones: { ...dishNameMap, ...nextSubs },
+            sustituciones: mergedSustituciones,
+            dessert_board: sanitizedBoard,
             updated_by: profile.id,
           },
         }, profile.id, profile.nombre);
@@ -1320,16 +1440,59 @@ export function ComandasWorkspace({
       const newCount = importedRows.filter(
         (incoming) => !findExistingReservation(incoming, existingRows)
       ).length;
-      const count = mergedRows.length;
+      const sanitizedImportedRows: ShiftComanda[] = mergedRows.map((row) => {
+        const stableId =
+          (row.id && row.id.trim()) ||
+          buildDeterministicReservationId(
+            targetDate,
+            row.hora ?? "18:00",
+            row.mesa,
+            row.huesped
+          );
+        const detectedCeleb = Boolean(
+          row.celebraciones && row.celebraciones.trim().length > 0
+        );
+        const hasCeleb =
+          typeof row.dessert_board?.has_celebration === "boolean"
+            ? row.dessert_board.has_celebration || detectedCeleb
+            : detectedCeleb;
+        const withId: ShiftComanda = { ...row, id: stableId };
+        const cleanBoard = sanitizeOfficialDessertBoard(
+          withId.dessert_board,
+          hasCeleb,
+          {
+            comandaId: stableId,
+            menuItems: effectiveMenuItems,
+            recordedChanges: getRecordedDessertChanges(withId, effectiveMenuItems),
+            defaultServerName: withId.mesero,
+          }
+        );
+        return {
+          ...withId,
+          dessert_board: cleanBoard,
+        };
+      });
+      const sanitizedDessertBoardsMap: Record<string, unknown> = Object.fromEntries(
+        sanitizedImportedRows
+          .filter((r) => Boolean(r.dessert_board))
+          .map((r) => [r.id, r.dessert_board])
+      );
+
+      const count = sanitizedImportedRows.length;
       if (currentRow && typeof currentRow.updated_at !== "string") {
         throw new Error("El turno no tiene una versión válida; no se puede importar.");
       }
       const cloudResult = await saveShiftComandasToCloud(
         supabase,
         targetDate,
-        mergedRows,
-        { expectedVersion: currentRow?.updated_at ?? null, updatedBy: profile.id,
-          updatedByName: profile.nombre, cancelledComandas }
+        sanitizedImportedRows,
+        {
+          expectedVersion: currentRow?.updated_at ?? null,
+          dessertBoard: sanitizedDessertBoardsMap,
+          updatedBy: profile.id,
+          updatedByName: profile.nombre,
+          cancelledComandas,
+        }
       );
       if (cloudResult.error) {
         setFeedback({
@@ -1338,7 +1501,7 @@ export function ComandasWorkspace({
         });
         return;
       }
-      saveLocalComandasForDate(targetDate, mergedRows);
+      saveLocalComandasForDate(targetDate, sanitizedImportedRows);
       saveCancelledForDate(targetDate, cancelledComandas);
 
       await recordAudit("shift_comanda.pdf_batch_imported", null, {
