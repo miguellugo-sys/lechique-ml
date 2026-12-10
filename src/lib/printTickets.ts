@@ -721,17 +721,44 @@ export function buildAdaptivePrintCss(spec: AdaptivePrintSpec): string {
     .ticket-meta {
       display: flex;
       justify-content: space-between;
-      align-items: center;
-      font-size: 6.8pt;
+      align-items: baseline;
+      font-size: ${spec.ticketWidthMm < 52 ? "6.2pt" : "6.7pt"};
       margin-top: 0.6mm;
-      gap: 1mm;
+      gap: 1.2mm;
       color: #18181b;
+      white-space: nowrap;
+    }
+    .ticket-pax {
+      flex-shrink: 0;
     }
     .ticket-waiter {
-      max-width: ${spec.ticketWidthMm >= 58 ? "22mm" : "17mm"};
+      flex: 1 1 auto;
+      min-width: 0;
+      display: inline-flex;
+      align-items: baseline;
+      gap: 0.7mm;
+    }
+    .ticket-waiter-val {
+      display: inline-block;
+      flex: 1 1 auto;
+      min-width: ${spec.ticketWidthMm >= 56 ? "18mm" : "9.5mm"};
+      border-bottom: 0.6pt solid #52525b;
+      padding: 0 0.4mm;
+      font-weight: 600;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+    }
+    .ticket-mesa {
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: baseline;
+      gap: 0.6mm;
+    }
+    .ticket-mesa-val {
+      display: inline-block;
+      width: ${spec.ticketWidthMm < 48 ? "6mm" : "7mm"};
+      border-bottom: 0.6pt solid #52525b;
     }
     table.courses {
       width: 100%;
@@ -983,10 +1010,11 @@ export function printAdaptiveTurnoTickets({
       const cards = group
         .map((c) => {
           const surname = resolveCleanTicketSurname(c.huesped);
-          const waiterLabel =
+          const rawWaiter =
             c.mesero?.trim() ||
             c.dessert_board?.server_name?.trim() ||
-            "_____";
+            "";
+          const waiterName = /^_+$/.test(rawWaiter) ? "" : rawWaiter;
           const paxClean = Math.max(1, Math.round(Number(c.pax) || 1));
           const obsLines = getObservationsText(c).filter(Boolean);
 
@@ -1023,9 +1051,9 @@ export function printAdaptiveTurnoTickets({
                 <span class="ticket-hour">${escapeHtml(c.hora || "20:00")}</span>
               </div>
               <div class="ticket-meta">
-                <span>PAX: <b>${escapeHtml(String(paxClean))}</b></span>
-                <span>MESA: __</span>
-                <span class="ticket-waiter">MES: ${escapeHtml(waiterLabel)}</span>
+                <span class="ticket-pax">PAX: <b>${escapeHtml(String(paxClean))}</b></span>
+                <span class="ticket-waiter"><span>MESERO:</span><span class="ticket-waiter-val">${waiterName ? escapeHtml(waiterName) : "&nbsp;"}</span></span>
+                <span class="ticket-mesa"><span>MESA:</span><span class="ticket-mesa-val">&nbsp;</span></span>
               </div>
             </div>
             <table class="courses">
@@ -1121,9 +1149,9 @@ export function printAdaptiveBlankTickets({
             <span class="ticket-hour">____</span>
           </div>
           <div class="ticket-meta">
-            <span>PAX: <b>__</b></span>
-            <span>MESA: __</span>
-            <span>MES: _____</span>
+            <span class="ticket-pax">PAX: <b>__</b></span>
+            <span class="ticket-waiter"><span>MESERO:</span><span class="ticket-waiter-val">&nbsp;</span></span>
+            <span class="ticket-mesa"><span>MESA:</span><span class="ticket-mesa-val">&nbsp;</span></span>
           </div>
         </div>
         <table class="courses">
