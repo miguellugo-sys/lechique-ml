@@ -11,7 +11,7 @@ export interface BuiltinAllergyTemplate {
 }
 
 const ADMIN_NOISE_REGEX =
-  /\b(pms\s*:|celebraci[oó]n\s*:|celebrations?\s*:|eventos?\s+especiales|notas\s+generales|hab(?:itaci[oó]n)?\.?\s*:|reserv[oó]\s*:|mdc\s*25\s*%|bebida\s*:|barra\s*:|lugar\s*:|pago|aut\s*|waiver|ligas?\s+de\s+pago|excepci[oó]n\s+de\s+que\s+pague|excepcion\s+de\s+pago|lp\.?\s*aut|ok(?:\s+.*)?|sin\s+alergias|sin\s+cambios|no\s+menciona|ninguna\s+alergia|no\s+allergies)\b/i;
+  /\b(pms\b|celebraci[oó]n\s*:|celebran\s*:|celebrations?\s*:|eventos?\s+especiales|notas\s+generales|notas\s+de\s+la\s+visita|solicitudes\s+del\s+cliente|hab(?:itaci[oó]n)?(?:\s*[:.#-]|\s+\d+|\s+extern|$)|reserv[oó]\s*:|mdc(?:\s*\d+\s*%?)?\b|bebidas?\s*:|barra\s*:|lugar\s*:|pago\b|aut\b|waiver\b|pendiente\s+waiver|waiver\s+ok|ok\s+waiver|ligas?\s+de\s+pago|excepci[oó]n\s+de\s+que\s+pague|excepcion\s+de\s+pago|lp\.?\s*aut|huesped\s+xcaret|confirmad[oa]\b|reservad[oa]\b|finalizada\b|sentad[oa]\b|sin\s+alergias|sin\s+restricciones|sin\s+cambios|no\s+menciona[n]?|ninguna\s+alergia|no\s+allergies)\b/i;
 
 /**
  * Limpia frases de celebración ("luna de miel" / "honeymoon") y bloques administrativos
@@ -24,6 +24,7 @@ export function sanitizeAllergyText(text?: string | null): string {
   const preCleaned = text
     .replace(/\bluna\s+de\s+miel\b/gi, " ")
     .replace(/\bhoneymoon\b/gi, " ")
+    .replace(/\bcelebran\s*:\s*(?:n\/?a|ninguna?|no)\b/gi, " ")
     .replace(/\bn\s*\/\s*a\b/gi, " ")
     .trim();
 
@@ -36,7 +37,10 @@ export function sanitizeAllergyText(text?: string | null): string {
 
   const kept: string[] = [];
   for (const seg of rawSegments) {
-    const normSeg = seg
+    const strippedSeg = seg
+      .replace(/^(?:alergias?|preferencias(?:\s+de\s+comida(?:\s+y\s+bebida)?)?|restricciones?)\s*:\s*/i, "")
+      .trim();
+    const normSeg = strippedSeg
       .toLowerCase()
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "")
@@ -44,22 +48,77 @@ export function sanitizeAllergyText(text?: string | null): string {
 
     if (!normSeg) continue;
     if (ADMIN_NOISE_REGEX.test(normSeg)) continue;
-    if (/^(na|n\/a|ninguna|ninguno|none|sin\s+restricciones)$/i.test(normSeg)) {
+    if (
+      /^(na|n\/a|no|ok|ninguna|ninguno|none|nil|sin\s+restricciones|sin\s+alergias|no\s+menciona[n]?)$/i.test(
+        normSeg
+      )
+    ) {
       continue;
     }
 
-    // Limpiar posibles restos de "Celebración:" o "PMS:" al inicio si vinieran pegados
-    const cleanSeg = seg
+    const cleanSeg = strippedSeg
       .replace(/\bluna\s+de\s+miel\b/gi, "")
       .replace(/\bhoneymoon\b/gi, "")
       .trim();
 
-    if (cleanSeg) {
+    if (
+      cleanSeg &&
+      !kept.some((prev) => prev.toLowerCase() === cleanSeg.toLowerCase())
+    ) {
       kept.push(cleanSeg);
     }
   }
 
   return kept.join(", ");
+}
+
+const CELEBRATION_ADMIN_NOISE_REGEX =
+  /\b(pms\b|notas\s+generales|notas\s+de\s+la\s+visita|hab(?:itaci[oó]n)?(?:\s*[:.#-]|\s+\d+|\s+extern|$)|reserv[oó]\s*:|mdc(?:\s*\d+\s*%?)?\b|bebidas?\s*:|barra\s*:|lugar\s*:|pago\b|aut\b|waiver\b|pendiente\s+waiver|waiver\s+ok|ok\s+waiver|ligas?\s+de\s+pago|lp\.?\s*aut|huesped\s+xcaret|confirmad[oa]\b|reservad[oa]\b|finalizada\b|sentad[oa]\b|sin\s+alergias|sin\s+celebraci[oó]n(?:es)?|no\s+menciona[n]?|no\s+celebran)\b/i;
+
+/**
+ * Filtra basura administrativa y marcadores vacíos ("Celebran: NA", "Ninguna", "LP. AUT",
+ * "Waiver ok", "MDC 25%", "Hab ...", "Huésped Xcaret", "Confirmado") del campo de celebraciones.
+ */
+export function sanitizeCelebrationText(text?: string | null): string {
+  if (!text || typeof text !== "string") return "";
+
+  const segments = text
+    .split(/[·|;\n]+|\/\/|\/|,/)
+    .map((s) =>
+      s
+        .replace(
+          /^(?:celebraci[oó]n(?:es)?|celebran|eventos?\s+especiales|solicitudes\s+del\s+cliente|occasion)\s*[:.-]?\s*/i,
+          ""
+        )
+        .trim()
+    )
+    .filter(Boolean);
+
+  const kept: string[] = [];
+  for (const seg of segments) {
+    const norm = seg
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/^[.:-]+|[.:-]+$/g, "")
+      .trim();
+
+    if (!norm) continue;
+    if (
+      /^(na|n\/a|no|ok|ninguna|ninguno|none|nil|sin\s+celebracion(?:es)?|no\s+menciona[n]?|no\s+aplica)$/i.test(
+        norm
+      )
+    ) {
+      continue;
+    }
+    if (CELEBRATION_ADMIN_NOISE_REGEX.test(norm)) continue;
+
+    if (!kept.some((prev) => prev.toLowerCase() === seg.toLowerCase())) {
+      kept.push(seg);
+    }
+  }
+
+  return kept.join(" / ");
 }
 
 export function sanitizeAllergyList(items?: string[] | null): string[] {
@@ -401,56 +460,56 @@ function matchSegmentToTemplate(
     templates.find((t) => normalizeText(t.keyword) === normalizeText(kwTarget)) ??
     null;
 
-  if (/\b(cerdo|puerco|pork|cochino|marrano)\b/.test(norm)) {
+  if (/\b(cerdo|puerco|pork|cochino|marrano|bacon|tocino|jamon)\b/.test(norm)) {
     return findByKw("no cerdo");
   }
-  if (/\b(camaron|camarones|shrimp)\b/.test(norm)) {
+  if (/\b(camaron|camarones|shrimp|shrimps|prawn|prawns)\b/.test(norm)) {
     return findByKw("camaron");
   }
-  if (/\b(gluten|celiaco|celiaca|celiac|trigo|harina)\b/.test(norm)) {
+  if (/\b(gluten|celiaco|celiaca|celiac|trigo|harina|wheat)\b/.test(norm)) {
     return findByKw("no gluten");
   }
-  if (/\b(res|carne roja|wagyu|beef|ternera)\b/.test(norm)) {
+  if (/\b(res|carne roja|wagyu|beef|ternera|red meat)\b/.test(norm)) {
     return findByKw("no res");
   }
-  if (/\b(queso|lacteo|lacteos|lactosa|dairy|cheese)\b/.test(norm)) {
+  if (/\b(queso|lacteo|lacteos|lactosa|leche|dairy|lactose|milk|cheese)\b/.test(norm)) {
     return findByKw("no queso");
   }
   if (/\b(alcohol|embarazada|pregnant|vino|licor)\b/.test(norm)) {
     return findByKw("no alcohol");
   }
   if (
-    norm.includes("si pescado") &&
-    /\b(crustaceo|crustaceos)\b/.test(norm)
+    (norm.includes("si pescado") || norm.includes("fish ok")) &&
+    /\b(crustaceo|crustaceos|crustaceans?|shellfish)\b/.test(norm)
   ) {
     return findByKw("no crustaceos , si pescado");
   }
-  if (/\b(crustaceo|crustaceos|langosta|cangrejo|jaiba)\b/.test(norm)) {
+  if (/\b(crustaceo|crustaceos|crustaceans?|langosta|lobster|cangrejo|crab|jaiba)\b/.test(norm)) {
     return findByKw("Crustaseos");
   }
-  if (/\b(ostras|ostra|conchas|concha|mejillon|mejillones|ostion|moluscos)\b/.test(norm)) {
+  if (/\b(ostras|ostra|oysters?|conchas|concha|clams?|almejas?|mejillon|mejillones|mussels?|ostion|ostiones|moluscos|mollusks?)\b/.test(norm)) {
     return findByKw("no ostras ni conchas");
   }
-  if (/\b(pulpo|calamar|octopus)\b/.test(norm)) {
+  if (/\b(pulpo|calamar|octopus|squid|calamari)\b/.test(norm)) {
     return findByKw("no pulpo");
   }
   if (/\b(pescado|fish)\b/.test(norm)) {
     return findByKw("no pescado");
   }
-  if (/\b(marisco|mariscos|nada de mar|seafood|shellfish)\b/.test(norm)) {
+  if (/\b(marisco|mariscos|nada de mar|nada del mar|seafood|shellfish)\b/.test(norm)) {
     return findByKw("nada de mar");
   }
-  if (/\b(cebolla|onion)\b/.test(norm)) {
+  if (/\b(cebolla|onion|onions)\b/.test(norm)) {
     return findByKw("No cebolla cruda");
   }
-  if (/\b(hongo|hongos|champinon|champinones|seta|setas|trufa|mushroom)\b/.test(norm)) {
+  if (/\b(hongo|hongos|champinon|champinones|seta|setas|trufa|mushrooms?|truffle)\b/.test(norm)) {
     return findByKw("champiñones / hongos") ?? findByKw("champiñones");
   }
   if (/\b(vegetarian|vegetariano|vegetariana|vegano|vegana|vegan)\b/.test(norm)) {
     return findByKw("vegetariano");
   }
   if (
-    /\b(miel de abeja|sin miel|no miel|no come miel|alergia a la miel|alergia miel)\b/.test(
+    /\b(miel de abeja|sin miel|no miel|no come miel|alergia a la miel|alergia miel|no honey|honey)\b/.test(
       norm
     ) ||
     /\bmiel\b/.test(norm)
@@ -551,17 +610,19 @@ export function resolveDishChangesForReservation(
   const autoByNormDish = new Map<string, string[]>();
   const matchedTemplates: string[] = [];
 
-  for (const { tpl } of matchedList) {
+  for (const { segment, tpl } of matchedList) {
     if (!matchedTemplates.includes(tpl.keyword)) {
       matchedTemplates.push(tpl.keyword);
     }
+    const qtyMatch = segment.trim().match(/^(\d+)\s+/);
+    const qty = qtyMatch ? Math.max(1, Number(qtyMatch[1])) : 1;
     for (const [normDish, rep] of tpl.changesByNormDish.entries()) {
       const body = rep.replace(/^\*\s*/, "").trim();
       if (!body) continue;
       const list = autoByNormDish.get(normDish) ?? [];
       const formattedPart =
-        matchedList.length > 1
-          ? `1 ${body.replace(/^sin\s+/i, "s/ ")}`
+        matchedList.length > 1 || qty > 1
+          ? `${qty} ${body.replace(/^sin\s+/i, "s/ ")}`
           : body;
       if (!list.includes(formattedPart)) {
         list.push(formattedPart);

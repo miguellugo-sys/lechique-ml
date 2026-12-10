@@ -233,4 +233,12 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   ::-webkit-scrollbar {
     display: none !important;
   }
+
+  .print-sheet,
+  .ticket,
+  .print-sheet tr,
+  .print-sheet td {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
 }

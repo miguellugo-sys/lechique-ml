@@ -1,3 +1,4 @@
+import { sanitizeAllergyList, sanitizeCelebrationText } from "@/lib/allergyResolver";
 import { sanitizeOfficialDessertBoard } from "@/lib/dessertBoard";
 import type {
   ComandaEstado,
@@ -25,6 +26,66 @@ export function cleanRoomValue(value: unknown): string {
     .replace(/\s*\b(?:reserv[oó]|mesero|bebidas?|barra|notas)\s*:.*$/i, "")
     .trim();
   return /^(?:hab(?:itaci[oó]n)?\.?|reserv[oó]|s\s*[/.-]?\s*[mn]|n\s*[/.-]?\s*a|ninguna?|no)$/i.test(room) ? "" : room;
+}
+
+export function cleanWaiterValue(value: unknown): string {
+  if (typeof value !== "string") return "";
+  let w = value
+    .split(/\r?\n/, 1)[0]
+    .trim()
+    .replace(/^mesero\s*:\s*/i, "")
+    .trim();
+  if (!w) return "";
+  const nextLabelIdx = w.search(
+    /\s*(?=(?:Bebidas?|Barra|Lugar|Pago|AUT|LP\.?|PMS|Waiver|MDC|Reserv[oó]|Hab(?:itaci[oó]n)?\.?|Comentarios?|Notas?|Alergias?|Celebraci[oó]n|Celebran)\s*(?::|$))/i
+  );
+  if (nextLabelIdx >= 0) {
+    w = w.slice(0, nextLabelIdx).trim();
+  }
+  w = w.replace(/^[,;:|.-]+|[,;:|.-]+$/g, "").trim();
+  if (!w) return "";
+  if (
+    /^(?:bebidas?|barra|lugar|pago|aut|lp|pms|waiver|mdc|hab(?:itaci[oó]n)?|reserv[oó]|notas(?:\s+generales)?|comentarios?|alergias?|celebraci[oó]n|celebran|n\/?a|ningun[oa]|sin\s+mesero|s\/m|s\/n|-+|_+|\d+)$/i.test(
+      w
+    )
+  ) {
+    return "";
+  }
+  return w;
+}
+
+export function sanitizeOpenTablePax(
+  rawPax: unknown,
+  tableVal?: string | null,
+  roomVal?: string | null,
+  fallbackPax = 2
+): number {
+  let candidate = 0;
+  if (typeof rawPax === "number" && Number.isFinite(rawPax)) {
+    candidate = Math.round(rawPax);
+  } else if (typeof rawPax === "string") {
+    const firstInt = rawPax.trim().match(/\d+/);
+    if (firstInt) candidate = Number(firstInt[0]) || 0;
+  }
+  const cleanRoom = cleanRoomValue(roomVal);
+  const cleanTable = String(tableVal ?? "")
+    .trim()
+    .replace(/^mesa\s+/i, "")
+    .trim();
+  if (
+    candidate < 1 ||
+    candidate > 30 ||
+    (cleanRoom && String(candidate) === cleanRoom && candidate > 12) ||
+    (cleanTable &&
+      /^\d{2}$/.test(cleanTable) &&
+      String(candidate) === cleanTable &&
+      fallbackPax >= 1 &&
+      fallbackPax <= 12 &&
+      fallbackPax !== candidate)
+  ) {
+    return Math.min(30, Math.max(1, Math.round(fallbackPax) || 2));
+  }
+  return candidate;
 }
 
 export function firstRoomValue(...values: unknown[]): string {
@@ -586,7 +647,7 @@ export function normalizeComandaItem(
     p?.allergies,
     p?.alergias
   );
-  const alergiasLimpias = Array.isArray(row.alergias_limpias)
+  const rawAlergiasList = Array.isArray(row.alergias_limpias)
     ? (row.alergias_limpias as string[])
     : Array.isArray(p?.alergias_limpias)
       ? (p.alergias_limpias as string[])
@@ -596,6 +657,7 @@ export function normalizeComandaItem(
             .map((s) => s.trim())
             .filter(Boolean)
         : [];
+  const alergiasLimpias = sanitizeAllergyList(rawAlergiasList);
 
   const guestProfiles = Array.isArray(row.guest_profiles)
     ? (row.guest_profiles as GuestProfile[])
@@ -643,18 +705,18 @@ export function normalizeComandaItem(
       reservationIndex > 0 ? reservationIndex : undefined
     );
 
-  const meseroVal = str(row.mesero, row.waiter, p?.mesero, p?.waiter) || null;
-  const celebracionesVal =
-    str(
-      row.celebration,
-      row.celebracion,
-      row.celebraciones,
-      row.celebrations,
-      row.occasion,
-      row.vip,
-      p?.celebraciones,
-      p?.celebrations
-    ) || null;
+  const meseroVal =
+    cleanWaiterValue(str(row.mesero, row.waiter, p?.mesero, p?.waiter)) || null;
+  const rawCelebracionesVal = str(
+    row.celebration,
+    row.celebracion,
+    row.celebraciones,
+    row.celebrations,
+    row.occasion,
+    p?.celebraciones,
+    p?.celebrations
+  );
+  const celebracionesVal = sanitizeCelebrationText(rawCelebracionesVal) || null;
   const detectedCeleb = Boolean(celebracionesVal && celebracionesVal.trim().length > 0);
   const effectiveHasCeleb =
     typeof rawDessertBoard?.has_celebration === "boolean"
@@ -694,7 +756,12 @@ export function normalizeComandaItem(
     ),
     sustituciones: { ...menuChanges, ...sustituciones },
     huesped: finalHuesped,
-    pax: pax > 0 ? pax : 2,
+    pax:
+      origen === "pdf_import"
+        ? sanitizeOpenTablePax(pax, mesa, habitacion, 2)
+        : pax > 0
+          ? Math.min(30, pax)
+          : 2,
     estado,
     origen,
     pdf_url: str(row.pdf_url, p?.pdf_url) || null,

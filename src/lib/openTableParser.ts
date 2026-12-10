@@ -1,8 +1,14 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { sanitizeAllergyText } from "@/lib/allergyResolver";
+import {
+  sanitizeAllergyText,
+  sanitizeCelebrationText,
+} from "@/lib/allergyResolver";
 import { DEFAULT_TIMEZONE, getTodayInTimeZone } from "@/lib/timezone";
-import { cleanRoomValue } from "@/lib/closureNormalizer";
+import {
+  cleanRoomValue,
+  cleanWaiterValue,
+} from "@/lib/closureNormalizer";
 
 const SPANISH_MONTHS: Record<string, number> = {
   enero: 1,
@@ -550,8 +556,11 @@ export function parseOpenTableReservationsDeterministic(
     const celebrationValue = extractSectionValue(/Celebraci[oó]n\s*:/i);
     for (const cand of [evValue, celebrationValue]) {
       if (cand && !isIgnoredEmptyValue(cand)) {
-        const cClean = cand.trim();
-        if (!celebParts.some((x) => x.toLowerCase() === cClean.toLowerCase())) {
+        const cClean = sanitizeCelebrationText(cand);
+        if (
+          cClean &&
+          !celebParts.some((x) => x.toLowerCase() === cClean.toLowerCase())
+        ) {
           celebParts.push(cClean);
         }
       }
@@ -562,37 +571,47 @@ export function parseOpenTableReservationsDeterministic(
         requestValue
       )
     ) {
-      const cClean = requestValue.trim();
-      if (!celebParts.some((x) => x.toLowerCase() === cClean.toLowerCase())) {
+      const cClean = sanitizeCelebrationText(requestValue);
+      if (
+        cClean &&
+        !celebParts.some((x) => x.toLowerCase() === cClean.toLowerCase())
+      ) {
         celebParts.push(cClean);
       }
     }
 
-    // Habitación, Mesero, Bebida, Barra, Prepagos
+    // Habitación, Mesero, Bebida, Barra, Prepagos (solo espacio horizontal tras ':' para no saltar de renglón)
     const habMatch = trimmedBody.match(
       /(?:Habitaci[oó]n|Hab\.?)[ \t]*:[ \t]*([^\r\n·|]*)/i
     );
     const roomNumber = cleanRoomValue(habMatch?.[1] ?? "");
 
-    const waiterMatch = trimmedBody.match(/Mesero\s*:\s*([^\n·|]+)/i);
-    let waiter = waiterMatch?.[1]?.trim() ?? "";
-    const nextInlineLabel = waiter.search(/\s+(?=(?:Bebidas?|Bebida|Barra|Lugar|Pago|AUT|Reserv[oó]|Hab(?:itaci[oó]n)?\.?)\s*:)/i);
-    if (nextInlineLabel >= 0) waiter = waiter.slice(0, nextInlineLabel).trim();
-    if (/^(?:bebida|barra|lugar|pago|aut|hab|reserv[oó]|notas\s+generales)\s*:/i.test(waiter)) {
-      waiter = "";
-    }
+    const waiterMatch = trimmedBody.match(
+      /(?:^|[\r\n]|\s)Mesero[ \t]*:[ \t]*([^\r\n·|]*)/i
+    );
+    const waiter = cleanWaiterValue(waiterMatch?.[1] ?? "");
 
-    const bebidaMatch = trimmedBody.match(/Bebidas?\s*:\s*([^\n|]+)/i);
-    const bebida =
+    const bebidaMatch = trimmedBody.match(
+      /(?:^|[\r\n]|\s)Bebidas?[ \t]*:[ \t]*([^\r\n|]*)/i
+    );
+    let bebida =
       bebidaMatch?.[1] && !isIgnoredEmptyValue(bebidaMatch[1])
         ? bebidaMatch[1].trim()
         : "";
+    if (/^(?:barra|lugar|pago|aut|comentarios?|notas?)\s*:/i.test(bebida)) {
+      bebida = "";
+    }
 
-    const barraMatch = trimmedBody.match(/Barra\s*:\s*([^\n|]+)/i);
-    const barra =
+    const barraMatch = trimmedBody.match(
+      /(?:^|[\r\n]|\s)Barra[ \t]*:[ \t]*([^\r\n|]*)/i
+    );
+    let barra =
       barraMatch?.[1] && !isIgnoredEmptyValue(barraMatch[1])
         ? barraMatch[1].trim()
         : "";
+    if (/^(?:bebidas?|lugar|pago|aut|comentarios?|notas?)\s*:/i.test(barra)) {
+      barra = "";
+    }
 
     const autMatch = trimmedBody.match(/\b(AUT[^\n]*\$[\d,]+(?:\.\d{1,2})?)/i);
     const prepayment = autMatch?.[1]?.trim() ?? "";
@@ -651,7 +670,7 @@ export function parseOpenTableReservationsDeterministic(
       reservation_time: b.timeStr,
       hora_24: hora24,
       turno,
-      pax: b.pax,
+      pax: Math.min(30, Math.max(1, Math.round(b.pax))),
       guest_name: guestName,
       table_number: tableNumber,
       status,

@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
-import { sanitizeAllergyText } from "@/lib/allergyResolver";
-import { buildDeterministicReservationId } from "@/lib/closureNormalizer";
+import {
+  sanitizeAllergyText,
+  sanitizeCelebrationText,
+} from "@/lib/allergyResolver";
+import {
+  buildDeterministicReservationId,
+  cleanWaiterValue,
+  sanitizeOpenTablePax,
+} from "@/lib/closureNormalizer";
 import {
   formatGeminiErrorMessage,
   GeminiClientError,
@@ -497,21 +504,32 @@ ${cleanedTextPromptSection}`;
     const mergedFromSource: MergedOpenTableReservation[] = useDeterministicSpine
       ? deterministicActive.map((det) => {
           const gm = findGeminiMatch(det);
+          const tableVal = det.table_number || gm?.table_number || "";
+          const roomVal = det.room_number || gm?.room_number || "";
           return {
             folio: gm?.folio,
             reservation_time: det.reservation_time || gm?.reservation_time || "18:00",
             guest_name: det.guest_name || cleanGuestName(gm?.guest_name ?? ""),
-            pax: det.pax || Number(gm?.pax) || 2,
-            table_number: det.table_number || gm?.table_number || "",
+            pax: sanitizeOpenTablePax(
+              det.pax || gm?.pax,
+              tableVal,
+              roomVal,
+              det.pax || 2
+            ),
+            table_number: tableVal,
             category: det.category !== "HUÉSPED XCARET" ? det.category : gm?.category || det.category,
             discount_percent: det.discount_percent || Number(gm?.discount_percent) || 0,
             vip_tags: det.vip_tags,
-            room_number: det.room_number || gm?.room_number || "",
-            waiter: det.waiter || gm?.waiter || "",
+            room_number: roomVal,
+            waiter: cleanWaiterValue(det.waiter) || cleanWaiterValue(gm?.waiter),
             bebida: det.bebida || gm?.bebida || "",
             barra: det.barra || gm?.barra || "",
-            allergies: sanitizeAllergyText(gm?.allergies || det.allergies || ""),
-            celebrations: (gm?.celebrations || det.celebrations || "").trim(),
+            allergies: sanitizeAllergyText(
+              [det.allergies, gm?.allergies].filter(Boolean).join(" // ")
+            ),
+            celebrations: sanitizeCelebrationText(
+              det.celebrations || gm?.celebrations || ""
+            ),
             notes: [det.notes, gm?.notes ?? ""]
               .filter(Boolean)
               .filter((v, i, arr) => arr.indexOf(v) === i)
@@ -521,8 +539,8 @@ ${cleanedTextPromptSection}`;
         })
       : geminiValidReservations.map((gm) => {
           let tableStr = String(gm.table_number ?? "").trim();
-          let paxNum =
-            parseInt(String(gm.pax ?? "").replace(/\D/g, ""), 10) || 0;
+          const firstPaxToken = String(gm.pax ?? "").trim().match(/\d+/);
+          let paxNum = firstPaxToken ? parseInt(firstPaxToken[0], 10) : 0;
           if (
             /^[1-9]$/.test(tableStr) &&
             VALID_LE_CHIQUE_TABLES.has(String(paxNum))
@@ -533,12 +551,18 @@ ${cleanedTextPromptSection}`;
           }
           const gClean = cleanGuestName(gm.guest_name ?? "");
           const det = findDetMatch(gClean, tableStr);
+          const resolvedTable = tableStr || det?.table_number || "";
+          const resolvedRoom = (gm.room_number || det?.room_number || "").trim();
+          const finalPax =
+            det && det.pax >= 1 && det.pax <= 30
+              ? det.pax
+              : sanitizeOpenTablePax(paxNum, resolvedTable, resolvedRoom, 2);
           return {
             folio: gm.folio,
             reservation_time: gm.reservation_time || det?.reservation_time || "18:00",
             guest_name: gClean || det?.guest_name || "Mesa Reservada",
-            pax: paxNum > 0 ? paxNum : det?.pax || 2,
-            table_number: tableStr || det?.table_number || "",
+            pax: finalPax,
+            table_number: resolvedTable,
             category:
               det?.category && det.category !== "HUÉSPED XCARET"
                 ? det.category
@@ -546,12 +570,16 @@ ${cleanedTextPromptSection}`;
             discount_percent:
               Number(gm.discount_percent) || det?.discount_percent || 0,
             vip_tags: det?.vip_tags ?? [],
-            room_number: (gm.room_number || det?.room_number || "").trim(),
-            waiter: (gm.waiter || det?.waiter || "").trim(),
+            room_number: resolvedRoom,
+            waiter: cleanWaiterValue(det?.waiter) || cleanWaiterValue(gm.waiter),
             bebida: (gm.bebida || det?.bebida || "").trim(),
             barra: (gm.barra || det?.barra || "").trim(),
-            allergies: sanitizeAllergyText(gm.allergies || det?.allergies || ""),
-            celebrations: (gm.celebrations || det?.celebrations || "").trim(),
+            allergies: sanitizeAllergyText(
+              [det?.allergies, gm.allergies].filter(Boolean).join(" // ")
+            ),
+            celebrations: sanitizeCelebrationText(
+              det?.celebrations || gm.celebrations || ""
+            ),
             notes: (gm.notes || det?.notes || "").trim(),
             explicit_beverage_amount: det?.explicit_beverage_amount ?? 0,
           };
@@ -622,7 +650,7 @@ ${cleanedTextPromptSection}`;
 
     const usedIds = new Set<string>();
     const enrichedReservations = rawReservations.map((r, idx) => {
-      const paxVal = Math.max(1, Math.round(Number(r.pax) || 2));
+      const paxVal = sanitizeOpenTablePax(r.pax, r.table_number, r.room_number, 2);
       const tableVal = (r.table_number ?? "").trim();
       const paxReviewFlag = paxVal >= 10 && /^\d$/.test(tableVal);
       const guestClean = r.guest_name.trim() || "Mesa Reservada";

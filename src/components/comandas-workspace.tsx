@@ -33,6 +33,7 @@ import {
 import { EditorialFooter } from "@/components/editorial-footer";
 import {
   buildDeterministicReservationId,
+  cleanWaiterValue,
   clearLocalComandasForDate,
   normalizeComandaItem,
   readLocalComandasForDate,
@@ -1391,7 +1392,11 @@ export function ComandasWorkspace({
           dessert_board: existing.dessert_board,
           isManual: existing.isManual,
           habitacion: incoming.habitacion || existing.habitacion,
-          mesero: incoming.mesero || existing.mesero,
+          mesero:
+            cleanWaiterValue(existing.mesero) ||
+            cleanWaiterValue(existing.dessert_board?.server_name) ||
+            cleanWaiterValue(incoming.mesero) ||
+            null,
           bebida: incoming.bebida || existing.bebida,
           barra: incoming.barra || existing.barra,
           vip_tags: incoming.vip_tags?.length ? incoming.vip_tags : existing.vip_tags,
