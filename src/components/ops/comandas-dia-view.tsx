@@ -27,6 +27,7 @@ import { WaiterSelect } from "@/components/ops/waiter-select";
 import {
   chunkTicketsByColumns,
   computeAdaptivePrintSpec,
+  formatTime12h,
   printAdaptiveBlankTickets,
   printAdaptiveTurnoTickets,
   resolveCleanTicketSurname,
@@ -2003,12 +2004,23 @@ export function ComandasDiaView({
                     <div
                       style={{
                         fontSize:
-                          blankPrintSpec.ticketWidthMm < 52 ? "6.2pt" : "6.7pt",
+                          blankPrintSpec.ticketWidthMm < 52 ? "6.5pt" : "6.8pt",
                       }}
-                      className="flex items-baseline justify-between gap-[1.2mm] text-zinc-900 whitespace-nowrap"
+                      className="flex items-center justify-between gap-[1.1mm] text-zinc-900 whitespace-nowrap pt-[0.3mm]"
                     >
-                      <span className="shrink-0">
-                        PAX: <b>__</b>
+                      <span className="shrink-0 inline-flex items-center gap-[0.7mm]">
+                        <span className="font-bold">PAX:</span>
+                        <span
+                          style={{
+                            fontSize:
+                              blankPrintSpec.ticketWidthMm < 52
+                                ? "12.5pt"
+                                : "13pt",
+                          }}
+                          className="inline-block border-[1pt] border-black px-[1.6mm] py-[0.4mm] rounded-[0.8mm] font-black leading-none text-black bg-white"
+                        >
+                          &nbsp;&nbsp;
+                        </span>
                       </span>
                       <span className="flex-1 min-w-0 inline-flex items-baseline gap-[0.7mm]">
                         <span>MESERO:</span>
@@ -2017,19 +2029,21 @@ export function ComandasDiaView({
                             minWidth:
                               blankPrintSpec.ticketWidthMm >= 56
                                 ? "18mm"
-                                : "9.5mm",
+                                : blankPrintSpec.ticketWidthMm >= 49
+                                  ? "9mm"
+                                  : "6mm",
                           }}
                           className="inline-block flex-1 border-b-[0.6pt] border-zinc-600 px-[0.4mm]"
                         >
                           &nbsp;
                         </span>
                       </span>
-                      <span className="shrink-0 inline-flex items-baseline gap-[0.6mm]">
+                      <span className="shrink-0 inline-flex items-baseline gap-[0.5mm]">
                         <span>MESA:</span>
                         <span
                           style={{
                             width:
-                              blankPrintSpec.ticketWidthMm < 48 ? "6mm" : "7mm",
+                              blankPrintSpec.ticketWidthMm < 52 ? "6mm" : "7mm",
                           }}
                           className="inline-block border-b-[0.6pt] border-zinc-600"
                         >
@@ -2201,20 +2215,31 @@ export function ComandasDiaView({
                             {surname}
                           </span>
                           <span className="shrink-0 text-[7.9pt] font-bold whitespace-nowrap">
-                            {c.hora || "20:00"}
+                            {formatTime12h(c.hora)}
                           </span>
                         </div>
                         <div
                           style={{
                             fontSize:
                               adaptivePrintSpec.ticketWidthMm < 52
-                                ? "6.2pt"
-                                : "6.7pt",
+                                ? "6.5pt"
+                                : "6.8pt",
                           }}
-                          className="flex items-baseline justify-between gap-[1.2mm] text-zinc-900 whitespace-nowrap"
+                          className="flex items-center justify-between gap-[1.1mm] text-zinc-900 whitespace-nowrap pt-[0.3mm]"
                         >
-                          <span className="shrink-0">
-                            PAX: <b>{paxClean}</b>
+                          <span className="shrink-0 inline-flex items-center gap-[0.7mm]">
+                            <span className="font-bold">PAX:</span>
+                            <span
+                              style={{
+                                fontSize:
+                                  adaptivePrintSpec.ticketWidthMm < 52
+                                    ? "12.5pt"
+                                    : "13pt",
+                              }}
+                              className="inline-block border-[1pt] border-black px-[1.6mm] py-[0.4mm] rounded-[0.8mm] font-black leading-none text-black bg-white"
+                            >
+                              {paxClean}
+                            </span>
                           </span>
                           <span className="flex-1 min-w-0 inline-flex items-baseline gap-[0.7mm]">
                             <span>MESERO:</span>
@@ -2223,19 +2248,21 @@ export function ComandasDiaView({
                                 minWidth:
                                   adaptivePrintSpec.ticketWidthMm >= 56
                                     ? "18mm"
-                                    : "9.5mm",
+                                    : adaptivePrintSpec.ticketWidthMm >= 49
+                                      ? "9mm"
+                                      : "6mm",
                               }}
                               className="inline-block flex-1 border-b-[0.6pt] border-zinc-600 px-[0.4mm] font-semibold truncate"
                             >
                               {waiterName || "\u00A0"}
                             </span>
                           </span>
-                          <span className="shrink-0 inline-flex items-baseline gap-[0.6mm]">
+                          <span className="shrink-0 inline-flex items-baseline gap-[0.5mm]">
                             <span>MESA:</span>
                             <span
                               style={{
                                 width:
-                                  adaptivePrintSpec.ticketWidthMm < 48
+                                  adaptivePrintSpec.ticketWidthMm < 52
                                     ? "6mm"
                                     : "7mm",
                               }}

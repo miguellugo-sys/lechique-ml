@@ -24,6 +24,7 @@ const {
   buildAdaptivePrintCss,
   chunkTicketsByColumns,
   computeAdaptivePrintSpec,
+  formatTime12h,
   getSingleSurname,
   resolveCleanTicketSurname,
 } = await import("../src/lib/printTickets.ts");
@@ -187,7 +188,7 @@ test("adaptive ticket print spec switches Auto from landscape (4-5 cols) to port
   assert.ok(autoNormal.fontSizePt >= 6.5);
   assert.ok(autoNormal.rowPadPx >= 1.8 && autoNormal.rowPadPx <= 2.2);
   assert.ok(autoNormal.lineHeight >= 1.15 && autoNormal.lineHeight <= 1.18);
-  assert.equal(autoNormal.obsBoxHeightMm, 18);
+  assert.equal(autoNormal.obsBoxHeightMm, 28);
 
   const auto4Cols = computeAdaptivePrintSpec({
     mode: "auto",
@@ -214,7 +215,7 @@ test("adaptive ticket print spec switches Auto from landscape (4-5 cols) to port
   assert.equal(autoHeavy.isLandscape, false);
   assert.equal(autoHeavy.columnsCount, 3);
   assert.equal(autoHeavy.ticketWidthMm, 60);
-  assert.equal(autoHeavy.obsBoxHeightMm, 18);
+  assert.equal(autoHeavy.obsBoxHeightMm, 38);
 
   const portrait4 = computeAdaptivePrintSpec({
     mode: "portrait",
@@ -232,7 +233,7 @@ test("adaptive ticket print spec switches Auto from landscape (4-5 cols) to port
   assert.match(cssLandscape, /margin:\s*6mm 7mm;/);
   assert.match(cssLandscape, /align-items:\s*start;/);
   assert.match(cssLandscape, /height:\s*auto;/);
-  assert.match(cssLandscape, /min-height:\s*18mm;/);
+  assert.match(cssLandscape, /min-height:\s*28mm;/);
   assert.match(cssLandscape, /width:\s*2\.8mm;/);
   const ticketRule = cssLandscape.match(/\.ticket\s*\{[^}]+\}/)?.[0] ?? "";
   assert.match(ticketRule, /height:\s*auto;/);
@@ -243,6 +244,16 @@ test("adaptive ticket print spec switches Auto from landscape (4-5 cols) to port
   const cssPortrait = buildAdaptivePrintCss(autoHeavy);
   assert.match(cssPortrait, /size:\s*letter portrait;/);
   assert.match(cssPortrait, /margin:\s*7mm 8mm;/);
+  assert.match(cssPortrait, /min-height:\s*38mm;/);
+
+  assert.equal(formatTime12h("18:00"), "6:00 PM");
+  assert.equal(formatTime12h("18:30"), "6:30 PM");
+  assert.equal(formatTime12h("19:00"), "7:00 PM");
+  assert.equal(formatTime12h("20:15"), "8:15 PM");
+  assert.equal(formatTime12h("6:00 p.m."), "6:00 PM");
+  assert.equal(formatTime12h("6:30 a.m."), "6:30 AM");
+  assert.equal(formatTime12h(""), "8:00 PM");
+  assert.equal(formatTime12h(null), "8:00 PM");
 
   assert.equal(resolveCleanTicketSurname("Juan Perez 12"), "PEREZ");
   assert.equal(chunkTicketsByColumns([1, 2, 3, 4, 5, 6], 5).length, 2);

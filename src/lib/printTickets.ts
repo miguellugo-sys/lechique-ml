@@ -478,6 +478,60 @@ export function resolveCleanTicketSurname(rawGuestName: string): string {
 
 export type PrintOrientationMode = "auto" | "landscape" | "portrait";
 
+/**
+ * Convierte horas 24h o con sufijos am/pm/a.m./p.m. a formato 12h limpio ("6:00 PM").
+ * Fallback si viene vacío: "8:00 PM".
+ */
+export function formatTime12h(raw?: string | null): string {
+  const cleaned = String(raw ?? "").trim();
+  if (!cleaned) return "8:00 PM";
+
+  const hasPm = /[p]\.?\s*m\.?/i.test(cleaned);
+  const hasAm = /[a]\.?\s*m\.?/i.test(cleaned);
+
+  const timeMatch = cleaned.match(/(\d{1,2})(?::(\d{2}))?(?::\d{2})?/);
+  if (!timeMatch) return "8:00 PM";
+
+  const hoursRaw = parseInt(timeMatch[1], 10);
+  const minsRaw = timeMatch[2] !== undefined ? parseInt(timeMatch[2], 10) : 0;
+  if (
+    !Number.isFinite(hoursRaw) ||
+    !Number.isFinite(minsRaw) ||
+    hoursRaw < 0 ||
+    hoursRaw > 24 ||
+    minsRaw < 0 ||
+    minsRaw > 59
+  ) {
+    return "8:00 PM";
+  }
+
+  const mins = String(minsRaw).padStart(2, "0");
+  let period: "AM" | "PM";
+  let h12: number;
+
+  if (hoursRaw === 0 || hoursRaw === 24) {
+    period = "AM";
+    h12 = 12;
+  } else if (hoursRaw >= 13) {
+    period = "PM";
+    h12 = hoursRaw - 12;
+  } else if (hasPm) {
+    period = "PM";
+    h12 = hoursRaw === 12 ? 12 : hoursRaw;
+  } else if (hasAm) {
+    period = "AM";
+    h12 = hoursRaw === 12 ? 12 : hoursRaw;
+  } else if (hoursRaw === 12) {
+    period = "PM";
+    h12 = 12;
+  } else {
+    period = "AM";
+    h12 = hoursRaw;
+  }
+
+  return `${h12}:${mins} ${period}`;
+}
+
 export interface AdaptivePrintSpec {
   mode: PrintOrientationMode;
   resolvedOrientation: "landscape" | "portrait";
@@ -513,23 +567,23 @@ export function computeAdaptivePrintSpec({
   maxWrappedChangeLines = 0,
   maxObsChars = 0,
 }: ComputeAdaptiveSpecParams): AdaptivePrintSpec {
-  // Estimar el alto físico real (en mm) de la comanda más cargada del turno:
-  // Cabecera (~13.5mm) + secciones (~3.3mm c/u) + tiempos (~3.95mm c/u con +0.5pt y padding ~2px)
-  // + líneas extra por wrap en CAMBIO (~2.8mm c/u) + texto OBSERVACIONES + cuadro libre (18mm).
+  // Estimar el alto físico real (en mm) de la comanda más cargada del turno en Horizontal:
+  // Cabecera con badge PAX (~15mm) + secciones (~3.2mm c/u) + tiempos (~3.8mm c/u)
+  // + líneas extra por wrap en CAMBIO (~2.8mm c/u) + texto OBSERVACIONES + cuadro libre (28mm en horizontal).
   const obsLinesEst = maxObsChars > 0 ? Math.ceil(maxObsChars / 25) : 0;
   const estimatedTallestMm =
-    13.8 +
-    Math.max(1, sectionCount) * 3.3 +
-    Math.max(1, totalCourses) * 3.95 +
+    18.4 +
+    Math.max(1, sectionCount) * 3.2 +
+    Math.max(1, totalCourses) * 3.8 +
     maxWrappedChangeLines * 2.8 +
-    (obsLinesEst > 0 ? 5.2 + obsLinesEst * 3.3 : 4.6) +
-    18;
+    (obsLinesEst > 0 ? 5.2 + obsLinesEst * 3.2 : 4.8) +
+    28;
 
   // Área imprimible horizontal carta (215.9mm - 12mm margen = 203.9mm).
   // Si alguna comanda se acerca al borde o tiene muchos cambios/observaciones extensas,
   // Auto cambia TODAS las hojas a Vertical (279.4mm - 14mm = 265.4mm libres).
   const heavyChanges =
-    estimatedTallestMm > 195 ||
+    estimatedTallestMm > 196 ||
     maxDishChanges >= 5 ||
     maxWrappedChangeLines >= 4 ||
     (maxDishChanges >= 3 && maxObsChars > 45) ||
@@ -563,10 +617,10 @@ export function computeAdaptivePrintSpec({
       ticketWidthMm,
       gapMm,
       fontSizePt,
-      secFontSizePt: 6.2,
-      lineHeight: 1.16,
-      rowPadPx: 1.9,
-      obsBoxHeightMm: 18,
+      secFontSizePt: 6.1,
+      lineHeight: 1.15,
+      rowPadPx: 1.8,
+      obsBoxHeightMm: 28,
       heavyChanges,
     };
   }
@@ -604,7 +658,7 @@ export function computeAdaptivePrintSpec({
     secFontSizePt: 6.3,
     lineHeight: 1.17,
     rowPadPx: 2.1,
-    obsBoxHeightMm: 18,
+    obsBoxHeightMm: 38,
     heavyChanges,
   };
 }
@@ -721,15 +775,33 @@ export function buildAdaptivePrintCss(spec: AdaptivePrintSpec): string {
     .ticket-meta {
       display: flex;
       justify-content: space-between;
-      align-items: baseline;
-      font-size: ${spec.ticketWidthMm < 52 ? "6.2pt" : "6.7pt"};
-      margin-top: 0.6mm;
-      gap: 1.2mm;
+      align-items: center;
+      font-size: ${spec.ticketWidthMm < 52 ? "6.5pt" : "6.8pt"};
+      margin-top: 0.7mm;
+      gap: 1.1mm;
       color: #18181b;
       white-space: nowrap;
     }
     .ticket-pax {
       flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.7mm;
+    }
+    .ticket-pax-label {
+      font-size: ${spec.ticketWidthMm < 52 ? "6.5pt" : "6.9pt"};
+      font-weight: 700;
+    }
+    .ticket-pax-badge {
+      display: inline-block;
+      border: 1pt solid #000000;
+      padding: 0.4mm 1.6mm;
+      border-radius: 0.8mm;
+      font-size: ${spec.ticketWidthMm < 52 ? "12.5pt" : "13pt"};
+      font-weight: 900;
+      line-height: 1;
+      color: #000000;
+      background: #ffffff;
     }
     .ticket-waiter {
       flex: 1 1 auto;
@@ -741,7 +813,7 @@ export function buildAdaptivePrintCss(spec: AdaptivePrintSpec): string {
     .ticket-waiter-val {
       display: inline-block;
       flex: 1 1 auto;
-      min-width: ${spec.ticketWidthMm >= 56 ? "18mm" : "9.5mm"};
+      min-width: ${spec.ticketWidthMm >= 56 ? "18mm" : spec.ticketWidthMm >= 49 ? "9mm" : "6mm"};
       border-bottom: 0.6pt solid #52525b;
       padding: 0 0.4mm;
       font-weight: 600;
@@ -753,11 +825,11 @@ export function buildAdaptivePrintCss(spec: AdaptivePrintSpec): string {
       flex-shrink: 0;
       display: inline-flex;
       align-items: baseline;
-      gap: 0.6mm;
+      gap: 0.5mm;
     }
     .ticket-mesa-val {
       display: inline-block;
-      width: ${spec.ticketWidthMm < 48 ? "6mm" : "7mm"};
+      width: ${spec.ticketWidthMm < 52 ? "6mm" : "7mm"};
       border-bottom: 0.6pt solid #52525b;
     }
     table.courses {
@@ -1048,10 +1120,10 @@ export function printAdaptiveTurnoTickets({
               </div>
               <div class="ticket-guest-row">
                 <span class="ticket-surname">${escapeHtml(surname)}</span>
-                <span class="ticket-hour">${escapeHtml(c.hora || "20:00")}</span>
+                <span class="ticket-hour">${escapeHtml(formatTime12h(c.hora))}</span>
               </div>
               <div class="ticket-meta">
-                <span class="ticket-pax">PAX: <b>${escapeHtml(String(paxClean))}</b></span>
+                <span class="ticket-pax"><span class="ticket-pax-label">PAX:</span><span class="ticket-pax-badge">${escapeHtml(String(paxClean))}</span></span>
                 <span class="ticket-waiter"><span>MESERO:</span><span class="ticket-waiter-val">${waiterName ? escapeHtml(waiterName) : "&nbsp;"}</span></span>
                 <span class="ticket-mesa"><span>MESA:</span><span class="ticket-mesa-val">&nbsp;</span></span>
               </div>
@@ -1149,7 +1221,7 @@ export function printAdaptiveBlankTickets({
             <span class="ticket-hour">____</span>
           </div>
           <div class="ticket-meta">
-            <span class="ticket-pax">PAX: <b>__</b></span>
+            <span class="ticket-pax"><span class="ticket-pax-label">PAX:</span><span class="ticket-pax-badge">&nbsp;&nbsp;</span></span>
             <span class="ticket-waiter"><span>MESERO:</span><span class="ticket-waiter-val">&nbsp;</span></span>
             <span class="ticket-mesa"><span>MESA:</span><span class="ticket-mesa-val">&nbsp;</span></span>
           </div>
