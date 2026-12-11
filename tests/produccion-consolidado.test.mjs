@@ -194,6 +194,29 @@ test("supabase/produccion-consolidado.sql es 100% idempotente, sincroniza wareho
       "select table_timers->'res_m21_unstarted'->>'status' as status from public.shift_comandas where fecha = '2026-12-09'"
     );
     assert.equal(timerAfterFinishUnstarted.status, "FINALIZADA");
+
+    // Verificar alertas persistentes de faltantes (1ª ocurrencia activa, sobrevive archivado y solo cierra con palomita clarify_warehouse_alert)
+    await db.query("update public.warehouse_order_items set status = 'SIN_EXISTENCIA' where order_id = $1", [sap.id]);
+    const activeAlert = await first(
+      "select id, product_name, occurrences, status from public.admin_stockout_alerts where product_name = 'Chocolate Cacao'"
+    );
+    assert.equal(activeAlert.status, "ACTIVA");
+    assert.equal(Number(activeAlert.occurrences), 1);
+
+    await db.exec("select public.archive_expired_warehouse_orders()");
+    const stillActiveAfterArchive = await first(
+      "select status from public.admin_stockout_alerts where id = $1",
+      [activeAlert.id]
+    );
+    assert.equal(stillActiveAfterArchive.status, "ACTIVA");
+
+    await db.query("select public.clarify_warehouse_alert($1)", [activeAlert.id]);
+    const afterCheckmark = await first(
+      "select status, clarified_at is not null as has_ts from public.admin_stockout_alerts where id = $1",
+      [activeAlert.id]
+    );
+    assert.equal(afterCheckmark.status, "ACLARADA");
+    assert.equal(afterCheckmark.has_ts, true);
   } finally {
     await db.close();
   }

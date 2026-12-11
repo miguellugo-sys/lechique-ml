@@ -395,9 +395,9 @@ export function MobileServiceView({
       {/* Contenido por Tab móvil */}
       <main className="flex-1 min-w-0 p-3.5 space-y-4">
         {effectiveTab === "pedidos" && moduleAccess.pedidos !== "none" && (
-          <fieldset disabled={moduleAccess.pedidos !== "edit"} className="min-w-0 border-0 p-0">
+          <div className="min-w-0">
             <WarehouseOrdersView canEdit={moduleAccess.pedidos === "edit"} isAdmin={profile.role === "admin"} />
-          </fieldset>
+          </div>
         )}
         {effectiveTab === "postres" && moduleAccess.postres !== "none" && (
           <fieldset disabled={moduleAccess.postres !== "edit"} className="min-w-0 border-0 p-0">

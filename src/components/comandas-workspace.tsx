@@ -1583,7 +1583,13 @@ export function ComandasWorkspace({
       </div>}
       {!accessLoaded && <p role="status" className="m-4 text-sm">Cargando permisos...</p>}
       {isLeadershipRole(profile.role) && moduleAccess.notas !== "none" && <MondayNotes profile={profile} canEdit={moduleAccess.notas === "edit"} />}
-      {profile.role === "admin" && <StockoutAlerts />}
+      {(profile.role === "admin" || moduleAccess.pedidos !== "none") && (
+        <StockoutAlerts
+          canClarify={
+            profile.role === "admin" || moduleAccess.pedidos === "edit"
+          }
+        />
+      )}
       {mobileViewport && feedback && <div role={feedback.type === "error" ? "alert" : "status"} className="mx-3 mt-3 flex items-center justify-between gap-3 rounded-xl border border-[#E7E5DE] bg-white p-3 text-sm print:hidden">
         <span>{feedback.message}</span>
         <button type="button" className="min-h-11 min-w-11" aria-label="Cerrar aviso" onClick={() => setFeedback(null)}><X className="h-4 w-4" /></button>
@@ -1882,9 +1888,9 @@ export function ComandasWorkspace({
             )}
 
             {moduleAccess.pedidos !== "none" && effectiveActiveSection === "pedidos" && (
-              <fieldset disabled={moduleAccess.pedidos !== "edit"} className="min-w-0 border-0 p-0">
-              <WarehouseOrdersView canEdit={moduleAccess.pedidos === "edit"} isAdmin={profile.role === "admin"} />
-              </fieldset>
+              <div className="min-w-0">
+                <WarehouseOrdersView canEdit={moduleAccess.pedidos === "edit"} isAdmin={profile.role === "admin"} />
+              </div>
             )}
 
             {moduleAccess.caja !== "none" && effectiveActiveSection === "caja" && (

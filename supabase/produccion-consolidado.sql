@@ -1539,36 +1539,63 @@ set search_path = public
 as $$
 declare
   v_date date;
-  v_added uuid;
   v_count integer;
   v_dates date[];
 begin
-  if new.status <> 'SIN_EXISTENCIA' or old.status = 'SIN_EXISTENCIA' then
+  if tg_op = 'UPDATE' and old.status = 'SIN_EXISTENCIA' and new.status <> 'SIN_EXISTENCIA' then
+    delete from public.warehouse_stockout_events where item_id = new.id;
+    select count(distinct order_id), array_agg(distinct order_date order by order_date)
+      into v_count, v_dates
+      from public.warehouse_stockout_events
+      where normalized_name = new.normalized_name;
+
+    if coalesce(v_count, 0) = 0 then
+      update public.admin_stockout_alerts
+        set status = 'ACLARADA',
+            clarified_at = clock_timestamp(),
+            clarified_by = auth.uid(),
+            updated_at = clock_timestamp()
+        where normalized_name = new.normalized_name and status = 'ACTIVA';
+    else
+      update public.admin_stockout_alerts
+        set occurrences = v_count,
+            missing_dates = v_dates,
+            updated_at = clock_timestamp()
+        where normalized_name = new.normalized_name;
+    end if;
     return new;
   end if;
-  select order_date into strict v_date from public.warehouse_orders where id = new.order_id;
+
+  if new.status <> 'SIN_EXISTENCIA' or (tg_op = 'UPDATE' and old.status = 'SIN_EXISTENCIA') then
+    return new;
+  end if;
+
+  select coalesce(delivery_date, order_date) into strict v_date
+    from public.warehouse_orders
+    where id = new.order_id;
+
   insert into public.warehouse_stockout_events (item_id, order_id, normalized_name, order_date)
     values (new.id, new.order_id, new.normalized_name, v_date)
-    on conflict (item_id) do nothing returning item_id into v_added;
-  if v_added is null then return new; end if;
+    on conflict (item_id) do update
+      set order_date = excluded.order_date,
+          normalized_name = excluded.normalized_name;
+
   select count(distinct order_id), array_agg(distinct order_date order by order_date)
     into v_count, v_dates
     from public.warehouse_stockout_events
     where normalized_name = new.normalized_name;
-  if v_count >= 2 then
-    insert into public.admin_stockout_alerts (normalized_name, product_name, occurrences, missing_dates)
-      values (new.normalized_name, new.product_name, v_count, v_dates)
+
+  if coalesce(v_count, 0) >= 1 then
+    insert into public.admin_stockout_alerts (normalized_name, product_name, occurrences, missing_dates, status)
+      values (new.normalized_name, new.product_name, v_count, v_dates, 'ACTIVA')
     on conflict (normalized_name) do update
       set product_name = excluded.product_name,
           occurrences = excluded.occurrences,
           missing_dates = excluded.missing_dates,
           updated_at = clock_timestamp(),
-          status = case when excluded.occurrences > admin_stockout_alerts.occurrences then 'ACTIVA'
-                        else admin_stockout_alerts.status end,
-          clarified_at = case when excluded.occurrences > admin_stockout_alerts.occurrences then null
-                              else admin_stockout_alerts.clarified_at end,
-          clarified_by = case when excluded.occurrences > admin_stockout_alerts.occurrences then null
-                              else admin_stockout_alerts.clarified_by end;
+          status = 'ACTIVA',
+          clarified_at = null,
+          clarified_by = null;
   end if;
   return new;
 end;
@@ -1576,8 +1603,36 @@ $$;
 
 drop trigger if exists record_warehouse_stockout on public.warehouse_order_items;
 create trigger record_warehouse_stockout
-  after update on public.warehouse_order_items
+  after insert or update on public.warehouse_order_items
   for each row execute function public.record_warehouse_stockout();
+
+-- Sincronizar faltantes existentes (1 o más ocurrencias) hacia admin_stockout_alerts
+insert into public.warehouse_stockout_events (item_id, order_id, normalized_name, order_date)
+select
+  i.id,
+  i.order_id,
+  i.normalized_name,
+  coalesce(o.delivery_date, o.order_date)
+from public.warehouse_order_items i
+join public.warehouse_orders o on o.id = i.order_id
+where i.status = 'SIN_EXISTENCIA' and i.normalized_name <> ''
+on conflict (item_id) do nothing;
+
+insert into public.admin_stockout_alerts (normalized_name, product_name, occurrences, missing_dates, status)
+select
+  e.normalized_name,
+  max(i.product_name),
+  count(distinct e.order_id)::integer,
+  array_agg(distinct e.order_date order by e.order_date),
+  'ACTIVA'
+from public.warehouse_stockout_events e
+join public.warehouse_order_items i on i.id = e.item_id
+where i.status = 'SIN_EXISTENCIA'
+group by e.normalized_name
+on conflict (normalized_name) do update
+  set occurrences = excluded.occurrences,
+      missing_dates = excluded.missing_dates,
+      updated_at = clock_timestamp();
 
 -- Recalcular totales/cobertura en órdenes existentes con los triggers ya activos
 update public.warehouse_orders set coverage_days = coalesce(coverage_days, 2);
@@ -2434,11 +2489,14 @@ create or replace function public.clarify_warehouse_alert(p_id uuid)
 returns void
 language plpgsql
 security definer
-set search_path = public
+set search_path = pg_catalog, public
 as $$
 begin
-  if not exists (select 1 from public.profiles where id = auth.uid() and role = 'admin') then
-    raise exception 'Solo administración puede aclarar alertas' using errcode = '42501';
+  if auth.uid() is null or not (
+    public.has_module_access('pedidos', 'edit')
+    or exists (select 1 from public.profiles where id = auth.uid() and role = 'admin')
+  ) then
+    raise exception 'Sin permiso para aclarar alertas de faltantes' using errcode = '42501';
   end if;
   update public.admin_stockout_alerts
     set status = 'ACLARADA',
@@ -2823,7 +2881,10 @@ create policy "Warehouse item archive delete"
 
 create policy "Admins read stockout alerts"
   on public.admin_stockout_alerts for select to authenticated
-  using (exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'admin'));
+  using (
+    public.has_module_access('pedidos', 'read')
+    or exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'admin')
+  );
 
 -- =============================================================================
 -- 7. STORAGE BUCKETS Y POLÍTICAS DE OBJETOS (comandas-pdfs, warehouse-orders, brand-logos)
