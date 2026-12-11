@@ -217,6 +217,42 @@ test("supabase/produccion-consolidado.sql es 100% idempotente, sincroniza wareho
     );
     assert.equal(afterCheckmark.status, "ACLARADA");
     assert.equal(afterCheckmark.has_ts, true);
+
+    // Verificar RPC upsert_allergy_template: bloquea rol sin menu/comandas edit y permite admin / comandas edit
+    await assert.rejects(() =>
+      db.exec(`
+        select public.upsert_allergy_template(
+          gen_random_uuid(),
+          'sin aguacate',
+          'Sin aguacate',
+          'Omitir aguacate',
+          '{"dish_2":"* sin aguacate"}'::jsonb,
+          true
+        )
+      `)
+    );
+
+    await db.exec("select set_config('test.uid', '00000000-0000-0000-0000-000000000001', false)");
+    const tplId = await first(`
+      select public.upsert_allergy_template(
+        gen_random_uuid(),
+        'sin aguacate',
+        'Sin aguacate',
+        'Omitir aguacate',
+        '{"dish_2":"* sin aguacate"}'::jsonb,
+        true
+      ) as id
+    `);
+    const savedTpl = await first(
+      "select keyword, alergia_limpia, sustituciones_por_tiempo->>'dish_2' as sub, activo from public.allergy_templates where id = $1",
+      [tplId.id]
+    );
+    assert.deepEqual(savedTpl, {
+      keyword: "sin aguacate",
+      alergia_limpia: "Sin aguacate",
+      sub: "* sin aguacate",
+      activo: true,
+    });
   } finally {
     await db.close();
   }

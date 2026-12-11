@@ -2552,6 +2552,71 @@ $$;
 revoke all on function public.get_warehouse_closure_cost(date) from public, anon;
 grant execute on function public.get_warehouse_closure_cost(date) to authenticated;
 
+create or replace function public.upsert_allergy_template(
+  p_id uuid,
+  p_keyword text,
+  p_alergia_limpia text default '',
+  p_sustitucion_sugerida text default '',
+  p_sustituciones_por_tiempo jsonb default '{}'::jsonb,
+  p_activo boolean default true
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_id uuid;
+  v_kw text := btrim(coalesce(p_keyword, ''));
+  v_label text := coalesce(nullif(btrim(p_alergia_limpia), ''), v_kw);
+  v_rule text := btrim(coalesce(p_sustitucion_sugerida, ''));
+  v_subs jsonb := case
+    when jsonb_typeof(p_sustituciones_por_tiempo) = 'object' then p_sustituciones_por_tiempo
+    else '{}'::jsonb
+  end;
+begin
+  if auth.uid() is null or not (
+    public.has_module_access('menu', 'edit')
+    or public.has_module_access('comandas', 'edit')
+  ) then
+    raise exception 'Sin permiso para guardar plantillas de alergias' using errcode = '42501';
+  end if;
+
+  if v_kw = '' then
+    raise exception 'La palabra clave de la plantilla es obligatoria';
+  end if;
+
+  select id into v_id
+    from public.allergy_templates
+    where id = p_id
+       or lower(btrim(keyword)) = lower(v_kw)
+    order by case when id = p_id then 0 else 1 end
+    limit 1;
+
+  if v_id is not null then
+    update public.allergy_templates
+      set keyword = v_kw,
+          alergia_limpia = v_label,
+          sustitucion_sugerida = v_rule,
+          sustituciones_por_tiempo = v_subs,
+          activo = coalesce(p_activo, true)
+      where id = v_id;
+  else
+    v_id := coalesce(p_id, gen_random_uuid());
+    insert into public.allergy_templates (
+      id, keyword, alergia_limpia, sustitucion_sugerida, sustituciones_por_tiempo, activo
+    ) values (
+      v_id, v_kw, v_label, v_rule, v_subs, coalesce(p_activo, true)
+    );
+  end if;
+
+  return v_id;
+end;
+$$;
+
+revoke all on function public.upsert_allergy_template(uuid, text, text, text, jsonb, boolean) from public, anon;
+grant execute on function public.upsert_allergy_template(uuid, text, text, text, jsonb, boolean) to authenticated;
+
 -- =============================================================================
 -- 6. ROW LEVEL SECURITY (RLS) CONSOLIDADA E IDEMPOTENTE
 -- =============================================================================
@@ -2696,10 +2761,17 @@ begin
       'create policy %I on public.%I for select to authenticated using (public.has_module_access(''menu'', ''read'') or public.has_module_access(''comandas'', ''read'') or public.has_module_access(''postres'', ''read''))',
       'Delegated read ' || v_table, v_table
     );
-    execute format(
-      'create policy %I on public.%I for all to authenticated using (public.has_module_access(''menu'', ''edit'')) with check (public.has_module_access(''menu'', ''edit''))',
-      'Delegated edit ' || v_table, v_table
-    );
+    if v_table = 'allergy_templates' then
+      execute format(
+        'create policy %I on public.%I for all to authenticated using (public.has_module_access(''menu'', ''edit'') or public.has_module_access(''comandas'', ''edit'')) with check (public.has_module_access(''menu'', ''edit'') or public.has_module_access(''comandas'', ''edit''))',
+        'Delegated edit ' || v_table, v_table
+      );
+    else
+      execute format(
+        'create policy %I on public.%I for all to authenticated using (public.has_module_access(''menu'', ''edit'')) with check (public.has_module_access(''menu'', ''edit''))',
+        'Delegated edit ' || v_table, v_table
+      );
+    end if;
   end loop;
 end;
 $$;

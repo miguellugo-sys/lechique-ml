@@ -48,6 +48,11 @@ import {
   getTodayInTimeZone,
   shiftISODate,
 } from "@/lib/timezone";
+import {
+  hydrateAllergyTemplates,
+  saveAllergyTemplatesToSupabase,
+  type RawAllergyTemplateRow,
+} from "@/lib/allergyTemplatesPersistence";
 import { recordLoginEvent } from "@/lib/loginLogs";
 import {
   getRecordedDessertChanges,
@@ -252,8 +257,13 @@ export function ComandasWorkspace({
     initialUpcomingComandas
   );
   const [menuItems, setMenuItems] = useState<MenuItem[]>(initialMenuItems);
-  const [allergyTemplates, setAllergyTemplates] =
-    useState<AllergyTemplate[]>(initialAllergies);
+  const [allergyTemplates, setAllergyTemplates] = useState<AllergyTemplate[]>(
+    () =>
+      hydrateAllergyTemplates(
+        initialAllergies as RawAllergyTemplateRow[],
+        initialMenuItems
+      )
+  );
   const [activeEventMenu, setActiveEventMenu] = useState<EventMenu | null>(
     null
   );
@@ -351,7 +361,13 @@ export function ComandasWorkspace({
   );
 
   const reloadMenuAndAllergies = useCallback(async () => {
-    if (moduleAccess.menu === "none") return;
+    if (
+      moduleAccess.menu === "none" &&
+      moduleAccess.comandas === "none" &&
+      moduleAccess.postres === "none"
+    ) {
+      return;
+    }
     const [mRes, aRes] = await Promise.all([
       supabase
         .from("menu_items")
@@ -359,12 +375,61 @@ export function ComandasWorkspace({
         .order("orden", { ascending: true }),
       supabase.from("allergy_templates").select("*"),
     ]);
-    if (mRes.data) setMenuItems(mRes.data as MenuItem[]);
-    if (aRes.data) setAllergyTemplates(aRes.data as AllergyTemplate[]);
-    if (mRes.error || aRes.error) {
-      setFeedback({ type: "error", message: `No se pudo actualizar el menú: ${mRes.error?.message ?? aRes.error?.message}` });
+    const nextMenu = (mRes.data as MenuItem[]) ?? menuItems;
+    if (mRes.data) setMenuItems(nextMenu);
+    if (aRes.data) {
+      setAllergyTemplates(
+        hydrateAllergyTemplates(
+          aRes.data as RawAllergyTemplateRow[],
+          nextMenu
+        )
+      );
     }
-  }, [moduleAccess.menu, supabase]);
+    if (mRes.error || aRes.error) {
+      setFeedback({
+        type: "error",
+        message: `No se pudo actualizar el menú: ${mRes.error?.message ?? aRes.error?.message}`,
+      });
+    }
+  }, [
+    menuItems,
+    moduleAccess.comandas,
+    moduleAccess.menu,
+    moduleAccess.postres,
+    supabase,
+  ]);
+
+  const handleAutoSaveAllergyTemplates = useCallback(
+    async (newTemplates: AllergyTemplate[]) => {
+      if (newTemplates.length === 0) return;
+
+      // Actualización optimista inmediata para que aparezcan como chips de 1 clic al instante
+      setAllergyTemplates((prev) => [...newTemplates, ...prev]);
+
+      const { error } = await saveAllergyTemplatesToSupabase(
+        supabase,
+        newTemplates,
+        menuItems.length > 0 ? menuItems : eventMenuItems
+      );
+
+      if (error) {
+        setFeedback({
+          type: "error",
+          message: `Comanda guardada, pero no se pudo registrar la nueva plantilla de alergia: ${error}`,
+        });
+        await reloadMenuAndAllergies();
+        return;
+      }
+
+      await reloadMenuAndAllergies();
+      const addedLabels = newTemplates.map((t) => t.keyword).join(", ");
+      setFeedback({
+        type: "info",
+        message: `✓ Nueva plantilla de alergia auto-guardada: ${addedLabels}`,
+      });
+    },
+    [eventMenuItems, menuItems, reloadMenuAndAllergies, supabase]
+  );
 
   const reloadEventMenuForDate = useCallback(
     async (targetFecha: string) => {
@@ -1865,6 +1930,7 @@ export function ComandasWorkspace({
                 onOpenPdf={handleOpenPdf}
                 onRecalculateAllergies={handleRecalculateAllergies}
                 onResolveOneWithAI={handleResolveOneWithAI}
+                onAutoSaveAllergyTemplates={handleAutoSaveAllergyTemplates}
                 accessLevel={moduleAccess.comandas}
               />
               </fieldset>

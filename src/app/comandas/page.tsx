@@ -11,6 +11,10 @@ import {
   selectComandasSnapshot,
   unpackShiftComandasRows,
 } from "@/lib/closureNormalizer";
+import {
+  hydrateAllergyTemplates,
+  type RawAllergyTemplateRow,
+} from "@/lib/allergyTemplatesPersistence";
 import { recordLoginEvent } from "@/lib/loginLogs";
 import { getOperationalDateInTimeZone } from "@/lib/timezone";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
@@ -188,12 +192,17 @@ export default function ComandasPage() {
       } else if (comandasRes.error && fallbackRows.length > 0) {
         setSchemaWarning(`${comandasRes.error.message} Se muestra el respaldo local, que puede estar desactualizado.`);
       }
+      const loadedMenu = (menuRes.data as MenuItem[]) ?? [];
+      const loadedAllergies = hydrateAllergyTemplates(
+        (allergyRes.data as RawAllergyTemplateRow[]) ?? [],
+        loadedMenu
+      );
       setInitialDate(today);
       setInitialComandas(fallbackRows);
       setUpcomingComandas([]);
       setInitialAuditLogs((auditRes.data as AuditLog[]) ?? []);
-      setInitialMenuItems((menuRes.data as MenuItem[]) ?? []);
-      setInitialAllergies((allergyRes.data as AllergyTemplate[]) ?? []);
+      setInitialMenuItems(loadedMenu);
+      setInitialAllergies(loadedAllergies);
       setProfile(verifiedProfile);
       setLoading(false);
     }

@@ -36,6 +36,11 @@ import {
 } from "@/lib/printTickets";
 import { waitForPrintImages } from "@/lib/waitForPrintImages";
 import {
+  extractNewAllergyTemplatesFromComanda,
+  normalizeAllergyCompareKey,
+  stripGuestCountFromAllergy,
+} from "@/lib/allergyTemplatesPersistence";
+import {
   resolveDishChangesForReservation,
   sanitizeAllergyList,
   sanitizeAllergyText,
@@ -95,6 +100,7 @@ interface ComandasDiaViewProps {
     guest_profiles: import("@/types/ops").GuestProfile[];
     cambios_aplicados: number;
   } | null>;
+  onAutoSaveAllergyTemplates?: (templates: AllergyTemplate[]) => Promise<void>;
 }
 
 export function ComandasDiaView({
@@ -117,6 +123,7 @@ export function ComandasDiaView({
   onOpenPdf,
   onRecalculateAllergies,
   onResolveOneWithAI,
+  onAutoSaveAllergyTemplates,
 }: ComandasDiaViewProps) {
   const restrictedPax = isRestrictedPaxRole(profile.role) && accessLevel !== "edit";
   const fullAccess = accessLevel ? accessLevel === "edit" : hasFullComandasAccess(profile.role);
@@ -125,6 +132,9 @@ export function ComandasDiaView({
 
   const [draftEdits, setDraftEdits] = useState<
     Record<string, Partial<ShiftComanda>>
+  >({});
+  const [rawAllergyInputs, setRawAllergyInputs] = useState<
+    Record<string, string>
   >({});
   const [appliedCards, setAppliedCards] = useState<Record<string, boolean>>({});
   const [savingCards, setSavingCards] = useState<Record<string, boolean>>({});
@@ -735,9 +745,8 @@ export function ComandasDiaView({
       (v) => typeof v === "string" && v.trim().length > 0
     ).length;
 
-    const cleanAllergiesStr = sanitizeAllergyList(draft.alergias_limpias).join(
-      ", "
-    );
+    const cleanAllergyArray = sanitizeAllergyList(draft.alergias_limpias);
+    const cleanAllergiesStr = cleanAllergyArray.join(", ");
 
     try {
       const saved = await onUpdateComanda(
@@ -749,6 +758,7 @@ export function ComandasDiaView({
           categoria: draft.categoria ?? "HUÉSPED XCARET",
           habitacion: draft.habitacion ?? null,
           celebraciones: draft.celebraciones ?? null,
+          alergias_limpias: cleanAllergyArray,
           allergies: cleanAllergiesStr || null,
           alergias: cleanAllergiesStr || null,
           guest_profiles: draft.guest_profiles ?? [],
@@ -760,8 +770,25 @@ export function ComandasDiaView({
         "shift_comanda.updated"
       );
 
+      if (saved && onAutoSaveAllergyTemplates && cleanAllergyArray.length > 0) {
+        const newTemplates = extractNewAllergyTemplatesFromComanda({
+          alergiasLimpias: cleanAllergyArray,
+          sustituciones: subs,
+          existingTemplates: allergyTemplates,
+          menuItems: activeMenu,
+        });
+        if (newTemplates.length > 0) {
+          await onAutoSaveAllergyTemplates(newTemplates);
+        }
+      }
+
       if (saved && (draftRevisions.current[comanda.id] ?? 0) === revision) {
         setDraftEdits((prev) => {
+          const copy = { ...prev };
+          delete copy[comanda.id];
+          return copy;
+        });
+        setRawAllergyInputs((prev) => {
           const copy = { ...prev };
           delete copy[comanda.id];
           return copy;
@@ -1439,18 +1466,31 @@ export function ComandasDiaView({
                                   </div>
                                   <input
                                     type="text"
-                                    value={(draft.alergias_limpias ?? []).join(
-                                      ", "
-                                    )}
-                                    onChange={(e) =>
+                                    value={
+                                      rawAllergyInputs[c.id] ??
+                                      (draft.alergias_limpias ?? []).join(", ")
+                                    }
+                                    onChange={(e) => {
+                                      const rawText = e.target.value;
+                                      setRawAllergyInputs((prev) => ({
+                                        ...prev,
+                                        [c.id]: rawText,
+                                      }));
                                       updateDraft(c.id, {
-                                        alergias_limpias: e.target.value
+                                        alergias_limpias: rawText
                                           .split(",")
                                           .map((s) => s.trim())
                                           .filter(Boolean),
+                                      });
+                                    }}
+                                    onBlur={() =>
+                                      setRawAllergyInputs((prev) => {
+                                        const copy = { ...prev };
+                                        delete copy[c.id];
+                                        return copy;
                                       })
                                     }
-                                    placeholder="Ej. 1 no cerdo"
+                                    placeholder="Ej. 1 no cerdo, 1 sin aguacate"
                                     className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
                                   />
                                 </div>
@@ -1486,13 +1526,18 @@ export function ComandasDiaView({
                                         )
                                         .map((tpl) => {
                                           const label = tpl.keyword.trim();
+                                          const normLabel =
+                                            normalizeAllergyCompareKey(label);
                                           const isChipActive = (
                                             draft.alergias_limpias ?? []
-                                          ).some(
-                                            (a) =>
-                                              a.toLowerCase() ===
-                                              label.toLowerCase()
-                                          );
+                                          ).some((a) => {
+                                            const normA =
+                                              normalizeAllergyCompareKey(
+                                                stripGuestCountFromAllergy(a) ||
+                                                  a
+                                              );
+                                            return normA === normLabel;
+                                          });
                                           return (
                                             <button
                                               key={tpl.id}

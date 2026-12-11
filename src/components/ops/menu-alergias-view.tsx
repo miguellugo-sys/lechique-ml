@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ChangeEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import {
+  AlertTriangle,
+  Check,
   ChevronDown,
   ChevronRight,
   Download,
@@ -12,6 +14,13 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import {
+  generateTemplateUuid,
+  hydrateAllergyTemplates,
+  saveAllergyTemplatesToSupabase,
+  validateAllergyTemplatesBeforeSave,
+  type RawAllergyTemplateRow,
+} from "@/lib/allergyTemplatesPersistence";
 import { getSupabaseClient } from "@/lib/supabase";
 import { getTodayInTimeZone } from "@/lib/timezone";
 import type {
@@ -49,12 +58,51 @@ export function MenuAlergiasView({
   const [draftMenu, setDraftMenu] = useState<MenuItem[]>(() =>
     [...menuItems].sort((a, b) => a.orden - b.orden)
   );
-  const [draftAllergies, setDraftAllergies] =
-    useState<AllergyTemplate[]>(allergyTemplates);
+  const [draftAllergies, setDraftAllergies] = useState<AllergyTemplate[]>(() =>
+    hydrateAllergyTemplates(
+      allergyTemplates as RawAllergyTemplateRow[],
+      menuItems
+    )
+  );
+  const [allergiesDirty, setAllergiesDirty] = useState(false);
   const [expandedAllergies, setExpandedAllergies] = useState<
     Record<string, boolean>
   >({});
   const [saving, setSaving] = useState(false);
+  const [allergyBanner, setAllergyBanner] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
+  const [savedJustNowCount, setSavedJustNowCount] = useState<number | null>(
+    null
+  );
+  const keywordInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const pendingFocusAllergyId = useRef<string | null>(null);
+
+  useEffect(() => {
+    setDraftMenu([...menuItems].sort((a, b) => a.orden - b.orden));
+  }, [menuItems]);
+
+  useEffect(() => {
+    if (allergiesDirty) return;
+    setDraftAllergies(
+      hydrateAllergyTemplates(
+        allergyTemplates as RawAllergyTemplateRow[],
+        menuItems
+      )
+    );
+  }, [allergiesDirty, allergyTemplates, menuItems]);
+
+  useEffect(() => {
+    const focusId = pendingFocusAllergyId.current;
+    if (!focusId) return;
+    const inputEl = keywordInputRefs.current[focusId];
+    if (inputEl) {
+      pendingFocusAllergyId.current = null;
+      inputEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      inputEl.focus();
+    }
+  }, [draftAllergies]);
 
   // Estado Menú Evento
   const [eventDate, setEventDate] = useState(fecha);
@@ -135,9 +183,12 @@ export function MenuAlergiasView({
   }
 
   function addAllergyTemplate() {
-    const id = crypto.randomUUID();
+    const id = generateTemplateUuid();
+    pendingFocusAllergyId.current = id;
+    setAllergiesDirty(true);
+    setAllergyBanner(null);
+    setSavedJustNowCount(null);
     setDraftAllergies((prev) => [
-      ...prev,
       {
         id,
         keyword: "",
@@ -146,6 +197,7 @@ export function MenuAlergiasView({
         sustituciones_por_tiempo: {},
         activo: true,
       },
+      ...prev,
     ]);
     setExpandedAllergies((prev) => ({ ...prev, [id]: true }));
   }
@@ -199,53 +251,78 @@ export function MenuAlergiasView({
   }
 
   async function handleSaveAllergies() {
-    setSaving(true);
-    try {
-      const fullRows = draftAllergies.map((t) => ({
-        id: t.id,
-        keyword: t.keyword.trim(),
-        alergia_limpia: t.alergia_limpia.trim(),
-        sustitucion_sugerida: t.sustitucion_sugerida.trim(),
-        sustituciones_por_tiempo: t.sustituciones_por_tiempo ?? {},
-        activo: t.activo,
-      }));
+    setAllergyBanner(null);
+    setSavedJustNowCount(null);
 
-      const { error } = await supabase
-        .from("allergy_templates")
-        .upsert(fullRows);
+    const { validTemplates, invalidMessage, invalidTemplateId } =
+      validateAllergyTemplatesBeforeSave(draftAllergies);
 
-      if (error) {
-        const retry = await supabase.from("allergy_templates").upsert(
-          draftAllergies.map((t) => ({
-            id: t.id,
-            keyword: t.keyword.trim(),
-            alergia_limpia: t.alergia_limpia.trim(),
-            sustitucion_sugerida: t.sustitucion_sugerida.trim(),
-            activo: t.activo,
-          }))
-        );
-        if (retry.error) {
-          onNotify("error", retry.error.message);
-          return;
+    if (invalidMessage) {
+      setAllergyBanner({ type: "error", message: invalidMessage });
+      onNotify("error", invalidMessage);
+      if (invalidTemplateId) {
+        setExpandedAllergies((prev) => ({ ...prev, [invalidTemplateId]: true }));
+        const inputEl = keywordInputRefs.current[invalidTemplateId];
+        if (inputEl) {
+          inputEl.scrollIntoView({ behavior: "smooth", block: "center" });
+          inputEl.focus();
         }
       }
+      return;
+    }
 
+    setSaving(true);
+    try {
+      setDraftAllergies(validTemplates);
+
+      const { savedCount, error } = await saveAllergyTemplatesToSupabase(
+        supabase,
+        validTemplates,
+        sortedActiveMenu.length > 0 ? sortedActiveMenu : draftMenu
+      );
+
+      if (error) {
+        setAllergyBanner({ type: "error", message: error });
+        onNotify("error", error);
+        return;
+      }
+
+      setAllergiesDirty(false);
       await onAudit("allergy_templates.saved", null, {
-        count: draftAllergies.length,
+        count: savedCount,
       });
       await onReloadMenuAndAllergies();
-      onNotify(
-        "info",
-        `Plantillas de alergias guardadas (${draftAllergies.length}).`
-      );
+
+      const confirmMsg = `✓ Plantillas guardadas (${savedCount})`;
+      setSavedJustNowCount(savedCount);
+      setAllergyBanner({ type: "success", message: confirmMsg });
+      onNotify("info", confirmMsg);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "No se pudieron guardar las plantillas de alergias.";
+      setAllergyBanner({ type: "error", message: msg });
+      onNotify("error", msg);
     } finally {
       setSaving(false);
     }
   }
 
   async function handleDeleteAllergy(id: string) {
+    const previous = draftAllergies;
     setDraftAllergies((prev) => prev.filter((a) => a.id !== id));
-    await supabase.from("allergy_templates").delete().eq("id", id);
+    const { error } = await supabase
+      .from("allergy_templates")
+      .delete()
+      .eq("id", id);
+    if (error) {
+      setDraftAllergies(previous);
+      setAllergyBanner({ type: "error", message: error.message });
+      onNotify("error", error.message);
+      return;
+    }
+    await onReloadMenuAndAllergies();
   }
 
   function handleDownloadJson() {
@@ -860,13 +937,55 @@ export function MenuAlergiasView({
                 type="button"
                 disabled={saving}
                 onClick={() => void handleSaveAllergies()}
-                className="rounded-full bg-[#18181B] text-white font-semibold px-4 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-[#27272A] disabled:opacity-50 transition-all shadow-lg shadow-sm flex items-center gap-1.5 cursor-pointer"
+                className={`rounded-full text-white font-semibold px-4 py-1.5 font-mono text-[11px] uppercase tracking-wider disabled:opacity-50 transition-all shadow-sm flex items-center gap-1.5 cursor-pointer ${
+                  savedJustNowCount !== null && !saving
+                    ? "bg-emerald-600 hover:bg-emerald-700"
+                    : "bg-[#18181B] hover:bg-[#27272A]"
+                }`}
               >
-                <Save className="h-3.5 w-3.5" />
-                <span>{saving ? "Guardando..." : "Guardar Plantillas"}</span>
+                {savedJustNowCount !== null && !saving ? (
+                  <Check className="h-3.5 w-3.5" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {saving
+                    ? "Guardando..."
+                    : savedJustNowCount !== null
+                      ? `✓ Plantillas guardadas (${savedJustNowCount})`
+                      : "Guardar Plantillas"}
+                </span>
               </button>
             </div>
           </div>
+
+          {allergyBanner && (
+            <div
+              role={allergyBanner.type === "error" ? "alert" : "status"}
+              className={`rounded-xl border px-4 py-2.5 text-xs font-medium flex items-center justify-between gap-2 ${
+                allergyBanner.type === "error"
+                  ? "border-red-300 bg-red-50 text-red-800"
+                  : "border-emerald-300 bg-emerald-50 text-emerald-800"
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                {allergyBanner.type === "error" ? (
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-red-600" />
+                ) : (
+                  <Check className="h-4 w-4 shrink-0 text-emerald-600" />
+                )}
+                <span>{allergyBanner.message}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAllergyBanner(null)}
+                className="p-0.5 hover:opacity-70 cursor-pointer"
+                aria-label="Cerrar mensaje"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
 
           <div className="space-y-3">
             {draftAllergies.map((t) => {
@@ -887,17 +1006,22 @@ export function MenuAlergiasView({
                         Palabra clave
                       </label>
                       <input
+                        ref={(el) => {
+                          keywordInputRefs.current[t.id] = el;
+                        }}
                         type="text"
                         value={t.keyword}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          setAllergiesDirty(true);
+                          setSavedJustNowCount(null);
                           setDraftAllergies((prev) =>
                             prev.map((a) =>
                               a.id === t.id
                                 ? { ...a, keyword: e.target.value }
                                 : a
                             )
-                          )
-                        }
+                          );
+                        }}
                         placeholder="camaron, mariscos, cerdo..."
                         className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] placeholder:text-[#A1A1AA] px-2.5 py-1.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
                       />
@@ -910,15 +1034,17 @@ export function MenuAlergiasView({
                       <input
                         type="text"
                         value={t.alergia_limpia}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          setAllergiesDirty(true);
+                          setSavedJustNowCount(null);
                           setDraftAllergies((prev) =>
                             prev.map((a) =>
                               a.id === t.id
                                 ? { ...a, alergia_limpia: e.target.value }
                                 : a
                             )
-                          )
-                        }
+                          );
+                        }}
                         placeholder="Camarón / Mariscos"
                         className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] placeholder:text-[#A1A1AA] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
                       />
@@ -931,7 +1057,9 @@ export function MenuAlergiasView({
                       <input
                         type="text"
                         value={t.sustitucion_sugerida}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          setAllergiesDirty(true);
+                          setSavedJustNowCount(null);
                           setDraftAllergies((prev) =>
                             prev.map((a) =>
                               a.id === t.id
@@ -941,8 +1069,8 @@ export function MenuAlergiasView({
                                   }
                                 : a
                             )
-                          )
-                        }
+                          );
+                        }}
                         placeholder="Versión sin mariscos / proteína vegetal"
                         className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] placeholder:text-[#A1A1AA] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
                       />
@@ -1011,7 +1139,9 @@ export function MenuAlergiasView({
                                 <input
                                   type="text"
                                   value={perCourseMap[dish.id] ?? ""}
-                                  onChange={(e) =>
+                                  onChange={(e) => {
+                                    setAllergiesDirty(true);
+                                    setSavedJustNowCount(null);
                                     setDraftAllergies((prev) =>
                                       prev.map((a) =>
                                         a.id === t.id
@@ -1025,8 +1155,8 @@ export function MenuAlergiasView({
                                             }
                                           : a
                                       )
-                                    )
-                                  }
+                                    );
+                                  }}
                                   placeholder="Si afecta este tiempo, escribir platillo sustituto..."
                                   className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] placeholder:text-[#A1A1AA] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
                                 />
