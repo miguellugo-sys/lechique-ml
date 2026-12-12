@@ -10,7 +10,13 @@ registerHooks({
     return nextResolve(specifier, context);
   },
 });
-const { DEFAULT_PAPER, buildPublisherPrintHtml, validatePublisherDocument } = await import("../src/lib/menuPublisher.ts");
+const {
+  DEFAULT_PAPER,
+  buildPublisherPrintHtml,
+  hydrateTemplatePublisherDocument,
+  validatePublisherDocument,
+} = await import("../src/lib/menuPublisher.ts");
+const { convertPdfGeometryToPublisherPages } = await import("../src/lib/pdfMenuExtractor.ts");
 const { DEFAULT_TICKET_LAYOUT, validateTicketLayout } = await import("../src/lib/ticketLayoutConfig.ts");
 const { computeAdaptivePrintSpec, buildAdaptivePrintCss, formatTicketTime } = await import("../src/lib/printTickets.ts");
 
@@ -92,4 +98,129 @@ test("RLS protege maestras y permite copias a los roles autorizados", async () =
     assert.equal((await db.query("update public.print_studio_templates set is_master=true,parent_template_id=null where id=$1 returning id", [copy])).rows.length, 1);
     assert.equal((await db.query("update public.print_studio_templates set content='{}' where id=$1 returning id", [master])).rows.length, 1);
   } finally { await db.close(); }
+});
+
+test("retrocompatibilidad con filas existentes, hidratación Yaxk'in 2 columnas y conversión geométrica de PDF (2 col, espejo y 1 col)", () => {
+  // 1. Documento legado sin columns, column ni subtitle valida con valores por defecto sin error
+  const legacyRaw = {
+    title: "MENÚ DEGUSTACIÓN YAXK'IN 2026",
+    sections: [
+      { id: "s1", name: "BIENVENIDA", items: [{ id: "i1", main: "Mezcal Express", secondary: "" }] },
+      { id: "s2", name: "BOTANAS", items: [{ id: "i2", main: "Guacamaya + Acocil", secondary: "" }] },
+      { id: "s3", name: "ENTRANTES", items: [{ id: "i3", main: "Ensalada Caesar's", secondary: "" }] },
+      { id: "s4", name: "EL MAR", items: [{ id: "i4", main: "Camarón + Ceviche", secondary: "" }] },
+      { id: "s5", name: "PRINCIPALES", items: [{ id: "i5", main: "Wagyu + Tuétano", secondary: "" }] },
+      { id: "s6", name: "MUNDO DULCE por MAO MONTIEL", items: [{ id: "i6", main: "Cítricos Oxkutzcab", secondary: "" }] },
+    ],
+    paper: {
+      widthMm: 140,
+      heightMm: 216,
+      marginTopMm: 15,
+      marginBottomMm: 15,
+      marginLeftMm: 10,
+      marginRightMm: 10,
+      offsetXmm: 0,
+      offsetYmm: 0,
+      titlePt: 18,
+      sectionPt: 11,
+      itemPt: 10,
+      lineHeight: 1.25,
+      duplicateStrips: false,
+    },
+  };
+
+  const validatedLegacy = validatePublisherDocument(legacyRaw);
+  assert.equal(validatedLegacy.paper.columns, 1);
+  assert.equal(validatedLegacy.sections[0].subtitle, "");
+
+  const hydratedYaxkin = hydrateTemplatePublisherDocument(
+    "Menú Degustación Yaxk'in 2026 (Español)",
+    legacyRaw
+  );
+  assert.equal(hydratedYaxkin.paper.columns, 2);
+  assert.deepEqual(
+    hydratedYaxkin.sections.map((s) => ({ name: s.name, subtitle: s.subtitle, col: s.column })),
+    [
+      { name: "BIENVENIDA", subtitle: "", col: 1 },
+      { name: "BOTANAS", subtitle: "", col: 1 },
+      { name: "ENTRANTES", subtitle: "", col: 1 },
+      { name: "EL MAR", subtitle: "", col: 2 },
+      { name: "PRINCIPALES", subtitle: "", col: 2 },
+      { name: "MUNDO DULCE", subtitle: "por MAO MONTIEL", col: 2 },
+    ]
+  );
+
+  const print2Col = buildPublisherPrintHtml(hydratedYaxkin);
+  assert.match(print2Col, /class="columns-grid"/);
+  assert.match(print2Col, /por MAO MONTIEL/);
+  assert.doesNotMatch(print2Col, /alert\(/);
+
+  // 2. Conversor geométrico PDF -> Publisher: Página 1 (2 columnas Yaxk'in), Página 2 (tiras gemelas espejo Saasil), Página 3 (1 columna Mexicano)
+  const imported = convertPdfGeometryToPublisherPages([
+    {
+      pageNumber: 1,
+      widthPt: 396.85, // 140mm
+      heightPt: 612.28, // 216mm
+      tokens: [
+        { str: "YAXK'IN 2026", x: 150, y: 560, width: 100, fontSizePt: 16 },
+        // Columna izquierda
+        { str: "BIENVENIDA", x: 40, y: 500, width: 80, fontSizePt: 11 },
+        { str: "Mezcal Express", x: 40, y: 482, width: 90, fontSizePt: 9 },
+        { str: "BOTANAS", x: 40, y: 450, width: 70, fontSizePt: 11 },
+        { str: "Guacamaya", x: 40, y: 432, width: 70, fontSizePt: 9 },
+        // Columna derecha
+        { str: "EL MAR", x: 235, y: 500, width: 60, fontSizePt: 11 },
+        { str: "Camarón + Ceviche", x: 235, y: 482, width: 100, fontSizePt: 9 },
+        { str: "MUNDO DULCE por MAO MONTIEL", x: 235, y: 450, width: 130, fontSizePt: 11 },
+        { str: "Marquesita + Trufa", x: 235, y: 432, width: 100, fontSizePt: 9 },
+      ],
+    },
+    {
+      pageNumber: 2,
+      widthPt: 612, // 215.9mm -> Carta 216mm
+      heightPt: 792, // 279.4mm -> Carta 279mm
+      tokens: [
+        // Mitad izquierda (Saasil)
+        { str: "MARIDAJE SAASIL", x: 60, y: 720, width: 120, fontSizePt: 14 },
+        { str: "Champagne Brut", x: 60, y: 670, width: 100, fontSizePt: 10 },
+        { str: "Reims, Francia", x: 60, y: 656, width: 90, fontSizePt: 8 },
+        { str: "Albariño Rías Baixas", x: 60, y: 620, width: 110, fontSizePt: 10 },
+        { str: "Galicia, España", x: 60, y: 606, width: 90, fontSizePt: 8 },
+        // Mitad derecha espejo idéntica para guillotina
+        { str: "MARIDAJE SAASIL", x: 366, y: 720, width: 120, fontSizePt: 14 },
+        { str: "Champagne Brut", x: 366, y: 670, width: 100, fontSizePt: 10 },
+        { str: "Reims, Francia", x: 366, y: 656, width: 90, fontSizePt: 8 },
+        { str: "Albariño Rías Baixas", x: 366, y: 620, width: 110, fontSizePt: 10 },
+        { str: "Galicia, España", x: 366, y: 606, width: 90, fontSizePt: 8 },
+      ],
+    },
+    {
+      pageNumber: 3,
+      widthPt: 297.64, // 105mm
+      heightPt: 612.28, // 216mm
+      tokens: [
+        { str: "MARIDAJE MEXICANO", x: 80, y: 560, width: 135, fontSizePt: 15 },
+        { str: "Casa Madero Chenin Blanc", x: 75, y: 500, width: 145, fontSizePt: 10 },
+        { str: "Valle de Parras, Coahuila", x: 80, y: 486, width: 135, fontSizePt: 8 },
+      ],
+    },
+  ]);
+
+  assert.equal(imported.length, 3);
+  assert.equal(imported[0].layoutKind, "two-columns");
+  assert.equal(imported[0].document.paper.columns, 2);
+  assert.equal(imported[0].document.sections.filter((s) => s.column === 1).length, 2);
+  assert.equal(imported[0].document.sections.filter((s) => s.column === 2).length, 2);
+
+  assert.equal(imported[1].layoutKind, "twin-strips");
+  assert.equal(imported[1].document.paper.duplicateStrips, true);
+  // Extraído una sola vez (2 vinos, no 4 duplicados)
+  const saasilItems = imported[1].document.sections.flatMap((s) => s.items);
+  assert.equal(saasilItems.length, 2);
+  assert.equal(saasilItems[0].main, "Champagne Brut");
+  assert.equal(saasilItems[0].secondary, "Reims, Francia");
+
+  assert.equal(imported[2].layoutKind, "single-column");
+  assert.equal(imported[2].document.paper.columns, 1);
+  assert.equal(imported[2].document.paper.duplicateStrips, false);
 });
