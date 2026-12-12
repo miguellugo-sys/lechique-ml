@@ -1,6 +1,16 @@
 import type { MenuItem, ShiftComanda } from "@/types/ops";
 import { waitForPrintImages } from "@/lib/waitForPrintImages";
-import { DEFAULT_TICKET_LAYOUT, type TicketLayoutConfig } from "@/lib/ticketLayoutConfig";
+import {
+  computeNormalizedColumnWidths,
+  DEFAULT_BLOCK_ORDER,
+  DEFAULT_META_FIELDS,
+  DEFAULT_TICKET_LAYOUT,
+  getPaperDimensionsMm,
+  resolveFontStack,
+  type TicketCustomBlock,
+  type TicketLayoutConfig,
+  type TicketMetaFieldConfig,
+} from "@/lib/ticketLayoutConfig";
 
 const SURNAME_PARTICLES = new Set([
   "de",
@@ -38,7 +48,6 @@ const COMPOUND_GIVEN_PARTICLES = new Set([
 ]);
 
 const MIDDLE_OR_SECOND_GIVEN_NAMES = new Set([
-  // Anglo middle names
   "lynn",
   "ann",
   "anne",
@@ -94,7 +103,6 @@ const MIDDLE_OR_SECOND_GIVEN_NAMES = new Set([
   "todd",
   "troy",
   "wade",
-  // Common Spanish second given names
   "maria",
   "jose",
   "juan",
@@ -286,7 +294,7 @@ function isLikelyHispanicSurname(unitText: string): boolean {
 function isMiddleOrSecondGivenUnit(unitText: string): boolean {
   const norm = normalizeToken(unitText);
   if (!norm) return false;
-  if (norm.length === 1) return true; // Inicial (ej. "J", "F")
+  if (norm.length === 1) return true;
   if (COMPOUND_GIVEN_PARTICLES.has(norm)) return true;
   return MIDDLE_OR_SECOND_GIVEN_NAMES.has(norm);
 }
@@ -312,20 +320,17 @@ function groupIntoNameUnits(words: string[]): NameUnit[] {
     const norm = normalizeToken(word);
     if (SURNAME_PARTICLES.has(norm)) {
       particleBuffer.push(word);
+    } else if (particleBuffer.length > 0) {
+      units.push({
+        text: [...particleBuffer, word].join(" "),
+        hasParticle: true,
+      });
+      particleBuffer = [];
     } else {
-      if (particleBuffer.length > 0) {
-        units.push({
-          text: [...particleBuffer, word].join(" "),
-          hasParticle: true,
-        });
-        particleBuffer = [];
-      } else {
-        units.push({ text: word, hasParticle: false });
-      }
+      units.push({ text: word, hasParticle: false });
     }
   }
 
-  // Si quedaron partículas colgando al final sin sustantivo, unirlas a la unidad previa o conservarlas
   if (particleBuffer.length > 0) {
     if (units.length > 0) {
       const last = units[units.length - 1];
@@ -341,15 +346,6 @@ function groupIntoNameUnits(words: string[]): NameUnit[] {
   return units;
 }
 
-/**
- * Extrae únicamente el apellido limpio para lectura rápida en el pase de cocina.
- * Ejemplos:
- * - "María De La Cruz" -> "De La Cruz"
- * - "Ashley Lynn Liburdi" -> "Liburdi"
- * - "Cesar Omar Perez Morales" -> "Perez"
- * - "Javier Nieto Avila" -> "Nieto"
- * - "Madonna" -> "Madonna"
- */
 export function extractTicketSurname(fullName: string): string {
   const rawInput = String(fullName ?? "").trim();
   if (!rawInput) return "";
@@ -360,7 +356,6 @@ export function extractTicketSurname(fullName: string): string {
     .replace(/\s+/g, " ")
     .trim();
 
-  // 1. Cortar texto a partir de etiquetas de sección de OpenTable, Habitación o estatus
   cleaned = cleaned
     .replace(
       /\b(?:Notas\s+generales|Notas\s+de\s+la\s+visita|Solicitudes\s+del\s+cliente|Eventos\s+especiales|Preferencias\s+de\s+comida(?:\s+y\s+bebida)?|Relaci[oó]n\s+especial)\b.*$/gi,
@@ -378,7 +373,6 @@ export function extractTicketSurname(fullName: string): string {
     .replace(/\bRESERV[OÓ]\b.*$/gi, "")
     .trim();
 
-  // 2. Eliminar teléfonos, códigos administrativos (MDC, LP, AUT, PMS) y números de mesa
   cleaned = cleaned
     .replace(/\+?\d[\d\s().-]{6,}\d/g, " ")
     .replace(/\bMDC(?:\s*\d+\s*%?)?\b/gi, " ")
@@ -390,22 +384,19 @@ export function extractTicketSurname(fullName: string): string {
     .replace(/\s+/g, " ")
     .trim();
 
-  // 3. Eliminar prefijos repetidos al inicio (Sr., Sra., Dr., Chef, VIP, etc.)
   let prev = "";
   while (cleaned && cleaned !== prev) {
     prev = cleaned;
     cleaned = cleaned.replace(LEADING_PREFIX_REGEX, "").trim();
   }
 
-  // 4. Tokenizar y limpiar números sueltos (11..60, etc.), áreas (Priv, Terraza, Salón) y puntuación residual
-  let tokens = cleaned
+  const tokens = cleaned
     .split(/\s+/)
     .map((t) => t.replace(/^[,;:|/-]+|[,;:|/-]+$/g, "").trim())
     .filter(Boolean)
     .filter((t) => !/^\d+$/.test(t))
     .filter((t) => !TABLE_OR_AREA_TOKEN_REGEX.test(t));
 
-  // 5. Eliminar sufijos generacionales al final (Jr, Jr., Sr, II, III, IV) si queda nombre previo
   while (
     tokens.length >= 2 &&
     TRAILING_GENERATIONAL_REGEX.test(normalizeToken(tokens[tokens.length - 1]))
@@ -413,7 +404,6 @@ export function extractTicketSurname(fullName: string): string {
     tokens.pop();
   }
 
-  // Fallback seguro para entradas de 1 sola palabra (ej. "Reserva", "Madonna" o palabra única)
   if (tokens.length === 0) {
     const fallbackWord = rawInput
       .replace(/\([^)]*\)/g, " ")
@@ -428,23 +418,16 @@ export function extractTicketSurname(fullName: string): string {
   if (units.length === 1) return units[0].text;
   if (units.length === 2) return units[1].text;
 
-  // 3 unidades: distinguir Anglo con middle name vs. Hispano con 2 apellidos
   if (units.length === 3) {
     const [, u1, u2] = units;
-    if (isMiddleOrSecondGivenUnit(u1.text)) {
-      return u2.text;
-    }
-    if (u1.hasParticle) {
-      return u1.text;
-    }
+    if (isMiddleOrSecondGivenUnit(u1.text)) return u2.text;
+    if (u1.hasParticle) return u1.text;
     if (isLikelyHispanicSurname(u1.text) || isLikelyHispanicSurname(u2.text)) {
       return u1.text;
     }
     return u2.text;
   }
 
-  // 4+ unidades: ej. "Cesar Omar Perez Morales" -> "Perez", "Cesar Omar De La Cruz Morales" -> "De La Cruz"
-  // Si la penúltima unidad es claramente una inicial o middle name anglosajón (ej. "George H. W. Bush"), usar la última.
   const penultimate = units[units.length - 2];
   const last = units[units.length - 1];
   if (
@@ -479,10 +462,6 @@ export function resolveCleanTicketSurname(rawGuestName: string): string {
 
 export type PrintOrientationMode = "auto" | "landscape" | "portrait";
 
-/**
- * Convierte horas 24h o con sufijos am/pm/a.m./p.m. a formato 12h limpio ("6:00 PM").
- * Fallback si viene vacío: "8:00 PM".
- */
 export function formatTime12h(raw?: string | null): string {
   const cleaned = String(raw ?? "").trim();
   if (!cleaned) return "8:00 PM";
@@ -547,6 +526,26 @@ export function formatTicketSurname(name: string, showHonorific: boolean): strin
   return `${showHonorific && honorific ? `${honorific.toLocaleUpperCase()} ` : ""}${resolveCleanTicketSurname(name)}`;
 }
 
+export function formatTicketDisplayName(
+  rawGuestName: string,
+  layout?: TicketLayoutConfig
+): string {
+  const mode = layout?.guestNameMode ?? "surname";
+  if (mode === "blank_line") return "";
+  const baseName =
+    mode === "full_name"
+      ? String(rawGuestName || "RESERVA").replace(/\s+/g, " ").trim().toUpperCase()
+      : formatTicketSurname(rawGuestName, Boolean(layout?.showHonorific));
+
+  if (layout?.alwaysShowHonorificLabel && layout.honorificLabel?.trim()) {
+    const prefix = layout.honorificLabel.trim();
+    return baseName.startsWith(prefix.toUpperCase())
+      ? baseName
+      : `${prefix} ${baseName}`;
+  }
+  return baseName;
+}
+
 export interface AdaptivePrintSpec {
   mode: PrintOrientationMode;
   resolvedOrientation: "landscape" | "portrait";
@@ -584,21 +583,16 @@ export function computeAdaptivePrintSpec({
   maxObsChars = 0,
   layout,
 }: ComputeAdaptiveSpecParams): AdaptivePrintSpec {
-  // Estimar el alto físico real (en mm) de la comanda más cargada del turno en Horizontal:
-  // Cabecera con badge PAX (~15mm) + secciones (~3.2mm c/u) + tiempos (~3.8mm c/u)
-  // + líneas extra por wrap en CAMBIO (~2.8mm c/u) + espacio de observaciones.
   const obsLinesEst = maxObsChars > 0 ? Math.ceil(maxObsChars / 25) : 0;
+  const obsHeight = layout?.obsMinHeightMm ?? 34;
   const estimatedTallestMm =
     18.4 +
     Math.max(1, sectionCount) * 3.2 +
     Math.max(1, totalCourses) * 3.8 +
     maxWrappedChangeLines * 2.8 +
     (obsLinesEst > 0 ? 5.2 + obsLinesEst * 3.2 : 4.8) +
-    34;
+    obsHeight;
 
-  // Área imprimible horizontal carta (215.9mm - 12mm margen = 203.9mm).
-  // Si alguna comanda se acerca al borde o tiene muchos cambios/observaciones extensas,
-  // Auto cambia TODAS las hojas a Vertical cuando la comanda es extensa.
   const heavyChanges =
     estimatedTallestMm > 196 ||
     maxDishChanges >= 5 ||
@@ -609,6 +603,12 @@ export function computeAdaptivePrintSpec({
 
   const resolvedOrientation: "landscape" | "portrait" =
     mode === "auto" ? (heavyChanges ? "portrait" : "landscape") : mode;
+
+  const effectiveLayout: TicketLayoutConfig = {
+    ...DEFAULT_TICKET_LAYOUT,
+    ...(layout ?? {}),
+    orientation: resolvedOrientation,
+  };
 
   if (resolvedOrientation === "landscape") {
     const columnsCount = layout?.columnsPerPage ?? 4;
@@ -629,15 +629,17 @@ export function computeAdaptivePrintSpec({
       gapMm,
       fontSizePt,
       secFontSizePt: layout?.sectionFontPt ?? 6.1,
-      lineHeight: 1.15,
+      lineHeight: layout?.lineHeight ?? 1.15,
       rowPadPx: layout?.rowPaddingPx ?? 1.8,
-      obsBoxHeightMm: layout?.obsMinHeightMm ?? 34,
+      obsBoxHeightMm: obsHeight,
       heavyChanges,
-      layout,
+      layout: effectiveLayout,
     };
   }
 
-  const columnsCount = Math.min(layout?.columnsPerPage ?? 3, 3);
+  const maxPortraitCols =
+    (layout?.paperPreset ?? "letter") === "custom" ? (layout?.columnsPerPage ?? 3) : 3;
+  const columnsCount = Math.min(layout?.columnsPerPage ?? 3, maxPortraitCols);
   const ticketWidthMm = layout?.ticketWidthMm ?? 60;
   const gapMm = layout?.columnGapMm ?? 4.5;
   const fontSizePt = layout?.dishFontPt ?? (totalCourses > 26 ? 6.7 : 6.9);
@@ -655,11 +657,11 @@ export function computeAdaptivePrintSpec({
     gapMm,
     fontSizePt,
     secFontSizePt: layout?.sectionFontPt ?? 6.3,
-    lineHeight: 1.17,
+    lineHeight: layout?.lineHeight ?? 1.17,
     rowPadPx: layout?.rowPaddingPx ?? 2.1,
-    obsBoxHeightMm: layout?.obsMinHeightMm ?? 34,
+    obsBoxHeightMm: obsHeight,
     heavyChanges,
-    layout,
+    layout: effectiveLayout,
   };
 }
 
@@ -685,10 +687,44 @@ function escapeHtml(raw: string): string {
     .replace(/'/g, "&#39;");
 }
 
+export function resolveBrandTitleText(
+  headerTitle: string,
+  layout?: TicketLayoutConfig,
+  isBlank?: boolean
+): string {
+  const custom = layout?.brandText?.trim();
+  if (!custom) return headerTitle;
+  const dateMatch = headerTitle.match(/\(([^)]+)\)/)?.[1] ?? "";
+  return custom
+    .replace(/\{\{\s*fecha\s*\}\}/gi, isBlank ? "___/___/___" : dateMatch || headerTitle)
+    .replace(/\{\{\s*fecha_blanco\s*\}\}/gi, "___/___/___")
+    .replace(/\{\{\s*titulo\s*\}\}/gi, headerTitle);
+}
+
 export function buildAdaptivePrintCss(spec: AdaptivePrintSpec): string {
-  const pageSize = spec.isLandscape ? "letter landscape" : "letter portrait";
-  const pageMargin = `${spec.layout?.pageMarginMm ?? 6}mm`;
-  const surnamePt = spec.layout?.headerFontPt ?? Math.min(11.4, Number((spec.fontSizePt + 3.5).toFixed(1)));
+  const cfg: TicketLayoutConfig = { ...DEFAULT_TICKET_LAYOUT, ...(spec.layout ?? {}) };
+  const preset = cfg.paperPreset ?? "letter";
+  const dims = getPaperDimensionsMm({ ...cfg, orientation: spec.resolvedOrientation });
+  const pageSize =
+    preset === "custom"
+      ? `${dims.widthMm}mm ${dims.heightMm}mm`
+      : `${preset} ${spec.isLandscape ? "landscape" : "portrait"}`;
+
+  const pageMargin = `${cfg.pageMarginMm ?? 6}mm`;
+  const surnamePt =
+    cfg.headerFontPt ?? Math.min(11.4, Number((spec.fontSizePt + 3.5).toFixed(1)));
+  const widths = computeNormalizedColumnWidths(cfg);
+  const baseFont = resolveFontStack(cfg.fontFamily ?? "mono");
+  const tableFont = resolveFontStack(cfg.tableFontFamily ?? "sans");
+  const outerBorder =
+    cfg.outerBorderStyle === "none" || (cfg.outerBorderPt ?? 0.9) <= 0
+      ? "0"
+      : `${cfg.outerBorderPt ?? 0.9}pt ${cfg.outerBorderStyle ?? "solid"} #18181b`;
+  const innerRule = cfg.innerBoxes === false ? "0" : "0.8pt solid #18181b";
+  const markerSize = cfg.boxMarkerSizeMm ?? 2.8;
+  const markerRadius = cfg.boxMarkerShape === "circle" ? "999px" : "0";
+  const offsetX = cfg.offsetXMm ?? 0;
+  const offsetY = cfg.offsetYMm ?? 0;
 
   return `
     @page {
@@ -705,7 +741,7 @@ export function buildAdaptivePrintCss(spec: AdaptivePrintSpec): string {
       padding: 0;
       background: #ffffff;
       color: #000000;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      font-family: ${baseFont};
     }
     .print-sheet {
       width: 100%;
@@ -714,6 +750,7 @@ export function buildAdaptivePrintCss(spec: AdaptivePrintSpec): string {
       justify-content: center;
       align-items: start;
       gap: ${spec.gapMm}mm;
+      transform: translate(${offsetX}mm, ${offsetY}mm);
       break-inside: avoid;
       page-break-inside: avoid;
       page-break-after: always;
@@ -723,12 +760,23 @@ export function buildAdaptivePrintCss(spec: AdaptivePrintSpec): string {
       page-break-after: auto;
       break-after: auto;
     }
+    .ticket-cell {
+      position: relative;
+      ${cfg.cutGuides === "dashed"
+      ? `padding-right: ${(spec.gapMm / 2).toFixed(2)}mm; border-right: 0.5pt dashed #a1a1aa;`
+      : ""
+    }
+    }
+    .ticket-cell:last-child {
+      border-right: 0;
+      padding-right: 0;
+    }
     .ticket {
       width: ${spec.ticketWidthMm}mm;
       height: auto;
-      border: 0.8pt solid #18181b;
-      border-radius: 1mm;
-      padding: 1.6mm;
+      border: ${outerBorder};
+      border-radius: ${cfg.borderRadiusMm ?? 1}mm;
+      padding: ${cfg.ticketPaddingMm ?? 1.6}mm;
       display: flex;
       flex-direction: column;
       justify-content: flex-start;
@@ -736,26 +784,48 @@ export function buildAdaptivePrintCss(spec: AdaptivePrintSpec): string {
       break-inside: avoid;
       page-break-inside: avoid;
     }
-    .ticket-header {
-      border-bottom: ${spec.layout?.innerBoxes === false ? "0" : "0.8pt solid #18181b"};
-      padding-bottom: 1.1mm;
-      margin-bottom: 0.9mm;
+    .ticket-brand-block {
+      border-bottom: ${innerRule};
+      padding: ${cfg.brandInverted ? "1mm 1.2mm" : "0 0 1mm 0"};
+      margin-bottom: 0.8mm;
+      background: ${cfg.brandInverted ? "#18181b" : "transparent"};
+      color: ${cfg.brandInverted ? "#ffffff" : "#18181b"};
+      text-align: ${cfg.brandAlign ?? "left"};
+    }
+    .ticket-logo {
+      display: block;
+      width: ${cfg.logoWidthMm ?? 18}mm;
+      max-width: 100%;
+      height: auto;
+      margin: ${cfg.brandAlign === "center"
+      ? "0 auto 0.8mm auto"
+      : cfg.brandAlign === "right"
+        ? "0 0 0.8mm auto"
+        : "0 0 0.8mm 0"
+    };
     }
     .ticket-brand {
       display: flex;
-      justify-content: space-between;
+      justify-content: ${cfg.brandAlign === "center"
+      ? "center"
+      : cfg.brandAlign === "right"
+        ? "flex-end"
+        : "space-between"
+    };
       align-items: center;
-      font-size: 6.9pt;
+      gap: 1.5mm;
+      font-size: ${cfg.brandFontPt ?? 7.2}pt;
       font-weight: 700;
       line-height: 1.18;
-      color: #18181b;
     }
     .ticket-guest-row {
       display: flex;
-      justify-content: space-between;
+      justify-content: ${cfg.guestAlign ?? "space-between"};
       align-items: baseline;
       gap: 1.5mm;
-      margin-top: 0.5mm;
+      padding-bottom: 0.8mm;
+      margin-bottom: 0.7mm;
+      border-bottom: ${innerRule};
     }
     .ticket-surname {
       font-size: ${surnamePt}pt;
@@ -765,77 +835,90 @@ export function buildAdaptivePrintCss(spec: AdaptivePrintSpec): string {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+      flex: ${cfg.guestNameMode === "blank_line" ? "1 1 auto" : "0 1 auto"};
+    }
+    .ticket-blank-line {
+      display: inline-block;
+      min-width: 24mm;
+      width: 75%;
+      border-bottom: 0.7pt solid #18181b;
     }
     .ticket-hour {
-      font-size: 7.9pt;
+      font-size: ${cfg.hourFontPt ?? 7.9}pt;
       font-weight: 700;
       white-space: nowrap;
       flex-shrink: 0;
     }
-    .ticket-meta {
+    .ticket-meta-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 0.9mm;
+      padding-bottom: 1mm;
+      margin-bottom: 0.8mm;
+      border-bottom: ${innerRule};
+    }
+    .ticket-meta-row {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      font-size: ${spec.ticketWidthMm < 52 ? "6.5pt" : "6.8pt"};
-      margin-top: 0.7mm;
+      font-size: ${cfg.metaFontPt ?? 6.8}pt;
       gap: 1.1mm;
       color: #18181b;
       white-space: nowrap;
     }
-    .ticket-pax {
-      flex-shrink: 0;
+    .meta-item {
       display: inline-flex;
       align-items: center;
-      gap: 0.7mm;
+      gap: 0.6mm;
+      min-width: 0;
     }
-    .ticket-pax-label {
-      font-size: ${spec.ticketWidthMm < 52 ? "6.5pt" : "6.9pt"};
+    .meta-item.mode-flex {
+      flex: 1 1 auto;
+    }
+    .meta-item.mode-auto {
+      flex: 0 0 auto;
+    }
+    .meta-label {
       font-weight: 700;
+      flex-shrink: 0;
     }
-    .ticket-pax-badge {
+    .meta-val-box {
       display: inline-block;
       border: 1pt solid #000000;
-      padding: 0.4mm 1.6mm;
+      padding: 0.35mm 1.5mm;
       border-radius: 0.8mm;
-      font-size: 12.5pt;
       font-weight: 900;
       line-height: 1;
       color: #000000;
       background: #ffffff;
     }
-    .ticket-waiter {
-      flex: 1 1 auto;
-      min-width: 0;
-      display: inline-flex;
-      align-items: baseline;
-      gap: 0.7mm;
+    .meta-val-inverted {
+      display: inline-block;
+      background: #000000;
+      color: #ffffff;
+      padding: 0.4mm 1.5mm;
+      border-radius: 0.8mm;
+      font-weight: 900;
+      line-height: 1;
     }
-    .ticket-waiter-val {
+    .meta-val-underline {
       display: inline-block;
       flex: 1 1 auto;
-      min-width: 0;
+      min-width: 6mm;
       border-bottom: 0.6pt solid #52525b;
       padding: 0 0.4mm;
-      font-weight: 600;
-      overflow-wrap: anywhere;
-      white-space: normal;
+      font-weight: 700;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
-    .ticket-mesa {
-      flex-shrink: 0;
-      display: inline-flex;
-      align-items: baseline;
-      gap: 0.5mm;
-    }
-    .ticket-mesa-val {
-      display: inline-block;
-      width: ${spec.ticketWidthMm < 52 ? "6mm" : "7mm"};
-      border-bottom: 0.6pt solid #52525b;
+    .meta-val-plain {
+      font-weight: 700;
     }
     table.courses {
       width: 100%;
       border-collapse: collapse;
       table-layout: fixed;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-family: ${tableFont};
       font-size: ${spec.fontSizePt}pt;
       line-height: ${spec.lineHeight};
     }
@@ -845,8 +928,8 @@ export function buildAdaptivePrintCss(spec: AdaptivePrintSpec): string {
     }
     table.courses th {
       border-bottom: 0.8pt solid #18181b;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 6.1pt;
+      font-family: ${baseFont};
+      font-size: ${cfg.tableHeaderFontPt ?? 5.8}pt;
       font-weight: 700;
       text-transform: uppercase;
       padding: ${spec.rowPadPx}px 1.5px;
@@ -856,75 +939,405 @@ export function buildAdaptivePrintCss(spec: AdaptivePrintSpec): string {
       vertical-align: middle;
       break-inside: avoid;
       page-break-inside: avoid;
+      border-bottom: ${cfg.rowBorderPt ?? 0.45}pt solid #d4d4d8;
     }
-    table.courses td.col-dish, table.courses td.col-change {
-      border-bottom: 0.45pt solid #d4d4d8;
-    }
-    tr.sec-row td:not(.col-box) {
-      background: #18181b;
-      color: #ffffff;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    tr.sec-row td.sec-cell {
+      background: ${cfg.sectionBgColor ?? "#18181b"};
+      color: ${cfg.sectionTextColor ?? "#ffffff"};
+      font-family: ${baseFont};
       font-size: ${spec.secFontSizePt}pt;
       font-weight: 700;
-      text-align: center;
+      text-align: ${cfg.sectionAlign ?? "center"};
       letter-spacing: 0.04em;
       text-transform: uppercase;
-      padding: ${Math.max(1.6, Number((spec.rowPadPx - 0.1).toFixed(1)))}px 1.8px;
+      padding: ${Math.max(1.5, Number((spec.rowPadPx - 0.1).toFixed(1)))}px 1.8px;
       border-bottom: 0.6pt solid #18181b;
     }
-    tr.has-change td.col-dish,
-    tr.has-change td.col-change {
-      background: #f4f4f5;
+    ${cfg.highlightChangedRows !== false
+      ? `tr.has-change td.col-dish, tr.has-change td.col-change { background: #f4f4f5; }`
+      : ""
     }
-    td.col-dish {
-      width: 44%;
-      overflow-wrap: ${spec.layout?.wrapDishNames === false ? "normal" : "anywhere"};
-      white-space: ${spec.layout?.wrapDishNames === false ? "nowrap" : "normal"};
-      ${spec.layout?.wrapDishNames === false ? "overflow: hidden; text-overflow: ellipsis;" : ""}
+    td.col-dish, th.col-dish {
+      width: ${widths.dish}%;
+      overflow-wrap: ${cfg.wrapDishNames === false ? "normal" : "anywhere"};
+      white-space: ${cfg.wrapDishNames === false ? "nowrap" : "normal"};
+      ${cfg.wrapDishNames === false ? "overflow: hidden; text-overflow: ellipsis;" : ""}
     }
-    td.col-change {
-      width: 28%;
+    td.col-change, th.col-change {
+      width: ${widths.change}%;
+      font-size: ${cfg.changeFontPt ?? spec.fontSizePt}pt;
       font-weight: 700;
       word-break: break-word;
     }
-    td.col-box {
-      width: 14%;
-      border-left: 0.6pt solid #18181b;
+    td.col-trab, th.col-trab {
+      width: ${widths.trab}%;
+      border-left: ${cfg.laneBorderPt ?? 0.6}pt solid #18181b;
+      text-align: center;
+      white-space: nowrap;
+    }
+    td.col-sale, th.col-sale {
+      width: ${widths.sale}%;
+      border-left: ${cfg.laneBorderPt ?? 0.6}pt solid #18181b;
+      text-align: center;
+      white-space: nowrap;
+    }
+    td.col-extra, th.col-extra {
+      width: ${widths.extra}%;
+      border-left: ${cfg.laneBorderPt ?? 0.6}pt solid #18181b;
       text-align: center;
       white-space: nowrap;
     }
     th.lane-heading {
-      border-left: 0.6pt solid #18181b;
-      font-size: 5.2pt;
+      font-size: ${Math.max(4.8, (cfg.tableHeaderFontPt ?? 5.8) - 0.5)}pt;
     }
-    ${spec.layout?.checkColumnStyle === "boxes" ? `.chk-sq {
+    .chk-sq {
       display: inline-block;
-      width: 2.8mm;
-      height: 2.8mm;
-      border: 0.5pt solid #18181b;
-    }` : ""}
+      width: ${markerSize}mm;
+      height: ${markerSize}mm;
+      border: 0.55pt solid #18181b;
+      border-radius: ${markerRadius};
+    }
     .ticket-obs {
       min-height: ${spec.obsBoxHeightMm}mm;
-      border-top: ${spec.layout?.innerBoxes === false ? "0" : "0.8pt solid #18181b"};
-      padding-top: 1.1mm;
+      border-top: ${innerRule};
+      ${cfg.obsInnerFrame ? "border: 0.7pt solid #18181b; padding: 1.2mm;" : "padding-top: 1.1mm;"}
       margin-top: 0.9mm;
-      font-size: 7pt;
       break-inside: avoid;
       page-break-inside: avoid;
     }
     .ticket-obs-title {
       font-weight: 700;
-      font-size: 6.8pt;
+      font-size: ${cfg.obsTitleFontPt ?? 6.8}pt;
       margin: 0 0 0.7mm 0;
     }
     .ticket-obs-text {
       font-weight: 700;
-      font-size: 7.7pt;
+      font-size: ${cfg.obsTextFontPt ?? 7.7}pt;
       line-height: 1.18;
       margin: 0 0 0.9mm 0;
       word-break: break-word;
     }
+    .obs-guide-line {
+      height: 4.5mm;
+      border-bottom: 0.45pt solid #a1a1aa;
+    }
+    .custom-block {
+      padding: 0.8mm 0;
+      word-break: break-word;
+    }
+    .custom-pen-line {
+      display: flex;
+      align-items: baseline;
+      gap: 1mm;
+    }
+    .custom-pen-line span.line {
+      flex: 1 1 auto;
+      border-bottom: 0.6pt solid #18181b;
+      min-height: 3.5mm;
+    }
   `;
+}
+
+function resolveMetaValue(
+  field: TicketMetaFieldConfig,
+  comanda: ShiftComanda | null,
+  cfg: TicketLayoutConfig
+): string {
+  if (!comanda || field.valueSource === "blank") return "";
+  switch (field.type) {
+    case "pax":
+      return String(Math.max(1, Math.round(Number(comanda.pax) || 1)));
+    case "waiter": {
+      const raw = comanda.mesero?.trim() || comanda.dessert_board?.server_name?.trim() || "";
+      return /^_+$/.test(raw) ? "" : raw;
+    }
+    case "table":
+      return comanda.mesa?.trim() || "";
+    case "room":
+      return comanda.habitacion?.trim() || "";
+    case "hour":
+      return formatTicketTime(comanda.hora, cfg.timeFormat ?? "12h");
+    case "category":
+      return comanda.categoria?.trim() || "";
+    case "custom":
+    default:
+      return "";
+  }
+}
+
+function renderCustomBlocksHtml(
+  blocks: TicketCustomBlock[],
+  position: TicketCustomBlock["position"]
+): string {
+  return blocks
+    .filter((b) => b.position === position)
+    .map((b) => {
+      if (b.type === "divider") {
+        return `<div class="custom-block" style="border-bottom:0.8pt dashed #18181b;margin:0.8mm 0;"></div>`;
+      }
+      if (b.type === "pen_field") {
+        return `<div class="custom-block custom-pen-line" style="font-size:${b.fontSizePt}pt;font-weight:${b.bold ? 700 : 400
+          };min-height:${b.heightMm}mm;"><span>${escapeHtml(b.label)}</span><span class="line">&nbsp;</span></div>`;
+      }
+      return `<div class="custom-block" style="font-size:${b.fontSizePt}pt;text-align:${b.align
+        };font-weight:${b.bold ? 700 : 400};min-height:${b.heightMm}mm;">${escapeHtml(b.label)}</div>`;
+    })
+    .join("");
+}
+
+export function renderSingleTicketHtml(params: {
+  comanda: ShiftComanda | null;
+  slotNumber?: number;
+  groupedSections: Array<[string, MenuItem[]]>;
+  headerTitle: string;
+  spec: AdaptivePrintSpec;
+  getDishChangeLabel?: (comanda: ShiftComanda, dish: MenuItem) => string | null;
+  getObservationsText?: (comanda: ShiftComanda) => string[];
+}): string {
+  const {
+    comanda,
+    slotNumber,
+    groupedSections,
+    headerTitle,
+    spec,
+    getDishChangeLabel,
+    getObservationsText,
+  } = params;
+  const cfg: TicketLayoutConfig = { ...DEFAULT_TICKET_LAYOUT, ...(spec.layout ?? {}) };
+  const isBlank = !comanda;
+  const hidden = new Set(cfg.hiddenBlocks ?? []);
+  const order = cfg.blockOrder && cfg.blockOrder.length > 0 ? cfg.blockOrder : DEFAULT_BLOCK_ORDER;
+  const customBlocks = cfg.customBlocks ?? [];
+  const widths = computeNormalizedColumnWidths(cfg);
+
+  const brandResolved = resolveBrandTitleText(headerTitle, cfg, isBlank);
+  const brandHtml = hidden.has("brand")
+    ? ""
+    : `<div class="ticket-brand-block">
+        ${cfg.logoDataUrl
+      ? `<img class="ticket-logo" src="${escapeHtml(cfg.logoDataUrl)}" alt="Logo" />`
+      : ""
+    }
+        <div class="ticket-brand">
+          <span>${escapeHtml(brandResolved)}</span>
+          ${isBlank && cfg.showSlotNumberOnBlank !== false && slotNumber
+      ? `<span>#${slotNumber}</span>`
+      : ""
+    }
+        </div>
+      </div>`;
+
+  const displayName = isBlank
+    ? cfg.alwaysShowHonorificLabel && cfg.honorificLabel
+      ? `${cfg.honorificLabel} __________`
+      : "__________"
+    : formatTicketDisplayName(comanda.huesped, cfg);
+
+  const hourMode = cfg.hourMode ?? "system";
+  const hourHtml =
+    hourMode === "hidden"
+      ? ""
+      : hourMode === "blank_line" || isBlank
+        ? `<span class="ticket-hour">${escapeHtml(cfg.hourLabel ? `${cfg.hourLabel} ` : "")}______</span>`
+        : `<span class="ticket-hour">${escapeHtml(
+          formatTicketTime(comanda.hora, cfg.timeFormat ?? "12h")
+        )}</span>`;
+
+  const guestHtml = hidden.has("guest")
+    ? ""
+    : `<div class="ticket-guest-row">
+        <span class="ticket-surname">${cfg.guestNameMode === "blank_line" && !isBlank
+      ? `${cfg.alwaysShowHonorificLabel && cfg.honorificLabel
+        ? `${escapeHtml(cfg.honorificLabel)} `
+        : ""
+      }<span class="ticket-blank-line">&nbsp;</span>`
+      : escapeHtml(displayName)
+    }</span>
+        ${hourHtml}
+      </div>`;
+
+  const fields = (cfg.metaFields ?? DEFAULT_META_FIELDS).filter((f) => f.visible);
+  const renderMetaRow = (rowNum: 1 | 2) => {
+    const rowFields = fields.filter((f) => (f.row ?? 1) === rowNum);
+    if (rowFields.length === 0) return "";
+    const items = rowFields
+      .map((f) => {
+        const val = resolveMetaValue(f, comanda, cfg);
+        const modeClass =
+          f.widthMode === "flex" ? "mode-flex" : "mode-auto";
+        const fixedStyle =
+          f.widthMode === "fixed" ? `style="width:${f.fixedWidthMm || 8}mm;"` : "";
+        const pt = f.valueFontPt || (f.type === "pax" ? cfg.paxBadgeFontPt ?? 12.5 : cfg.metaFontPt ?? 7.2);
+
+        let valueSpan = "";
+        if (f.displayStyle === "box") {
+          valueSpan = `<span class="meta-val-box" style="font-size:${pt}pt;">${val ? escapeHtml(val) : "&nbsp;&nbsp;"
+            }</span>`;
+        } else if (f.displayStyle === "inverted") {
+          valueSpan = `<span class="meta-val-inverted" style="font-size:${pt}pt;">${val ? escapeHtml(val) : "&nbsp;&nbsp;"
+            }</span>`;
+        } else if (f.displayStyle === "plain") {
+          valueSpan = `<span class="meta-val-plain" style="font-size:${pt}pt;">${val ? escapeHtml(val) : "____"
+            }</span>`;
+        } else {
+          const wStyle =
+            f.widthMode === "fixed"
+              ? `width:${f.fixedWidthMm || 7}mm;flex:0 0 auto;`
+              : "";
+          valueSpan = `<span class="meta-val-underline" style="font-size:${pt}pt;${wStyle}">${val ? escapeHtml(val) : "&nbsp;"
+            }</span>`;
+        }
+
+        return `<span class="meta-item ${modeClass}" ${fixedStyle}><span class="meta-label">${escapeHtml(
+          f.label
+        )}</span>${valueSpan}</span>`;
+      })
+      .join("");
+    return `<div class="ticket-meta-row">${items}</div>`;
+  };
+
+  const metaRow1 = renderMetaRow(1);
+  const metaRow2 = renderMetaRow(2);
+  const metaHtml =
+    hidden.has("meta") || (!metaRow1 && !metaRow2)
+      ? ""
+      : `<div class="ticket-meta-wrap">${metaRow1}${metaRow2}</div>`;
+
+  const showChange = cfg.showChangeColumn !== false;
+  const showTrab = cfg.showTrabColumn !== false;
+  const showSale = cfg.showSaleColumn !== false;
+  const showExtra = Boolean(cfg.showExtraLaneColumn);
+  const markerHtml = cfg.checkColumnStyle === "boxes" ? '<span class="chk-sq"></span>' : "";
+  const prefix = cfg.changePrefix ?? "* ";
+
+  const rowsHtml = groupedSections
+    .map(([secName, dishes]) => {
+      let secRow = "";
+      if (cfg.showSectionHeaders !== false) {
+        if (cfg.sectionFullWidth !== false) {
+          secRow = `<tr class="sec-row"><td class="sec-cell" colspan="${widths.visibleCount}">${escapeHtml(
+            secName
+          )}</td></tr>`;
+        } else {
+          const textCols = 1 + (showChange ? 1 : 0);
+          secRow = `<tr class="sec-row"><td class="sec-cell" colspan="${textCols}">${escapeHtml(
+            secName
+          )}</td>${showTrab ? '<td class="col-trab"></td>' : ""}${showSale ? '<td class="col-sale"></td>' : ""
+            }${showExtra ? '<td class="col-extra"></td>' : ""}</tr>`;
+        }
+      }
+
+      const dishRows = dishes
+        .map((d) => {
+          const rawChange =
+            comanda && getDishChangeLabel ? getDishChangeLabel(comanda, d) : "";
+          const cleanBody = rawChange ? rawChange.replace(/^\*\s*/, "").trim() : "";
+          const formattedChange = cleanBody ? `${prefix}${cleanBody}` : "";
+          return `<tr class="${formattedChange ? "has-change" : ""}">
+            <td class="col-dish">${escapeHtml(d.platillo)}</td>
+            ${showChange ? `<td class="col-change">${escapeHtml(formattedChange)}</td>` : ""}
+            ${showTrab ? `<td class="col-trab">${markerHtml}</td>` : ""}
+            ${showSale ? `<td class="col-sale">${markerHtml}</td>` : ""}
+            ${showExtra ? `<td class="col-extra">${markerHtml}</td>` : ""}
+          </tr>`;
+        })
+        .join("");
+
+      return secRow + dishRows;
+    })
+    .join("");
+
+  const coursesHtml = hidden.has("courses")
+    ? ""
+    : `<table class="courses">
+        <thead>
+          <tr>
+            <th class="col-dish" style="text-align:left;">${escapeHtml(
+      cfg.courseHeaderLabel ?? "CURSO"
+    )}</th>
+            ${showChange
+      ? `<th class="col-change" style="text-align:left;">${escapeHtml(
+        cfg.changeHeaderLabel ?? "CAMBIO"
+      )}</th>`
+      : ""
+    }
+            ${showTrab
+      ? `<th class="col-trab lane-heading" style="text-align:center;">${escapeHtml(
+        cfg.trabHeaderLabel ?? "TRAB"
+      )}</th>`
+      : ""
+    }
+            ${showSale
+      ? `<th class="col-sale lane-heading" style="text-align:center;">${escapeHtml(
+        cfg.saleHeaderLabel ?? "SALE"
+      )}</th>`
+      : ""
+    }
+            ${showExtra
+      ? `<th class="col-extra lane-heading" style="text-align:center;">${escapeHtml(
+        cfg.extraLaneHeaderLabel ?? "FIRMA"
+      )}</th>`
+      : ""
+    }
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>`;
+
+  const obsParts: string[] = [];
+  if (comanda && getObservationsText) {
+    const baseObs = getObservationsText(comanda).filter(Boolean);
+    if (cfg.obsIncludeAllergies !== false || cfg.obsIncludeCelebrations !== false) {
+      obsParts.push(...baseObs);
+    }
+  }
+  if (comanda && cfg.obsIncludeNotes && comanda.notas?.trim()) {
+    obsParts.push(comanda.notas.trim());
+  }
+  const guideCount = Math.max(0, Math.min(10, Math.round(cfg.obsGuideLines ?? 0)));
+  const guidesHtml = Array.from({ length: guideCount })
+    .map(() => '<div class="obs-guide-line"></div>')
+    .join("");
+
+  const obsHtml = hidden.has("observations")
+    ? ""
+    : `<div class="ticket-obs">
+        ${(cfg.obsTitle ?? "OBSERVACIONES:").trim()
+      ? `<p class="ticket-obs-title">${escapeHtml(cfg.obsTitle ?? "OBSERVACIONES:")}</p>`
+      : ""
+    }
+        ${obsParts.length > 0
+      ? `<p class="ticket-obs-text">${escapeHtml(obsParts.join(" / "))}</p>`
+      : ""
+    }
+        ${guidesHtml}
+      </div>`;
+
+  const blockMap: Record<string, string> = {
+    brand: brandHtml,
+    guest: guestHtml,
+    meta: metaHtml,
+    courses: coursesHtml,
+    observations: obsHtml,
+  };
+
+  const orderedBody = order
+    .map((blockId) => {
+      const chunk = blockMap[blockId] ?? "";
+      if (blockId === "meta") {
+        return chunk + renderCustomBlocksHtml(customBlocks, "after_header");
+      }
+      if (blockId === "observations") {
+        return renderCustomBlocksHtml(customBlocks, "before_obs") + chunk;
+      }
+      return chunk;
+    })
+    .join("");
+
+  return `<div class="ticket-cell"><div class="ticket">${renderCustomBlocksHtml(
+    customBlocks,
+    "top"
+  )}${orderedBody}${renderCustomBlocksHtml(customBlocks, "bottom")}</div></div>`;
 }
 
 function triggerIframePrint(htmlDocument: string, maxHeightPx: number) {
@@ -971,14 +1384,22 @@ function triggerIframePrint(htmlDocument: string, maxHeightPx: number) {
         waitForPrintImages(doc, 5000),
       ]);
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : "No se pudo preparar la impresión.");
+      window.alert(
+        error instanceof Error ? error.message : "No se pudo preparar la impresión."
+      );
       cleanup();
       return;
     }
     window.setTimeout(() => {
       try {
-        if (Array.from(doc.querySelectorAll(".ticket")).some((ticket) => ticket.getBoundingClientRect().height > maxHeightPx + 1)) {
-          window.alert("Una comanda excede la altura imprimible. Cambia la orientación o reduce el tamaño de letra antes de imprimir.");
+        if (
+          Array.from(doc.querySelectorAll(".ticket")).some(
+            (ticket) => ticket.getBoundingClientRect().height > maxHeightPx + 1
+          )
+        ) {
+          window.alert(
+            "Una comanda excede la altura imprimible. Cambia la orientación o reduce el tamaño de letra antes de imprimir."
+          );
           cleanup();
           return;
         }
@@ -998,7 +1419,11 @@ export function openAdaptivePrintDocument(
 ): void {
   if (typeof window === "undefined") return;
   const css = buildAdaptivePrintCss(spec);
-  const maxHeightPx = ((spec.isLandscape ? 215.9 : 279.4) - 2 * (spec.layout?.pageMarginMm ?? 6)) * 96 / 25.4;
+  const cfg: TicketLayoutConfig = { ...DEFAULT_TICKET_LAYOUT, ...(spec.layout ?? {}) };
+  const dims = getPaperDimensionsMm({ ...cfg, orientation: spec.resolvedOrientation });
+  const maxHeightPx =
+    ((dims.heightMm - 2 * (cfg.pageMarginMm ?? 6)) * 96) / 25.4;
+
   const fullHtml = `<!DOCTYPE html>
 <html lang="es">
 <head>
@@ -1038,8 +1463,8 @@ export function openAdaptivePrintDocument(
 
   const win = window.open("", "_blank", "width=1080,height=920");
   if (!win) {
-    // Fallback seguro en iframe aislado si el navegador bloquea ventanas emergentes
-    triggerIframePrint(`<!DOCTYPE html>
+    triggerIframePrint(
+      `<!DOCTYPE html>
 <html lang="es">
 <head>
   <meta charset="utf-8" />
@@ -1047,7 +1472,9 @@ export function openAdaptivePrintDocument(
   <style>${css}</style>
 </head>
 <body>${bodyHtml}</body>
-</html>`, maxHeightPx);
+</html>`,
+      maxHeightPx
+    );
     return;
   }
 
@@ -1093,77 +1520,17 @@ export function printAdaptiveTurnoTickets({
   const sheetsHtml = sheets
     .map((group) => {
       const cards = group
-        .map((c) => {
-          const surname = formatTicketSurname(c.huesped, effectiveSpec.layout?.showHonorific ?? false);
-          const rawWaiter =
-            c.mesero?.trim() ||
-            c.dessert_board?.server_name?.trim() ||
-            "";
-          const waiterName = /^_+$/.test(rawWaiter) ? "" : rawWaiter;
-          const paxClean = Math.max(1, Math.round(Number(c.pax) || 1));
-          const obsLines = getObservationsText(c).filter(Boolean);
-
-          const rowsHtml = groupedSections
-            .map(([secName, dishes]) => {
-              const secRow = `<tr class="sec-row"><td colspan="2">${escapeHtml(secName)}</td><td class="col-box"></td><td class="col-box"></td></tr>`;
-              const dishRows = dishes
-                .map((d) => {
-                  const rawChange = getDishChangeLabel(c, d);
-                  const formattedChange = rawChange
-                    ? rawChange.startsWith("*")
-                      ? rawChange
-                      : `* ${rawChange}`
-                    : "";
-                  return `<tr class="${formattedChange ? "has-change" : ""}">
-                    <td class="col-dish">${escapeHtml(d.platillo)}</td>
-                    <td class="col-change">${escapeHtml(formattedChange)}</td>
-                    <td class="col-box">${effectiveSpec.layout?.checkColumnStyle === "boxes" ? '<span class="chk-sq"></span>' : ""}</td>
-                    <td class="col-box">${effectiveSpec.layout?.checkColumnStyle === "boxes" ? '<span class="chk-sq"></span>' : ""}</td>
-                  </tr>`;
-                })
-                .join("");
-              return secRow + dishRows;
-            })
-            .join("");
-
-          return `<div class="ticket">
-            <div class="ticket-header">
-              <div class="ticket-brand">
-                <span>${escapeHtml(headerTitle)}</span>
-              </div>
-              <div class="ticket-guest-row">
-                <span class="ticket-surname">${escapeHtml(surname)}</span>
-                <span class="ticket-hour">${escapeHtml(formatTicketTime(c.hora, effectiveSpec.layout?.timeFormat ?? "12h"))}</span>
-              </div>
-              <div class="ticket-meta">
-                <span class="ticket-pax"><span class="ticket-pax-label">PAX:</span><span class="ticket-pax-badge">${escapeHtml(String(paxClean))}</span></span>
-                <span class="ticket-waiter"><span>MESERO:</span><span class="ticket-waiter-val">${waiterName ? escapeHtml(waiterName) : "&nbsp;"}</span></span>
-                <span class="ticket-mesa"><span>MESA:</span><span class="ticket-mesa-val">&nbsp;</span></span>
-              </div>
-            </div>
-            <table class="courses">
-              <thead>
-                <tr>
-                  <th style="width:44%;text-align:left;">CURSO</th>
-                  <th style="width:28%;text-align:left;">CAMBIO</th>
-                  <th class="lane-heading" style="width:14%;text-align:center;">TRAB</th>
-                  <th class="lane-heading" style="width:14%;text-align:center;">SALE</th>
-                </tr>
-              </thead>
-              <tbody>${rowsHtml}</tbody>
-            </table>
-            <div class="ticket-obs">
-              <p class="ticket-obs-title">OBSERVACIONES:</p>
-              ${
-                obsLines.length > 0
-                  ? `<p class="ticket-obs-text">${escapeHtml(obsLines.join(" / "))}</p>`
-                  : ""
-              }
-            </div>
-          </div>`;
-        })
+        .map((c) =>
+          renderSingleTicketHtml({
+            comanda: c,
+            groupedSections,
+            headerTitle,
+            spec: effectiveSpec,
+            getDishChangeLabel,
+            getObservationsText,
+          })
+        )
         .join("");
-
       return `<div class="print-sheet">${cards}</div>`;
     })
     .join("");
@@ -1200,60 +1567,19 @@ export function printAdaptiveBlankTickets({
       layout: DEFAULT_TICKET_LAYOUT,
     });
 
-  const rowsHtml = groupedSections
-    .map(([secName, dishes]) => {
-      const secRow = `<tr class="sec-row"><td colspan="2">${escapeHtml(secName)}</td><td class="col-box"></td><td class="col-box"></td></tr>`;
-      const dishRows = dishes
-        .map(
-          (d) => `<tr>
-            <td class="col-dish">${escapeHtml(d.platillo)}</td>
-            <td class="col-change"></td>
-            <td class="col-box">${effectiveSpec.layout?.checkColumnStyle === "boxes" ? '<span class="chk-sq"></span>' : ""}</td>
-            <td class="col-box">${effectiveSpec.layout?.checkColumnStyle === "boxes" ? '<span class="chk-sq"></span>' : ""}</td>
-          </tr>`
-        )
-        .join("");
-      return secRow + dishRows;
-    })
-    .join("");
-
   const slots = Array.from(
     { length: effectiveSpec.columnsCount },
     (_, idx) => idx + 1
   );
   const ticketsHtml = slots
-    .map(
-      (slot) => `<div class="ticket">
-        <div class="ticket-header">
-          <div class="ticket-brand">
-            <span>${escapeHtml(headerTitle)}</span>
-            <span>#${slot}</span>
-          </div>
-          <div class="ticket-guest-row">
-            <span class="ticket-surname">__________</span>
-            <span class="ticket-hour">____</span>
-          </div>
-          <div class="ticket-meta">
-            <span class="ticket-pax"><span class="ticket-pax-label">PAX:</span><span class="ticket-pax-badge">&nbsp;&nbsp;</span></span>
-            <span class="ticket-waiter"><span>MESERO:</span><span class="ticket-waiter-val">&nbsp;</span></span>
-            <span class="ticket-mesa"><span>MESA:</span><span class="ticket-mesa-val">&nbsp;</span></span>
-          </div>
-        </div>
-        <table class="courses">
-          <thead>
-            <tr>
-              <th style="width:44%;text-align:left;">CURSO</th>
-              <th style="width:28%;text-align:left;">CAMBIO</th>
-              <th class="lane-heading" style="width:14%;text-align:center;">TRAB</th>
-              <th class="lane-heading" style="width:14%;text-align:center;">SALE</th>
-            </tr>
-          </thead>
-          <tbody>${rowsHtml}</tbody>
-        </table>
-        <div class="ticket-obs">
-          <p class="ticket-obs-title">OBSERVACIONES:</p>
-        </div>
-      </div>`
+    .map((slot) =>
+      renderSingleTicketHtml({
+        comanda: null,
+        slotNumber: slot,
+        groupedSections,
+        headerTitle,
+        spec: effectiveSpec,
+      })
     )
     .join("");
 
