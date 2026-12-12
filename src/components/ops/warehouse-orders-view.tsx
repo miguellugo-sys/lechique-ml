@@ -10,6 +10,7 @@ import {
   type FormEvent,
 } from "react";
 import { Camera, Check, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { WarehouseRequisitionsPanel, type InTransitEntry } from "@/components/ops/warehouse-requisitions-panel";
 import { compressEvidenceImage } from "@/lib/imageCompression";
 import { getSupabaseClient } from "@/lib/supabase";
 import { formatCancunDateTime } from "@/lib/loginLogs";
@@ -199,6 +200,7 @@ export function WarehouseOrdersView({
   const [items, setItems] = useState<Item[]>([]);
   const [today, setToday] = useState(() => getTodayInTimeZone());
   const [archived, setArchived] = useState(false);
+  const [activeSection, setActiveSection] = useState<"recepcion" | "solicitudes" | "catalogo">("recepcion");
   const [selectedDateTab, setSelectedDateTab] = useState<string>("");
   const [quickFilter, setQuickFilter] = useState<WarehouseQuickFilter>("todos");
   const [searchQuery, setSearchQuery] = useState("");
@@ -444,6 +446,30 @@ export function WarehouseOrdersView({
     () => orders.filter((order) => !isWarehouseOrderArchived(order, today)),
     [orders, today]
   );
+
+  const inTransitEntries = useMemo<InTransitEntry[]>(() => {
+    const orderMap = new Map(activeOrders.map((o) => [o.id, o]));
+    return items
+      .filter(
+        (it) =>
+          orderMap.has(it.order_id) &&
+          (it.status === "PENDIENTE" || it.status === "PARCIAL")
+      )
+      .map((it) => {
+        const ord = orderMap.get(it.order_id)!;
+        return {
+          itemId: it.id,
+          orderId: it.order_id,
+          deliveryDate: ord.delivery_date,
+          productName: it.product_name,
+          materialCode: it.material_code,
+          requestedQty: it.requested_qty,
+          receivedQty: it.received_qty,
+          unit: it.unit,
+          status: it.status as "PENDIENTE" | "PARCIAL",
+        };
+      });
+  }, [activeOrders, items]);
 
   const archivedOrders = useMemo(
     () => orders.filter((order) => isWarehouseOrderArchived(order, today)),
@@ -851,6 +877,39 @@ export function WarehouseOrdersView({
 
   return (
     <section className="space-y-3.5">
+      <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-[#E7E5DE] bg-white p-1.5 shadow-xs">
+        {(
+          [
+            { id: "recepcion", label: "Recepción SAP" },
+            { id: "solicitudes", label: "Solicitudes de Cocina" },
+            { id: "catalogo", label: "Catálogo de Almacén" },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveSection(tab.id)}
+            className={`h-9 flex-1 sm:flex-none rounded-xl px-4 text-xs font-semibold transition-all cursor-pointer ${
+              activeSection === tab.id
+                ? "bg-[#18181B] text-white shadow-xs"
+                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {activeSection !== "recepcion" ? (
+        <WarehouseRequisitionsPanel
+          mode={activeSection}
+          today={today}
+          canEdit={canEdit}
+          isAdmin={isAdmin}
+          inTransitEntries={inTransitEntries}
+        />
+      ) : (
+        <>
       {/* Cabecera compacta: Título + Switch Activos/Archivados + Botón Cargar Pedido */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E7E5DE] bg-white px-4 py-3 shadow-[0_2px_10px_rgba(20,20,20,0.03)]">
         <div className="flex flex-wrap items-center gap-3">
@@ -1866,6 +1925,8 @@ export function WarehouseOrdersView({
           </article>
         );
       })}
+        </>
+      )}
     </section>
   );
 }
