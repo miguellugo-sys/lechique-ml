@@ -645,13 +645,13 @@ export function MenuPublisherStudio({ profile }: { profile: UserProfile }) {
   }
 
   async function remove() {
-    if (
-      !selected ||
-      selected.is_master ||
-      !window.confirm(`¿Eliminar la copia "${selected.name}"?`)
-    ) {
-      return;
-    }
+    if (!selected) return;
+    const isMaster = selected.is_master;
+    if (isMaster && (profile.role !== "admin" || !editMaster)) return;
+    const confirmText = isMaster
+      ? "\u00bfEliminar permanentemente la plantilla maestra \"" + selected.name + "\"?"
+      : "\u00bfEliminar la copia \"" + selected.name + "\"?";
+    if (!window.confirm(confirmText)) return;
     setBusy(true);
     setError("");
     try {
@@ -665,16 +665,17 @@ export function MenuPublisherStudio({ profile }: { profile: UserProfile }) {
       if (deleteError) throw deleteError;
       if (!data) {
         throw new Error(
-          "La copia cambió o ya fue eliminada. Recarga antes de eliminar."
+          isMaster
+            ? "La plantilla maestra cambi\u00f3, ya fue eliminada o falta permiso RLS en Supabase."
+            : "La copia cambi\u00f3 o ya fue eliminada. Recarga antes de eliminar."
         );
       }
-      setTemplates((current) =>
-        current.filter((item) => item.id !== selected.id)
-      );
+      setTemplates((current) => current.filter((item) => item.id !== selected.id));
       setSelectedId(null);
       setDraft(null);
       setBaseline("");
-      setMessage("Copia eliminada.");
+      setEditMaster(false);
+      setMessage(isMaster ? "Plantilla maestra eliminada." : "Copia eliminada.");
     } catch (cause) {
       setError(errorMessage(cause, "No se pudo eliminar."));
     } finally {
@@ -1511,7 +1512,7 @@ export function MenuPublisherStudio({ profile }: { profile: UserProfile }) {
                               </button>
                             )}
 
-                          {!selected.is_master && (
+                          {(!selected.is_master || (profile.role === "admin" && editMaster)) && (
                             <button
                               type="button"
                               className={`${button} text-rose-700 hover:bg-rose-50`}
@@ -1519,7 +1520,7 @@ export function MenuPublisherStudio({ profile }: { profile: UserProfile }) {
                               onClick={() => void remove()}
                             >
                               <Trash2 className="h-3.5 w-3.5" />
-                              <span>Eliminar copia</span>
+                              <span>Eliminar {selected.is_master ? "maestra" : "copia"}</span>
                             </button>
                           )}
                         </>
