@@ -24,15 +24,16 @@ import { BrandLogos } from "@/components/brand-logos";
 import { MenuProgress, TableTimerControls } from "@/components/ops/table-timers";
 import { useWaiterRotation } from "@/components/ops/use-waiter-rotation";
 import { WaiterSelect } from "@/components/ops/waiter-select";
+import { TicketDesignerStudio } from "@/components/ops/ticket-designer-studio";
+import { useTicketLayoutConfig } from "@/lib/ticketLayoutConfig";
 import {
   chunkTicketsByColumns,
   computeAdaptivePrintSpec,
-  formatTime12h,
+  formatTicketTime,
+  formatTicketSurname,
   printAdaptiveBlankTickets,
   printAdaptiveTurnoTickets,
-  resolveCleanTicketSurname,
   type AdaptivePrintSpec,
-  type PrintOrientationMode,
 } from "@/lib/printTickets";
 import { waitForPrintImages } from "@/lib/waitForPrintImages";
 import {
@@ -129,6 +130,7 @@ export function ComandasDiaView({
   const fullAccess = accessLevel ? accessLevel === "edit" : hasFullComandasAccess(profile.role);
   const allowDelete = canDeleteComanda(profile.role);
   const rotation = useWaiterRotation();
+  const ticketLayout = useTicketLayoutConfig();
 
   const [draftEdits, setDraftEdits] = useState<
     Record<string, Partial<ShiftComanda>>
@@ -165,7 +167,8 @@ export function ComandasDiaView({
   const [copiedWhatsapp, setCopiedWhatsapp] = useState(false);
   const [showBlank3Modal, setShowBlank3Modal] = useState(false);
   const [showTurno3Modal, setShowTurno3Modal] = useState(false);
-  const [printMode, setPrintMode] = useState<PrintOrientationMode>("auto");
+  const [showTicketDesigner, setShowTicketDesigner] = useState(false);
+  const [printingTicket, setPrintingTicket] = useState(false);
 
   useEffect(() => {
     if (!printActionTrigger) return;
@@ -418,7 +421,8 @@ export function ComandasDiaView({
   const adaptivePrintSpec = useMemo(
     () =>
       computeAdaptivePrintSpec({
-        mode: printMode,
+        mode: ticketLayout.config.orientation,
+        layout: ticketLayout.config,
         totalCourses: activeMenu.length,
         sectionCount: groupedMenuSections.length,
         ticketCount: effectiveComandas.length,
@@ -430,7 +434,7 @@ export function ComandasDiaView({
       activeMenu.length,
       effectiveComandas.length,
       groupedMenuSections.length,
-      printMode,
+      ticketLayout.config,
       shiftPrintMetrics,
     ]
   );
@@ -438,43 +442,56 @@ export function ComandasDiaView({
   const blankPrintSpec = useMemo(
     () =>
       computeAdaptivePrintSpec({
-        mode: printMode,
+        mode: ticketLayout.config.orientation,
+        layout: ticketLayout.config,
         totalCourses: activeMenu.length,
         sectionCount: groupedMenuSections.length,
         ticketCount: 0,
       }),
-    [activeMenu.length, groupedMenuSections.length, printMode]
+    [activeMenu.length, groupedMenuSections.length, ticketLayout.config]
   );
 
-  function handlePrintBlankAdaptive() {
+  async function handlePrintBlankAdaptive() {
+    setPrintingTicket(true);
+    setPrintError("");
+    const layout = await ticketLayout.refresh();
+    if (!layout) { setPrintingTicket(false); return; }
     const headerTitle =
       activeEventMenu && useEventMenu
         ? activeEventMenu.event_name
         : `Le Chique (${formattedShortDate})`;
 
-    printAdaptiveBlankTickets({
-      groupedSections: groupedMenuSections,
-      headerTitle,
-      documentTitle: `Comandas_Blanco_${formattedShortDate}`,
-      spec: blankPrintSpec,
-    });
+    try {
+      printAdaptiveBlankTickets({
+        groupedSections: groupedMenuSections, headerTitle,
+        documentTitle: `Comandas_Blanco_${formattedShortDate}`,
+        spec: computeAdaptivePrintSpec({ mode: layout.orientation, totalCourses: activeMenu.length, sectionCount: groupedMenuSections.length, ticketCount: 0, layout }),
+      });
+    } catch (error) {
+      setPrintError(error instanceof Error ? error.message : "No se pudo preparar la impresión.");
+    } finally { setPrintingTicket(false); }
   }
 
-  function handlePrintTurnoAdaptive() {
+  async function handlePrintTurnoAdaptive() {
+    setPrintingTicket(true);
+    setPrintError("");
+    const layout = await ticketLayout.refresh();
+    if (!layout) { setPrintingTicket(false); return; }
     const headerTitle =
       activeEventMenu && useEventMenu
         ? `${activeEventMenu.event_name} (${formattedShortDate})`
         : `Le Chique (${formattedShortDate})`;
 
-    printAdaptiveTurnoTickets({
-      comandas: effectiveComandas,
-      groupedSections: groupedMenuSections,
-      headerTitle,
-      documentTitle: `Comandas_Le_Chique_${formattedShortDate}`,
-      spec: adaptivePrintSpec,
-      getDishChangeLabel,
-      getObservationsText: buildTicketObservations,
-    });
+    try {
+      printAdaptiveTurnoTickets({
+        comandas: effectiveComandas, groupedSections: groupedMenuSections, headerTitle,
+        documentTitle: `Comandas_Le_Chique_${formattedShortDate}`,
+        spec: computeAdaptivePrintSpec({ mode: layout.orientation, totalCourses: activeMenu.length, sectionCount: groupedMenuSections.length, ticketCount: effectiveComandas.length, ...shiftPrintMetrics, layout }),
+        getDishChangeLabel, getObservationsText: buildTicketObservations,
+      });
+    } catch (error) {
+      setPrintError(error instanceof Error ? error.message : "No se pudo preparar la impresión.");
+    } finally { setPrintingTicket(false); }
   }
 
   const totalPaxSelected = useMemo(
@@ -877,30 +894,6 @@ export function ComandasDiaView({
       </div>
     );
   }
-
-  const orientationSelector = (
-    <div className="flex items-center rounded-lg border border-neutral-300 bg-neutral-50 p-0.5 font-mono text-[9px] uppercase">
-      {(
-        [
-          { id: "auto", label: "Auto" },
-          { id: "landscape", label: "Horizontal" },
-          { id: "portrait", label: "Vertical" },
-        ] as const
-      ).map((opt) => (
-        <button
-          key={opt.id}
-          type="button"
-          onClick={() => setPrintMode(opt.id)}
-          className={`px-2 py-1 rounded-md cursor-pointer transition-colors ${printMode === opt.id
-            ? "bg-black text-white font-semibold"
-            : "text-neutral-700 hover:bg-neutral-200/60"
-            }`}
-        >
-          {opt.label}
-        </button>
-      ))}
-    </div>
-  );
 
   return (
     <div className="space-y-4">
@@ -2001,10 +1994,11 @@ export function ComandasDiaView({
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {orientationSelector}
+                {profile.role === "admin" && <button type="button" className="rounded-lg border px-3 py-1.5 text-xs" onClick={() => setShowTicketDesigner(true)}>⚙ Diseñar Comanda</button>}
                 <button
                   type="button"
                   onClick={handlePrintBlankAdaptive}
+                  disabled={printingTicket || !ticketLayout.loaded || Boolean(ticketLayout.error)}
                   className="rounded-xl bg-black text-white px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer"
                 >
                   <Printer className="h-3 w-3" />
@@ -2018,6 +2012,8 @@ export function ComandasDiaView({
                   <X className="h-4 w-4" />
                 </button>
               </div>
+              {ticketLayout.error && <p role="alert">No se pudo cargar el diseño oficial: {ticketLayout.error} <button type="button" onClick={() => void ticketLayout.refresh()}>Reintentar</button></p>}
+              {printError && <p role="alert" className="text-sm text-red-700">{printError}</p>}
             </div>
 
             <div
@@ -2033,7 +2029,7 @@ export function ComandasDiaView({
                   style={{ width: `${blankPrintSpec.ticketWidthMm}mm` }}
                   className="h-auto border border-zinc-900 rounded-[1mm] p-[1.6mm] flex flex-col justify-start bg-white"
                 >
-                  <div className="border-b border-zinc-900 pb-[1.1mm] mb-[0.9mm] font-mono space-y-0.5">
+                  <div className={`${ticketLayout.config.innerBoxes ? "border-b border-zinc-900" : ""} pb-[1.1mm] mb-[0.9mm] font-mono space-y-0.5`}>
                     <div className="flex justify-between font-bold text-[6.9pt] text-zinc-900">
                       <span className="truncate">
                         {activeEventMenu && useEventMenu
@@ -2058,9 +2054,7 @@ export function ComandasDiaView({
                         <span
                           style={{
                             fontSize:
-                              blankPrintSpec.ticketWidthMm < 52
-                                ? "12.5pt"
-                                : "13pt",
+                              "12.5pt",
                           }}
                           className="inline-block border-[1pt] border-black px-[1.6mm] py-[0.4mm] rounded-[0.8mm] font-black leading-none text-black bg-white"
                         >
@@ -2070,15 +2064,7 @@ export function ComandasDiaView({
                       <span className="flex-1 min-w-0 inline-flex items-baseline gap-[0.7mm]">
                         <span>MESERO:</span>
                         <span
-                          style={{
-                            minWidth:
-                              blankPrintSpec.ticketWidthMm >= 56
-                                ? "18mm"
-                                : blankPrintSpec.ticketWidthMm >= 49
-                                  ? "9mm"
-                                  : "6mm",
-                          }}
-                          className="inline-block flex-1 border-b-[0.6pt] border-zinc-600 px-[0.4mm]"
+                          className="inline-block min-w-0 flex-1 border-b-[0.6pt] border-zinc-600 px-[0.4mm]"
                         >
                           &nbsp;
                         </span>
@@ -2112,7 +2098,7 @@ export function ComandasDiaView({
                             paddingTop: `${blankPrintSpec.rowPadPx}px`,
                             paddingBottom: `${blankPrintSpec.rowPadPx}px`,
                           }}
-                          className="px-[1.5px] text-left w-[50%]"
+                          className="px-[1.5px] text-left w-[44%]"
                         >
                           CURSO
                         </th>
@@ -2121,7 +2107,7 @@ export function ComandasDiaView({
                             paddingTop: `${blankPrintSpec.rowPadPx}px`,
                             paddingBottom: `${blankPrintSpec.rowPadPx}px`,
                           }}
-                          className="px-[1.5px] text-left w-[32%]"
+                          className="px-[1.5px] text-left w-[28%]"
                         >
                           CAMBIO
                         </th>
@@ -2130,18 +2116,18 @@ export function ComandasDiaView({
                             paddingTop: `${blankPrintSpec.rowPadPx}px`,
                             paddingBottom: `${blankPrintSpec.rowPadPx}px`,
                           }}
-                          className="px-[1px] text-center w-[9%]"
+                          className="px-[1px] text-center w-[14%] border-l border-zinc-900 text-[5.2pt]"
                         >
-                          TR
+                          TRAB
                         </th>
                         <th
                           style={{
                             paddingTop: `${blankPrintSpec.rowPadPx}px`,
                             paddingBottom: `${blankPrintSpec.rowPadPx}px`,
                           }}
-                          className="px-[1px] text-center w-[9%]"
+                          className="px-[1px] text-center w-[14%] border-l border-zinc-900 text-[5.2pt]"
                         >
-                          SA
+                          SALE
                         </th>
                       </tr>
                     </thead>
@@ -2157,14 +2143,10 @@ export function ComandasDiaView({
                     </tbody>
                   </table>
 
-                  <div className="border-t border-zinc-900 pt-[1.1mm] mt-[0.9mm] font-mono">
+                  <div style={{ minHeight: `${blankPrintSpec.obsBoxHeightMm}mm` }} className={`${ticketLayout.config.innerBoxes ? "border-t border-zinc-900" : ""} pt-[1.1mm] mt-[0.9mm] font-mono`}>
                     <p className="font-bold text-[6.8pt] mb-[0.7mm]">
                       OBSERVACIONES:
                     </p>
-                    <div
-                      style={{ minHeight: `${blankPrintSpec.obsBoxHeightMm}mm` }}
-                      className="border border-zinc-500 rounded-[0.8mm] p-[1mm] bg-white"
-                    />
                   </div>
                 </div>
               ))}
@@ -2191,10 +2173,11 @@ export function ComandasDiaView({
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {orientationSelector}
+                {profile.role === "admin" && <button type="button" className="rounded-lg border px-3 py-1.5 text-xs" onClick={() => setShowTicketDesigner(true)}>⚙ Diseñar Comanda</button>}
                 <button
                   type="button"
                   onClick={handlePrintTurnoAdaptive}
+                  disabled={printingTicket || !ticketLayout.loaded || Boolean(ticketLayout.error)}
                   className="rounded-xl bg-black text-white px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer"
                 >
                   <Printer className="h-3 w-3" />
@@ -2208,6 +2191,8 @@ export function ComandasDiaView({
                   <X className="h-4 w-4" />
                 </button>
               </div>
+              {ticketLayout.error && <p role="alert">No se pudo cargar el diseño oficial: {ticketLayout.error} <button type="button" onClick={() => void ticketLayout.refresh()}>Reintentar</button></p>}
+              {printError && <p role="alert" className="text-sm text-red-700">{printError}</p>}
             </div>
 
             {chunkTicketsByColumns(
@@ -2225,7 +2210,7 @@ export function ComandasDiaView({
               >
                 {pageGroup.map((c) => {
                   const obsLines = buildTicketObservations(c);
-                  const surname = resolveCleanTicketSurname(c.huesped);
+                  const surname = formatTicketSurname(c.huesped, ticketLayout.config.showHonorific);
                   const rawWaiter =
                     c.mesero?.trim() ||
                     c.dessert_board?.server_name?.trim() ||
@@ -2239,7 +2224,7 @@ export function ComandasDiaView({
                       style={{ width: `${adaptivePrintSpec.ticketWidthMm}mm` }}
                       className="h-auto border border-zinc-900 rounded-[1mm] p-[1.6mm] flex flex-col justify-start bg-white"
                     >
-                      <div className="border-b border-zinc-900 pb-[1.1mm] mb-[0.9mm] font-mono space-y-0.5">
+                      <div className={`${ticketLayout.config.innerBoxes ? "border-b border-zinc-900" : ""} pb-[1.1mm] mb-[0.9mm] font-mono space-y-0.5`}>
                         <div className="flex justify-between font-bold text-[6.9pt] text-zinc-900">
                           <span className="truncate">
                             {activeEventMenu && useEventMenu
@@ -2250,17 +2235,14 @@ export function ComandasDiaView({
                         <div className="flex justify-between items-baseline gap-1">
                           <span
                             style={{
-                              fontSize: `${Math.min(
-                                11.4,
-                                Number((adaptivePrintSpec.fontSizePt + 3.5).toFixed(1))
-                              )}pt`,
+                              fontSize: `${ticketLayout.config.headerFontPt}pt`,
                             }}
                             className="font-extrabold uppercase truncate leading-[1.08]"
                           >
                             {surname}
                           </span>
                           <span className="shrink-0 text-[7.9pt] font-bold whitespace-nowrap">
-                            {formatTime12h(c.hora)}
+                            {formatTicketTime(c.hora, ticketLayout.config.timeFormat)}
                           </span>
                         </div>
                         <div
@@ -2277,9 +2259,7 @@ export function ComandasDiaView({
                             <span
                               style={{
                                 fontSize:
-                                  adaptivePrintSpec.ticketWidthMm < 52
-                                    ? "12.5pt"
-                                    : "13pt",
+                                  "12.5pt",
                               }}
                               className="inline-block border-[1pt] border-black px-[1.6mm] py-[0.4mm] rounded-[0.8mm] font-black leading-none text-black bg-white"
                             >
@@ -2289,15 +2269,7 @@ export function ComandasDiaView({
                           <span className="flex-1 min-w-0 inline-flex items-baseline gap-[0.7mm]">
                             <span>MESERO:</span>
                             <span
-                              style={{
-                                minWidth:
-                                  adaptivePrintSpec.ticketWidthMm >= 56
-                                    ? "18mm"
-                                    : adaptivePrintSpec.ticketWidthMm >= 49
-                                      ? "9mm"
-                                      : "6mm",
-                              }}
-                              className="inline-block flex-1 border-b-[0.6pt] border-zinc-600 px-[0.4mm] font-semibold truncate"
+                              className="inline-block min-w-0 flex-1 border-b-[0.6pt] border-zinc-600 px-[0.4mm] font-semibold whitespace-normal break-words"
                             >
                               {waiterName || "\u00A0"}
                             </span>
@@ -2333,7 +2305,7 @@ export function ComandasDiaView({
                                 paddingTop: `${adaptivePrintSpec.rowPadPx}px`,
                                 paddingBottom: `${adaptivePrintSpec.rowPadPx}px`,
                               }}
-                              className="px-[1.5px] text-left w-[50%]"
+                              className="px-[1.5px] text-left w-[44%]"
                             >
                               CURSO
                             </th>
@@ -2342,7 +2314,7 @@ export function ComandasDiaView({
                                 paddingTop: `${adaptivePrintSpec.rowPadPx}px`,
                                 paddingBottom: `${adaptivePrintSpec.rowPadPx}px`,
                               }}
-                              className="px-[1.5px] text-left w-[32%]"
+                              className="px-[1.5px] text-left w-[28%]"
                             >
                               CAMBIO
                             </th>
@@ -2351,18 +2323,18 @@ export function ComandasDiaView({
                                 paddingTop: `${adaptivePrintSpec.rowPadPx}px`,
                                 paddingBottom: `${adaptivePrintSpec.rowPadPx}px`,
                               }}
-                              className="px-[1px] text-center w-[9%]"
+                              className="px-[1px] text-center w-[14%] border-l border-zinc-900 text-[5.2pt]"
                             >
-                              TR
+                              TRAB
                             </th>
                             <th
                               style={{
                                 paddingTop: `${adaptivePrintSpec.rowPadPx}px`,
                                 paddingBottom: `${adaptivePrintSpec.rowPadPx}px`,
                               }}
-                              className="px-[1px] text-center w-[9%]"
+                              className="px-[1px] text-center w-[14%] border-l border-zinc-900 text-[5.2pt]"
                             >
-                              SA
+                              SALE
                             </th>
                           </tr>
                         </thead>
@@ -2380,7 +2352,7 @@ export function ComandasDiaView({
                         </tbody>
                       </table>
 
-                      <div className="border-t border-zinc-900 pt-[1.1mm] mt-[0.9mm] font-mono">
+                      <div style={{ minHeight: `${adaptivePrintSpec.obsBoxHeightMm}mm` }} className={`${ticketLayout.config.innerBoxes ? "border-t border-zinc-900" : ""} pt-[1.1mm] mt-[0.9mm] font-mono`}>
                         <p className="font-bold text-[6.8pt] mb-[0.7mm]">
                           OBSERVACIONES:
                         </p>
@@ -2389,12 +2361,6 @@ export function ComandasDiaView({
                             {obsLines.join(" / ")}
                           </p>
                         ) : null}
-                        <div
-                          style={{
-                            minHeight: `${adaptivePrintSpec.obsBoxHeightMm}mm`,
-                          }}
-                          className="border border-zinc-500 rounded-[0.8mm] p-[1mm] bg-white"
-                        />
                       </div>
                     </div>
                   );
@@ -2402,6 +2368,13 @@ export function ComandasDiaView({
               </div>
             ))}
           </div>
+        </div>
+      )}
+      {profile.role === "admin" && showTicketDesigner && (
+        <div className="fixed inset-0 z-[60] overflow-auto bg-black/70 p-4">
+          <TicketDesignerStudio profile={profile} comandas={effectiveComandas} groupedSections={groupedMenuSections}
+            getDishChangeLabel={getDishChangeLabel} getObservationsText={buildTicketObservations}
+            onClose={() => { setShowTicketDesigner(false); void ticketLayout.refresh(); }} />
         </div>
       )}
     </div>
@@ -2424,18 +2397,20 @@ function FragmentBlock({
   const secPadPx = Math.max(1.6, Number((spec.rowPadPx - 0.1).toFixed(1)));
   return (
     <>
-      <tr className="bg-zinc-900 text-white border-b border-black">
+      <tr>
         <td
-          colSpan={4}
+          colSpan={2}
           style={{
             fontSize: `${spec.secFontSizePt}pt`,
             paddingTop: `${secPadPx}px`,
             paddingBottom: `${secPadPx}px`,
           }}
-          className="px-[1.8px] font-mono font-bold uppercase tracking-[0.04em] text-center"
+          className="px-[1.8px] bg-zinc-900 text-white border-b border-black font-mono font-bold uppercase tracking-[0.04em] text-center"
         >
           {sectionName}
         </td>
+        <td className="border-l border-zinc-900" />
+        <td className="border-l border-zinc-900" />
       </tr>
       {dishes.map((dish) => {
         const changeLabel =
@@ -2445,7 +2420,7 @@ function FragmentBlock({
         return (
           <tr
             key={dish.id}
-            className={`border-b border-zinc-300 ${
+            className={`${
               changeLabel ? "bg-zinc-100" : ""
             }`}
           >
@@ -2454,7 +2429,7 @@ function FragmentBlock({
                 paddingTop: `${spec.rowPadPx}px`,
                 paddingBottom: `${spec.rowPadPx}px`,
               }}
-              className="px-[1.6px] truncate align-middle"
+              className={`px-[1.6px] border-b border-zinc-300 align-middle ${spec.layout?.wrapDishNames === false ? "truncate" : "break-words"}`}
             >
               {dish.platillo}
             </td>
@@ -2463,7 +2438,7 @@ function FragmentBlock({
                 paddingTop: `${spec.rowPadPx}px`,
                 paddingBottom: `${spec.rowPadPx}px`,
               }}
-              className="px-[1.6px] font-bold break-words align-middle"
+              className="px-[1.6px] border-b border-zinc-300 font-bold break-words align-middle"
             >
               {changeLabel
                 ? changeLabel.startsWith("*")
@@ -2478,7 +2453,7 @@ function FragmentBlock({
               }}
               className="px-[1px] text-center border-l border-zinc-400 whitespace-nowrap align-middle"
             >
-              <span className="inline-block w-[2.8mm] h-[2.8mm] border-[0.5pt] border-zinc-700 bg-white align-middle" />
+              {spec.layout?.checkColumnStyle === "boxes" && <span className="inline-block h-[2.8mm] w-[2.8mm] border border-black" />}
             </td>
             <td
               style={{
@@ -2487,7 +2462,7 @@ function FragmentBlock({
               }}
               className="px-[1px] text-center border-l border-zinc-400 whitespace-nowrap align-middle"
             >
-              <span className="inline-block w-[2.8mm] h-[2.8mm] border-[0.5pt] border-zinc-700 bg-white align-middle" />
+              {spec.layout?.checkColumnStyle === "boxes" && <span className="inline-block h-[2.8mm] w-[2.8mm] border border-black" />}
             </td>
           </tr>
         );

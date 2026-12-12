@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
-import { LogOut, Shield, type LucideIcon } from "lucide-react";
+import { LogOut, Shield, FileText, type LucideIcon } from "lucide-react";
 import { BrandLogos } from "@/components/brand-logos";
 import { OperationalRealtimeBadge, type ConnectionState } from "@/components/ops/operational-realtime";
 import type { OpsSection, UserProfile } from "@/types/ops";
@@ -102,6 +102,13 @@ export function NavigationSidebar({
               </button>
             );
           })}
+          {["admin", "hostess", "gerente_capitan", "sous_chef"].includes(profile.role) && (
+            <Link href="/papeleria" title="Papelería & Menús" aria-label="Papelería & Menús"
+              className={`touch-manipulation flex min-h-11 w-full items-center rounded-xl text-xs font-medium tracking-tight text-slate-300 hover:bg-white/10 hover:text-white transition-colors ${collapsed ? "justify-center" : "gap-3 px-3.5"}`}>
+              <FileText className="h-5 w-5 shrink-0" />
+              {!collapsed && <span>Papelería &amp; Menús</span>}
+            </Link>
+          )}
           {profile.role === "admin" && (
             <Link href="/admin" title="Equipo & Accesos" aria-label="Equipo & Accesos"
               className={`touch-manipulation flex min-h-11 w-full items-center rounded-xl text-xs font-medium tracking-tight text-slate-300 hover:bg-white/10 hover:text-white transition-colors ${collapsed ? "justify-center" : "gap-3 px-3.5"}`}>

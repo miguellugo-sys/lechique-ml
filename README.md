@@ -1,5 +1,26 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## Impresión operativa
+
+Aplica `supabase/migrations/20261211200000_print_studio.sql` después de las
+migraciones anteriores. Crea ocho maestras inicialmente vacías: Administración
+debe capturar y revisar los textos oficiales antes de imprimirlos. Hostess,
+gerencia/capitanía, sous chef y administración pueden imprimir maestras y
+gestionar copias; únicamente administración puede editar o promover maestras.
+Las políticas RLS hacen cumplir esta separación también fuera de la interfaz.
+Al restaurar una copia se recuperan contenido y medidas de su maestra actual;
+el resultado debe guardarse. La promoción crea una nueva maestra y no modifica
+la original.
+
+El diseño de comanda se guarda en `app_settings.ticket_layout_config`; si no
+existe se usan los valores iniciales. El diseñador solo está disponible para
+administración. Para opalina, mide el papel real y calibra los cuatro márgenes
+y offsets. En el diálogo de impresión usa escala 100 % y márgenes ninguno;
+confirma también el tamaño personalizado en el controlador de la impresora.
+Las tiras gemelas requieren Carta de 216 × 279 mm e imprimen dos copias
+orientadas para lectura, una junto a la otra. Verifica una prueba física antes
+de usar papel con logotipos o sellos preimpresos.
+
 ## Notas de junta
 
 Aplica la migración `supabase/migrations/20261206000000_monday_meeting_notes.sql`

@@ -36,7 +36,7 @@ export async function updateSession(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!user && (pathname.startsWith("/comandas") || pathname.startsWith("/admin"))) {
+  if (!user && (pathname.startsWith("/comandas") || pathname.startsWith("/admin") || pathname.startsWith("/papeleria"))) {
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("next", pathname);
     return NextResponse.redirect(loginUrl);

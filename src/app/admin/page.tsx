@@ -25,6 +25,7 @@ import { EditorialFooter } from "@/components/editorial-footer";
 import { AccessDelegationPanel } from "@/components/ops/access-delegation-panel";
 import { WaiterRotationPanel } from "@/components/ops/waiter-rotation-panel";
 import { AdminShiftComandasPanel } from "@/components/ops/admin-shift-comandas-panel";
+import { TicketDesignerStudio } from "@/components/ops/ticket-designer-studio";
 import { OperationalRealtimeBadge, useOperationalRealtime } from "@/components/ops/operational-realtime";
 import {
   BRAND_LOGO_SLOTS,
@@ -62,13 +63,14 @@ const ASSIGNABLE_ROLES: readonly AppRole[] = [
 ] as const;
 
 type AdminFilter = "todos" | "pendiente" | (typeof ACTIVE_ROLES)[number];
-type AdminTab = "cuentas" | "delegacion" | "auditoria" | "meseros";
+type AdminTab = "cuentas" | "delegacion" | "auditoria" | "meseros" | "comanda";
 
 const ADMIN_TABS: { id: AdminTab; label: string; icon: typeof Users }[] = [
   { id: "cuentas", label: "Cupos y Cuentas", icon: Users },
   { id: "delegacion", label: "Delegación de Accesos", icon: Shield },
   { id: "auditoria", label: "Auditoría de Accesos", icon: UserCheck },
   { id: "meseros", label: "Comandas & Meseros", icon: Users },
+  { id: "comanda", label: "Diseñar Comanda", icon: Users },
 ];
 
 export default function AdminPage() {
@@ -870,6 +872,7 @@ export default function AdminPage() {
         <WaiterRotationPanel userId={adminProfile.id} />
         <AdminShiftComandasPanel profile={adminProfile} />
       </>}
+      {activeAdminTab === "comanda" && adminProfile.role === "admin" && <TicketDesignerStudio profile={adminProfile} />}
 
       {/* Filter Bar */}
       {activeAdminTab === "cuentas" && (

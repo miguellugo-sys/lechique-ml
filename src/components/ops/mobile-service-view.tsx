@@ -341,6 +341,7 @@ export function MobileServiceView({
               </button>
             </div>
             <nav className="mt-4 space-y-2">
+              {["admin", "hostess", "gerente_capitan", "sous_chef"].includes(profile.role) && <Link href="/papeleria" className="touch-manipulation flex h-12 w-full items-center gap-3 rounded-xl border border-white/10 bg-white/5 px-3 text-sm font-semibold">Papelería &amp; Menús</Link>}
               {[
                 { id: "servicio" as MobileTab, label: "Pase & Comandas", icon: UtensilsCrossed },
                 { id: "postres" as MobileTab, label: "Postres", icon: CakeSlice },

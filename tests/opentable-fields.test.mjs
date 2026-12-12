@@ -26,6 +26,8 @@ const {
   computeAdaptivePrintSpec,
   formatTime12h,
   getSingleSurname,
+  printAdaptiveBlankTickets,
+  printAdaptiveTurnoTickets,
   resolveCleanTicketSurname,
 } = await import("../src/lib/printTickets.ts");
 const {
@@ -45,6 +47,37 @@ test("uses a local backup only when the remote query fails", () => {
   assert.equal(reads, 0);
   assert.deepEqual(selectComandasSnapshot([], true, readBackup), cached);
   assert.equal(reads, 1);
+});
+
+test("printed blank and shift tickets preserve open lanes and long dish names", () => {
+  let html = "";
+  const previousWindow = globalThis.window;
+  globalThis.window = {
+    open: () => ({ document: { open() {}, write(value) { html = value; }, close() {} } }),
+  };
+  try {
+    const groupedSections = [["EL MAR", [{ id: "dish", platillo: "Camarón + Ceviche + Kakigori" }]]];
+    printAdaptiveBlankTickets({ groupedSections, headerTitle: "Le Chique" });
+    for (const printed of [html, (() => {
+      printAdaptiveTurnoTickets({
+        groupedSections,
+        headerTitle: "Le Chique",
+        comandas: [{ huesped: "Ana Pérez", hora: "20:30", pax: 2 }],
+        getDishChangeLabel: () => null,
+        getObservationsText: () => [],
+      });
+      return html;
+    })()]) {
+      assert.match(printed, /Camarón \+ Ceviche \+ Kakigori/);
+      assert.match(printed, />TRAB<\/th>/);
+      assert.match(printed, />SALE<\/th>/);
+      assert.doesNotMatch(printed, /chk-sq|obs-freebox|☐/);
+      assert.match(printed, /<td class="col-box"><\/td>/);
+    }
+    assert.match(html, /8:30 PM/);
+  } finally {
+    globalThis.window = previousWindow;
+  }
 });
 
 test("chooses an assigned table over placeholders, including numeric values", () => {
@@ -172,7 +205,7 @@ test("resolves multiple Spanish and English allergies on the same table into per
   assert.equal(enResolved.byDishId.m3, "* 1 vegetal");
 });
 
-test("adaptive ticket print spec switches Auto from landscape (4-5 cols) to portrait (3-4 cols) on heavy changes and enforces natural height + 18mm obs box", () => {
+test("adaptive ticket print spec uses marker-friendly dimensions and open lanes", () => {
   const autoNormal = computeAdaptivePrintSpec({
     mode: "auto",
     totalCourses: 26,
@@ -183,12 +216,13 @@ test("adaptive ticket print spec switches Auto from landscape (4-5 cols) to port
     maxObsChars: 24,
   });
   assert.equal(autoNormal.isLandscape, true);
-  assert.equal(autoNormal.columnsCount, 5);
-  assert.equal(autoNormal.ticketWidthMm, 49.5);
+  assert.equal(autoNormal.columnsCount, 4);
+  assert.equal(autoNormal.ticketWidthMm, 60);
   assert.ok(autoNormal.fontSizePt >= 6.5);
   assert.ok(autoNormal.rowPadPx >= 1.8 && autoNormal.rowPadPx <= 2.2);
   assert.ok(autoNormal.lineHeight >= 1.15 && autoNormal.lineHeight <= 1.18);
-  assert.equal(autoNormal.obsBoxHeightMm, 28);
+  assert.equal(autoNormal.obsBoxHeightMm, 34);
+  assert.equal(autoNormal.gapMm, 4.5);
 
   const auto4Cols = computeAdaptivePrintSpec({
     mode: "auto",
@@ -215,7 +249,7 @@ test("adaptive ticket print spec switches Auto from landscape (4-5 cols) to port
   assert.equal(autoHeavy.isLandscape, false);
   assert.equal(autoHeavy.columnsCount, 3);
   assert.equal(autoHeavy.ticketWidthMm, 60);
-  assert.equal(autoHeavy.obsBoxHeightMm, 38);
+  assert.equal(autoHeavy.obsBoxHeightMm, 34);
 
   const portrait4 = computeAdaptivePrintSpec({
     mode: "portrait",
@@ -225,16 +259,18 @@ test("adaptive ticket print spec switches Auto from landscape (4-5 cols) to port
     maxDishChanges: 1,
   });
   assert.equal(portrait4.isLandscape, false);
-  assert.equal(portrait4.columnsCount, 4);
-  assert.equal(portrait4.ticketWidthMm, 46);
+  assert.equal(portrait4.columnsCount, 3);
+  assert.equal(portrait4.ticketWidthMm, 60);
 
   const cssLandscape = buildAdaptivePrintCss(autoNormal);
   assert.match(cssLandscape, /size:\s*letter landscape;/);
-  assert.match(cssLandscape, /margin:\s*6mm 7mm;/);
+  assert.match(cssLandscape, /margin:\s*6mm;/);
   assert.match(cssLandscape, /align-items:\s*start;/);
   assert.match(cssLandscape, /height:\s*auto;/);
-  assert.match(cssLandscape, /min-height:\s*28mm;/);
-  assert.match(cssLandscape, /width:\s*2\.8mm;/);
+  assert.match(cssLandscape, /min-height:\s*34mm;/);
+  assert.doesNotMatch(cssLandscape, /\.chk-sq|\.obs-freebox/);
+  assert.match(cssLandscape, /td\.col-dish\s*\{[^}]*white-space:\s*normal/s);
+  assert.match(cssLandscape, /td\.col-box\s*\{[^}]*border-left:/s);
   const ticketRule = cssLandscape.match(/\.ticket\s*\{[^}]+\}/)?.[0] ?? "";
   assert.match(ticketRule, /height:\s*auto;/);
   assert.match(ticketRule, /justify-content:\s*flex-start;/);
@@ -243,13 +279,14 @@ test("adaptive ticket print spec switches Auto from landscape (4-5 cols) to port
 
   const cssPortrait = buildAdaptivePrintCss(autoHeavy);
   assert.match(cssPortrait, /size:\s*letter portrait;/);
-  assert.match(cssPortrait, /margin:\s*7mm 8mm;/);
-  assert.match(cssPortrait, /min-height:\s*38mm;/);
+  assert.match(cssPortrait, /margin:\s*6mm;/);
+  assert.match(cssPortrait, /min-height:\s*34mm;/);
 
   assert.equal(formatTime12h("18:00"), "6:00 PM");
   assert.equal(formatTime12h("18:30"), "6:30 PM");
   assert.equal(formatTime12h("19:00"), "7:00 PM");
   assert.equal(formatTime12h("20:15"), "8:15 PM");
+  assert.equal(formatTime12h("20:30"), "8:30 PM");
   assert.equal(formatTime12h("6:00 p.m."), "6:00 PM");
   assert.equal(formatTime12h("6:30 a.m."), "6:30 AM");
   assert.equal(formatTime12h(""), "8:00 PM");
