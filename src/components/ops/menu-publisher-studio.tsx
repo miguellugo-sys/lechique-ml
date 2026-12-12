@@ -161,6 +161,7 @@ export function MenuPublisherStudio({ profile }: { profile: UserProfile }) {
     null
   );
   const [uploadingPdf, setUploadingPdf] = useState(false);
+  const [uploadProgressText, setUploadProgressText] = useState("");
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
 
   // Control de sub-líneas opcionales abiertas (para no inflar menús de 1 línea con cajas vacías)
@@ -288,36 +289,20 @@ export function MenuPublisherStudio({ profile }: { profile: UserProfile }) {
     }
 
     setUploadingPdf(true);
+    setUploadProgressText("Abriendo PDF en navegador…");
     setError("");
     setMessage("");
 
     try {
-      const formData = new FormData();
-      formData.set("file", file);
-      const res = await fetch("/api/ai/parse-menu-pdf", {
-        method: "POST",
-        body: formData,
+      // Extracción 100% en navegador con pdfjs-dist (0 subida de binario a Vercel -> imposible recibir 413)
+      const { extractPdfMenuPagesInBrowser } = await import(
+        "@/lib/pdfBrowserClient"
+      );
+      const result = await extractPdfMenuPagesInBrowser(file, (curr, total) => {
+        setUploadProgressText(`Leyendo pág. ${curr}/${total}…`);
       });
-      const rawText = await res.text();
-      let payload: {
-        error?: string;
-        fileName?: string;
-        pages?: ImportedPublisherPage[];
-      } = {};
-      try {
-        payload = JSON.parse(rawText) as typeof payload;
-      } catch {
-        // respuesta no JSON
-      }
 
-      if (!res.ok) {
-        throw new Error(
-          payload.error ||
-            `No se pudo procesar el PDF (${res.status}).`
-        );
-      }
-
-      const pages = (payload.pages ?? []).map((pg) => ({
+      const pages = result.pages.map((pg) => ({
         ...pg,
         document: hydrateTemplatePublisherDocument(
           pg.suggestedName,
@@ -326,10 +311,15 @@ export function MenuPublisherStudio({ profile }: { profile: UserProfile }) {
       }));
 
       if (pages.length === 0) {
-        throw new Error("No se detectaron páginas válidas en el PDF.");
+        if (result.skippedGraphicPages.length > 0) {
+          throw new Error(
+            "El PDF contiene únicamente curvas vectoriales o logotipos/sellos sin texto editable."
+          );
+        }
+        throw new Error("No se detectaron páginas con texto de menú en el PDF.");
       }
 
-      setImportedFileName(payload.fileName || file.name);
+      setImportedFileName(file.name);
       setImportedPages(pages);
       setSelectedId(null);
       setActiveImportedIdx(0);
@@ -341,17 +331,28 @@ export function MenuPublisherStudio({ profile }: { profile: UserProfile }) {
       );
       setEditMaster(false);
       setLockedBannerPulse(false);
+
+      const skippedNote =
+        result.skippedGraphicPages.length > 0
+          ? ` (se ${
+              result.skippedGraphicPages.length === 1
+                ? `omitió Pág. ${result.skippedGraphicPages[0]}`
+                : `omitieron Págs. ${result.skippedGraphicPages.join(", ")}`
+            } por contener solo logotipos/sellos gráficos sin texto de menú)`
+          : "";
+
       setMessage(
-        `✓ PDF "${file.name}" abierto en Publisher (${pages.length} ${
+        `✓ PDF "${file.name}" abierto en Publisher: ${pages.length} ${
           pages.length === 1 ? "página lista" : "páginas listas"
-        } para editar en vivo sobre la hoja).`
+        } para editar directo sobre la hoja${skippedNote}.`
       );
     } catch (cause) {
       setError(
-        errorMessage(cause, "No se pudo importar el PDF al Publisher.")
+        errorMessage(cause, "No se pudo abrir el PDF en Publisher.")
       );
     } finally {
       setUploadingPdf(false);
+      setUploadProgressText("");
     }
   }
 
@@ -1236,7 +1237,7 @@ export function MenuPublisherStudio({ profile }: { profile: UserProfile }) {
             <FileUp className="h-4 w-4" />
             <span>
               {uploadingPdf
-                ? "📄 Convirtiendo PDF a Publisher…"
+                ? `📄 ${uploadProgressText || "Procesando PDF…"}`
                 : "📄 Subir PDF"}
             </span>
           </button>

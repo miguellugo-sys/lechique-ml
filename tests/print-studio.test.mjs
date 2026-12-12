@@ -16,7 +16,10 @@ const {
   hydrateTemplatePublisherDocument,
   validatePublisherDocument,
 } = await import("../src/lib/menuPublisher.ts");
-const { convertPdfGeometryToPublisherPages } = await import("../src/lib/pdfMenuExtractor.ts");
+const {
+  convertPdfGeometryToPublisherPages,
+  convertPdfGeometryWithSummary,
+} = await import("../src/lib/pdfMenuExtractor.ts");
 const { DEFAULT_TICKET_LAYOUT, validateTicketLayout } = await import("../src/lib/ticketLayoutConfig.ts");
 const { computeAdaptivePrintSpec, buildAdaptivePrintCss, formatTicketTime } = await import("../src/lib/printTickets.ts");
 
@@ -223,4 +226,29 @@ test("retrocompatibilidad con filas existentes, hidratación Yaxk'in 2 columnas 
   assert.equal(imported[2].layoutKind, "single-column");
   assert.equal(imported[2].document.paper.columns, 1);
   assert.equal(imported[2].document.paper.duplicateStrips, false);
+
+  // 3. Página 9 con solo sellos / logotipos vectoriales ("50 BEST", "Five Diamond", o 0 texto) se omite limpiamente sin romper la carga
+  const withSealsPage = convertPdfGeometryWithSummary([
+    {
+      pageNumber: 1,
+      widthPt: 297.64,
+      heightPt: 612.28,
+      tokens: [
+        { str: "MARIDAJE MEXICANO", x: 80, y: 560, width: 135, fontSizePt: 15 },
+        { str: "Casa Madero Chenin Blanc", x: 75, y: 500, width: 145, fontSizePt: 10 },
+      ],
+    },
+    {
+      pageNumber: 9,
+      widthPt: 612,
+      heightPt: 792,
+      tokens: [
+        { str: "50 BEST", x: 120, y: 400, width: 50, fontSizePt: 10 },
+        { str: "FIVE DIAMOND", x: 300, y: 400, width: 80, fontSizePt: 10 },
+        { str: "AAA", x: 320, y: 380, width: 30, fontSizePt: 9 },
+      ],
+    },
+  ]);
+  assert.equal(withSealsPage.pages.length, 1);
+  assert.deepEqual(withSealsPage.skippedGraphicPages, [9]);
 });

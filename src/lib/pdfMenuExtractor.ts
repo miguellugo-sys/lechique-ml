@@ -1,5 +1,3 @@
-import path from "node:path";
-import { pathToFileURL } from "node:url";
 import {
   splitSectionSubtitle,
   validatePublisherDocument,
@@ -30,7 +28,13 @@ export interface ImportedPublisherPage {
   tabLabel: string;
   suggestedName: string;
   layoutKind: "two-columns" | "twin-strips" | "single-column";
+  isGraphicOnly?: boolean;
   document: PublisherDocument;
+}
+
+export interface PdfConversionResult {
+  pages: ImportedPublisherPage[];
+  skippedGraphicPages: number[];
 }
 
 interface VisualLine {
@@ -48,6 +52,9 @@ const KNOWN_MENU_SECTIONS_REGEX =
 
 const KNOWN_TITLE_KEYWORDS_REGEX =
   /\b(?:LE\s+CHIQUE|YAXK['’´`]?IN|MEN[UÚ]\s+DEGUSTACI[OÓ]N|TASTING\s+MENU|MARIDAJE|PAIRING|SAASIL|WELLNESS|MEXICANO|MEXICAN|BEVERAGES|BEBIDAS)\b/i;
+
+const SEAL_OR_LOGO_BADGE_REGEX =
+  /^(?:50\s*BEST|THE\s*WORLD'?S?\s*50\s*BEST|LATIN\s*AMERICA'?S?\s*50\s*BEST|RESTAURANTS?|FIVE\s*DIAMOND|AAA|FOUR\s*DIAMOND|MICHELIN|LA\s*LISTE|202\d|\d+|R|TM|©|®)+$/i;
 
 function makeId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -111,8 +118,7 @@ function median(values: number[], fallback: number): number {
 }
 
 /**
- * Agrupa tokens de texto cercanos en Y (±3.2pt) que además no estén separados por un abismo horizontal (> columnSplitGapPt)
- * para nunca fusionar por accidente una columna izquierda con una columna derecha.
+ * Agrupa tokens cercanos en Y (±3.2pt) sin cruzar columnas separadas horizontalmente (> maxHorizontalGapPt).
  */
 function buildVisualLines(
   tokens: RawPdfTextToken[],
@@ -125,7 +131,10 @@ function buildVisualLines(
       width:
         Number.isFinite(t.width) && t.width > 0
           ? t.width
-          : Math.max(4, String(t.str ?? "").trim().length * (t.fontSizePt || 10) * 0.48),
+          : Math.max(
+              4,
+              String(t.str ?? "").trim().length * (t.fontSizePt || 10) * 0.48
+            ),
       fontSizePt:
         Number.isFinite(t.fontSizePt) && t.fontSizePt > 0 ? t.fontSizePt : 10,
     }))
@@ -133,7 +142,6 @@ function buildVisualLines(
 
   if (cleanTokens.length === 0) return [];
 
-  // Ordenar por Y descendente (de arriba hacia abajo en coordenadas PDF), luego X ascendente
   cleanTokens.sort((a, b) => {
     if (Math.abs(b.y - a.y) > 3.2) return b.y - a.y;
     return a.x - b.x;
@@ -209,6 +217,18 @@ function buildVisualLines(
   return visualLines;
 }
 
+function isGraphicOrSealOnlyLines(lines: VisualLine[]): boolean {
+  if (lines.length === 0) return true;
+  const meaningful = lines.filter(
+    (l) => !SEAL_OR_LOGO_BADGE_REGEX.test(l.text.trim())
+  );
+  if (meaningful.length === 0) return true;
+  const totalLetters = meaningful
+    .map((l) => l.text.replace(/[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ]/g, ""))
+    .join("").length;
+  return meaningful.length <= 1 && totalLetters < 12;
+}
+
 function computeMirrorSimilarity(
   leftLines: VisualLine[],
   rightLines: VisualLine[]
@@ -245,7 +265,6 @@ function isLikelySectionHeader(
     return true;
   }
 
-  // En menús de degustación / cartas con secciones en MAYÚSCULAS de mayor puntaje que los platillos
   if (
     isAllUppercaseText(txt) &&
     !txt.includes(",") &&
@@ -269,7 +288,6 @@ function parseColumnLinesIntoSections(
 
   const sorted = [...lines].sort((a, b) => b.y - a.y);
 
-  // Calcular brechas verticales entre renglones consecutivos para distinguir sub-líneas (vino + bodega) de ítems separados
   const gaps: number[] = [];
   for (let i = 1; i < sorted.length; i += 1) {
     const dy = sorted[i - 1].y - sorted[i].y;
@@ -300,12 +318,10 @@ function parseColumnLinesIntoSections(
     const txt = line.text.trim();
     if (!txt) continue;
 
-    // 1. ¿Es encabezado de sección?
     if (isLikelySectionHeader(line, nextLine, bodyFontPt)) {
       const split = splitSectionSubtitle(txt);
       let subtitle = split.subtitle;
 
-      // Si el renglón inmediatamente inferior dice "por MAO MONTIEL" o "by MAO MONTIEL", absorberlo como subtítulo
       if (
         !subtitle &&
         nextLine &&
@@ -328,7 +344,6 @@ function parseColumnLinesIntoSections(
       continue;
     }
 
-    // 2. Si acabamos de abrir una sección sin subtítulo y esta primera línea es "por ..." / "by ..."
     if (
       currentSection &&
       currentSection.items.length === 0 &&
@@ -345,7 +360,6 @@ function parseColumnLinesIntoSections(
     const prevLine = i > 0 ? sorted[i - 1] : undefined;
     const gapFromPrev = prevLine ? prevLine.y - line.y : Infinity;
 
-    // 3. ¿Es línea secundaria (bodega / región / uva / añada) pegada al ítem principal anterior?
     const prevWasHeader =
       prevLine && isLikelySectionHeader(prevLine, line, bodyFontPt);
     const smallerFontThanPrev =
@@ -401,7 +415,9 @@ function buildPageLabels(
   allSectionNames: string[],
   fullText: string
 ): { tabLabel: string; suggestedName: string } {
-  const lang = detectLanguageTag(`${title} ${allSectionNames.join(" ")} ${fullText}`);
+  const lang = detectLanguageTag(
+    `${title} ${allSectionNames.join(" ")} ${fullText}`
+  );
   const combined = `${title} ${fullText}`;
 
   let shortTopic = "";
@@ -418,27 +434,38 @@ function buildPageLabels(
   } else if (/beverages|bebidas/i.test(combined)) {
     shortTopic = "Beverages";
   } else if (title.trim()) {
-    shortTopic = title
-      .split("\n")
-      .map((l) => l.trim())
-      .filter((l) => l && !/^LE\s+CHIQUE$/i.test(l))[0] ?? title.split("\n")[0].trim();
-    if (shortTopic.length > 22) shortTopic = `${shortTopic.slice(0, 20).trim()}…`;
+    shortTopic =
+      title
+        .split("\n")
+        .map((l) => l.trim())
+        .filter((l) => l && !/^LE\s+CHIQUE$/i.test(l))[0] ??
+      title.split("\n")[0].trim();
+    if (shortTopic.length > 22) {
+      shortTopic = `${shortTopic.slice(0, 20).trim()}…`;
+    }
   } else {
-    shortTopic = `Menú`;
+    shortTopic = "Menú";
   }
 
   const suffix =
     lang && !new RegExp(`\\b${lang}\\b`, "i").test(shortTopic) ? ` ${lang}` : "";
   const tabLabel = `Pág ${pageNumber} · ${shortTopic}${suffix}`.trim();
-  const suggestedName = `${shortTopic}${suffix} (Pág ${pageNumber})`.slice(0, 110);
+  const suggestedName = `${shortTopic}${suffix} (Pág ${pageNumber})`.slice(
+    0,
+    110
+  );
 
   return { tabLabel, suggestedName };
 }
 
-export function convertPdfGeometryToPublisherPages(
+/**
+ * Convierte páginas geométricas con detalle de páginas omitidas por contener únicamente logotipos/sellos vectoriales.
+ */
+export function convertPdfGeometryWithSummary(
   pages: RawPdfPageGeometry[]
-): ImportedPublisherPage[] {
+): PdfConversionResult {
   const results: ImportedPublisherPage[] = [];
+  const skippedGraphicPages: number[] = [];
 
   for (const page of pages) {
     const rawWidthMm = (page.widthPt * 25.4) / 72;
@@ -446,48 +473,20 @@ export function convertPdfGeometryToPublisherPages(
     const snapped = snapPaperDimensionsMm(rawWidthMm, rawHeightMm);
     const midX = page.widthPt / 2;
 
-    // Paso 1: construir líneas visuales sin cruzar columnas separadas por > 28pt
     const lines = buildVisualLines(page.tokens, 28);
-    if (lines.length === 0) {
-      const emptyPaper: PublisherPaper = {
-        widthMm: snapped.widthMm,
-        heightMm: snapped.heightMm,
-        marginTopMm: 12,
-        marginBottomMm: 12,
-        marginLeftMm: 10,
-        marginRightMm: 10,
-        offsetXmm: 0,
-        offsetYmm: 0,
-        titlePt: 16,
-        sectionPt: 10.5,
-        itemPt: 9,
-        lineHeight: 1.22,
-        duplicateStrips: false,
-        columns: 1,
-      };
-      results.push({
-        pageNumber: page.pageNumber,
-        tabLabel: `Pág ${page.pageNumber} · Vacía`,
-        suggestedName: `Página ${page.pageNumber}`,
-        layoutKind: "single-column",
-        document: validatePublisherDocument({
-          title: "",
-          sections: [],
-          paper: emptyPaper,
-        }),
-      });
+    if (isGraphicOrSealOnlyLines(lines)) {
+      skippedGraphicPages.push(page.pageNumber);
       continue;
     }
 
-    // Paso 2: clasificar líneas respecto al eje central X (izquierda vs derecha vs centradas que cruzan el eje)
     const leftOnly = lines.filter(
-      (l) => l.xMax <= midX + 14 && l.centerX < midX * 0.9
+      (l) => l.xMax <= midX + 14 && l.centerX < midX * 0.92
     );
     const rightOnly = lines.filter(
-      (l) => l.xMin >= midX - 14 && l.centerX > midX * 1.1
+      (l) => l.xMin >= midX - 14 && l.centerX > midX * 1.08
     );
 
-    const hasTwoSideColumns = leftOnly.length >= 4 && rightOnly.length >= 4;
+    const hasTwoSideColumns = leftOnly.length >= 3 && rightOnly.length >= 3;
     const mirrorSim = hasTwoSideColumns
       ? computeMirrorSimilarity(leftOnly, rightOnly)
       : 0;
@@ -510,8 +509,6 @@ export function convertPdfGeometryToPublisherPages(
     const finalHeightMm = snapped.heightMm;
 
     if (layoutKind === "twin-strips") {
-      // 2 tiras gemelas espejo para guillotina (ej. SAASIL / WELLNESS):
-      // Tomar ÚNICAMENTE la tira izquierda una sola vez para no duplicar contenido hacia abajo.
       const stripSource = [...leftOnly].sort((a, b) => b.y - a.y);
       const titleLines: string[] = [];
       let bodyStartIdx = 0;
@@ -519,10 +516,7 @@ export function convertPdfGeometryToPublisherPages(
       for (let i = 0; i < Math.min(3, stripSource.length); i += 1) {
         const candidate = stripSource[i];
         const next = stripSource[i + 1];
-        if (
-          KNOWN_MENU_SECTIONS_REGEX.test(candidate.text) &&
-          i > 0
-        ) {
+        if (KNOWN_MENU_SECTIONS_REGEX.test(candidate.text) && i > 0) {
           break;
         }
         if (
@@ -556,13 +550,11 @@ export function convertPdfGeometryToPublisherPages(
         duplicateStrips = true;
         columns = 1;
       } else {
-        // Si el PDF venía en otro pliego ancho con 2 tiras, ajustar al ancho individual de 1 tira de opalina
         duplicateStrips = false;
         columns = 1;
         finalWidthMm = clamp(roundHalf(finalWidthMm / 2), 50, 300);
       }
     } else if (layoutKind === "two-columns") {
-      // 2 columnas de menú (ej. YAXK'IN 2026: Izq Bienvenida/Botanas/Entrantes | Der El Mar/Principales/Mundo Dulce)
       columns = 2;
       duplicateStrips = false;
 
@@ -571,7 +563,6 @@ export function convertPdfGeometryToPublisherPages(
         ...rightOnly.map((r) => r.y)
       );
 
-      // Líneas centradas de título arriba o que cruzan el eje central por encima del cuerpo de columnas
       const headerCandidates = lines
         .filter(
           (l) =>
@@ -588,7 +579,6 @@ export function convertPdfGeometryToPublisherPages(
           !headerCandidates.includes(l)
       );
 
-      // Distribuir cualquier línea corta que haya tocado cerca del centro a su columna más cercana
       const col1Pool = [...leftOnly];
       const col2Pool = [...rightOnly];
       for (const rem of remainingCenterLines) {
@@ -596,7 +586,6 @@ export function convertPdfGeometryToPublisherPages(
         else col2Pool.push(rem);
       }
 
-      // Si no había título centrado cruzando ambas columnas, verificar si la primera línea superior es el título
       if (headerCandidates.length > 0) {
         title = headerCandidates.map((h) => h.text).join("\n");
       } else {
@@ -623,7 +612,6 @@ export function convertPdfGeometryToPublisherPages(
       );
       sections = [...leftSections, ...rightSections];
     } else {
-      // 1 columna centrada (ej. MEXICANO / MEXICAN / Inserto Beverages)
       columns = 1;
       duplicateStrips = false;
       const fullLines = buildVisualLines(page.tokens, page.widthPt);
@@ -658,8 +646,10 @@ export function convertPdfGeometryToPublisherPages(
       );
     }
 
-    // Calibrar puntajes tipográficos y márgenes seguros desde la geometría real del PDF
-    const maxFontOnPage = Math.max(...lines.map((l) => l.fontSizePt), bodyFontPt);
+    const maxFontOnPage = Math.max(
+      ...lines.map((l) => l.fontSizePt),
+      bodyFontPt
+    );
     const headingFonts = lines
       .filter((l) => KNOWN_MENU_SECTIONS_REGEX.test(l.text))
       .map((l) => l.fontSizePt);
@@ -680,7 +670,9 @@ export function convertPdfGeometryToPublisherPages(
       28
     );
 
-    const effectiveStripWidth = duplicateStrips ? finalWidthMm / 2 : finalWidthMm;
+    const effectiveStripWidth = duplicateStrips
+      ? finalWidthMm / 2
+      : finalWidthMm;
     const marginSide = clamp(
       roundHalf(effectiveStripWidth >= 135 ? (columns === 2 ? 8 : 10) : 7),
       4,
@@ -732,66 +724,14 @@ export function convertPdfGeometryToPublisherPages(
     });
   }
 
-  return results;
+  return {
+    pages: results,
+    skippedGraphicPages,
+  };
 }
 
-export async function extractRawPdfGeometry(
-  pdfBytes: Uint8Array
-): Promise<RawPdfPageGeometry[]> {
-  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  pdfjs.GlobalWorkerOptions.workerSrc = pathToFileURL(
-    path.join(
-      process.cwd(),
-      "node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs"
-    )
-  ).href;
-
-  const loadingTask = pdfjs.getDocument({
-    data: pdfBytes,
-    useSystemFonts: true,
-  });
-  const pdfDoc = await loadingTask.promise;
-
-  const pages: RawPdfPageGeometry[] = [];
-  for (let p = 1; p <= pdfDoc.numPages; p += 1) {
-    const page = await pdfDoc.getPage(p);
-    const viewport = page.getViewport({ scale: 1 });
-    const content = await page.getTextContent();
-
-    const tokens: RawPdfTextToken[] = [];
-    for (const raw of content.items) {
-      if (!("str" in raw)) continue;
-      const str = raw.str.trim();
-      if (!str) continue;
-      const tr = Array.isArray(raw.transform)
-        ? raw.transform
-        : [10, 0, 0, 10, 0, 0];
-      const scaleFont =
-        Math.hypot(Number(tr[0]) || 0, Number(tr[1]) || 0) ||
-        Math.abs(Number(tr[3]) || 0) ||
-        (typeof raw.height === "number" && raw.height > 0 ? raw.height : 10);
-      const width =
-        typeof raw.width === "number" && raw.width > 0
-          ? raw.width
-          : Math.max(4, str.length * scaleFont * 0.48);
-
-      tokens.push({
-        str,
-        x: Number(tr[4]) || 0,
-        y: Number(tr[5]) || 0,
-        width,
-        fontSizePt: scaleFont,
-        fontName: typeof raw.fontName === "string" ? raw.fontName : "",
-      });
-    }
-
-    pages.push({
-      pageNumber: p,
-      widthPt: viewport.width,
-      heightPt: viewport.height,
-      tokens,
-    });
-  }
-
-  return pages;
+export function convertPdfGeometryToPublisherPages(
+  pages: RawPdfPageGeometry[]
+): ImportedPublisherPage[] {
+  return convertPdfGeometryWithSummary(pages).pages;
 }
