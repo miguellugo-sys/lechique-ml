@@ -18,10 +18,21 @@ const ADMIN_NOISE_REGEX =
  * (PMS, Waiver, ligas de pago, N/A, SIN ALERGIAS, etc.) antes de mostrar o resolver alergias.
  * Si no queda ninguna restricción alimentaria real, devuelve "".
  */
+function repairPdfLigatures(value: string): string {
+  return value
+    .replace(/\uFB01/g, "fi")
+    .replace(/\uFB02/g, "fl")
+    .replace(/\bcon\s*fi\s*rm([a-z\u00e1\u00e9\u00ed\u00f3\u00fa]*)/gi, "confirm$1")
+    .replace(/\b([a-z\u00e1\u00e9\u00ed\u00f3\u00fa]+)\s+(fi|fl)\s+([a-z\u00e1\u00e9\u00ed\u00f3\u00fa]+)\b/gi, "$1$2$3");
+}
+
+const NO_ALLERGY_PHRASE_REGEX =
+  /\b(confirma\w*\s+(?:que\s+)?(?:no\s+(?:tiene[n]?|tener|hay|presenta[n]?|reporta[n]?|cuenta[n]?\s+con)|sin)\s*(?:ningun[ao]?\s+)?(?:alerg\w*|restric\w*)?|no\s+(?:tiene[n]?|tener|hay|presenta[n]?|reporta[n]?|refiere[n]?|cuenta[n]?\s+con|padece[n]?)\s+(?:ningun[ao]?\s+)?(?:alerg\w*|restric\w*)|no\s+(?:food\s+|known\s+)?allerg\w*|no\s+dietary\s+restrict\w*|sin\s+(?:ningun[ao]?\s+)?(?:alerg\w*|restric\w*)|ningun[ao]?\s+(?:alerg\w*|restric\w*)|cero\s+alerg\w*|0\s+alerg\w*)\b/i;
+
 export function sanitizeAllergyText(text?: string | null): string {
   if (!text || typeof text !== "string") return "";
 
-  const preCleaned = text
+  const preCleaned = repairPdfLigatures(text)
     .replace(/\bluna\s+de\s+miel\b/gi, " ")
     .replace(/\bhoneymoon\b/gi, " ")
     .replace(/\bcelebran\s*:\s*(?:n\/?a|ninguna?|no)\b/gi, " ")
@@ -47,7 +58,7 @@ export function sanitizeAllergyText(text?: string | null): string {
       .trim();
 
     if (!normSeg) continue;
-    if (ADMIN_NOISE_REGEX.test(normSeg)) continue;
+    if (ADMIN_NOISE_REGEX.test(normSeg) || NO_ALLERGY_PHRASE_REGEX.test(normSeg)) continue;
     if (
       /^(na|n\/a|no|ok|ninguna|ninguno|none|nil|sin\s+restricciones|sin\s+alergias|no\s+menciona[n]?)$/i.test(
         normSeg
