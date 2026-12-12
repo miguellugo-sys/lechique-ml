@@ -29,10 +29,31 @@ export interface PublisherPaper {
   columns?: 1 | 2;
 }
 
+export type PublisherDocumentMode = "flow" | "exact_pdf";
+
+export interface PublisherTextBox {
+  id: string;
+  xMm: number;
+  yMm: number;
+  widthMm: number;
+  text: string;
+  fontSizePt: number;
+  fontFamily: string;
+  fontWeight: string;
+  fontStyle: string;
+  letterSpacingEm: number;
+  color: string;
+  align: "left" | "center" | "right";
+  lineHeight: number;
+}
+
 export interface PublisherDocument {
   title: string;
   sections: PublisherSection[];
   paper: PublisherPaper;
+  mode?: PublisherDocumentMode;
+  backgroundDataUrl?: string;
+  textBoxes?: PublisherTextBox[];
 }
 
 export interface PublisherTemplate {
@@ -44,6 +65,40 @@ export interface PublisherTemplate {
   created_by: string | null;
   updated_at: string;
 }
+
+export const PUBLISHER_GOOGLE_FONTS_URL =
+  "https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400;1,600&family=Lato:ital,wght@0,300;0,400;0,700;1,400&family=Montserrat:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400&display=swap";
+
+export const PUBLISHER_FONT_OPTIONS = [
+  {
+    label: "Cormorant Garamond (Serif Fina)",
+    value: "'Cormorant Garamond', Garamond, Georgia, serif",
+  },
+  {
+    label: "Cinzel (Capitals / Títulos)",
+    value: "'Cinzel', Georgia, serif",
+  },
+  {
+    label: "Playfair Display (Editorial)",
+    value: "'Playfair Display', Georgia, serif",
+  },
+  {
+    label: "Montserrat (Sans Geométrica)",
+    value: "'Montserrat', 'Century Gothic', Arial, sans-serif",
+  },
+  {
+    label: "Lato (Sans Limpia)",
+    value: "'Lato', 'Helvetica Neue', Arial, sans-serif",
+  },
+  {
+    label: "Georgia (Clásica)",
+    value: "Georgia, 'Times New Roman', serif",
+  },
+  {
+    label: "Arial / Helvetica",
+    value: "Arial, Helvetica, sans-serif",
+  },
+] as const;
 
 export const PAPER_PRESETS = [
   { label: "Opalina Menú 140×216 mm", widthMm: 140, heightMm: 216 },
@@ -70,6 +125,25 @@ export const DEFAULT_PAPER: PublisherPaper = {
   columns: 1,
 };
 
+const SAFE_DATA_IMAGE_REGEX =
+  /^data:image\/(?:webp|png|jpeg|jpg);base64,[A-Za-z0-9+/=\s]+$/;
+
+const SAFE_COLOR_REGEX =
+  /^(?:#[0-9a-fA-F]{3,8}|rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\))$/;
+
+const ALLOWED_WEIGHTS = new Set([
+  "200",
+  "300",
+  "400",
+  "500",
+  "600",
+  "700",
+  "800",
+  "900",
+  "normal",
+  "bold",
+]);
+
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("Documento de papelería inválido.");
@@ -77,19 +151,50 @@ function object(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-function text(value: unknown): string {
-  if (typeof value !== "string" || value.length > 2000) {
+function text(value: unknown, maxLen = 2000): string {
+  if (typeof value !== "string" || value.length > maxLen) {
     throw new Error("Texto de papelería inválido o demasiado largo.");
   }
   return value;
 }
 
+function finiteNumberInRange(
+  value: unknown,
+  min: number,
+  max: number,
+  label: string
+): number {
+  if (
+    typeof value !== "number" ||
+    !Number.isFinite(value) ||
+    value < min ||
+    value > max
+  ) {
+    throw new Error(`Medida inválida: ${label}.`);
+  }
+  return value;
+}
+
+function sanitizeFontFamilyCss(raw: string): string {
+  const cleaned = raw.replace(/[;<>{}\\]/g, "").trim();
+  return cleaned || "'Cormorant Garamond', Georgia, serif";
+}
+
 export function validatePublisherDocument(value: unknown): PublisherDocument {
   const doc = object(value);
   const paper = object(doc.paper);
+
+  let mode: PublisherDocumentMode = "flow";
+  if (doc.mode !== undefined && doc.mode !== null) {
+    if (doc.mode !== "flow" && doc.mode !== "exact_pdf") {
+      throw new Error("Modo de documento inválido.");
+    }
+    mode = doc.mode;
+  }
+
   const ranges: Array<[keyof PublisherPaper, number, number]> = [
-    ["widthMm", 50, 300],
-    ["heightMm", 50, 420],
+    ["widthMm", 50, 350],
+    ["heightMm", 50, 450],
     ["marginTopMm", 0, 100],
     ["marginBottomMm", 0, 100],
     ["marginLeftMm", 0, 100],
@@ -102,10 +207,7 @@ export function validatePublisherDocument(value: unknown): PublisherDocument {
     ["lineHeight", 0.8, 3],
   ];
   for (const [key, min, max] of ranges) {
-    const n = paper[key];
-    if (typeof n !== "number" || !Number.isFinite(n) || n < min || n > max) {
-      throw new Error(`Medida inválida: ${key}.`);
-    }
+    finiteNumberInRange(paper[key], min, max, key);
   }
   if (typeof paper.duplicateStrips !== "boolean") {
     throw new Error("Configuración de tiras inválida.");
@@ -152,21 +254,25 @@ export function validatePublisherDocument(value: unknown): PublisherDocument {
       "Las tiras gemelas requieren la hoja Carta de 216×279 mm (o 279×216 mm horizontal)."
     );
   }
-  if (
-    p.marginLeftMm + p.marginRightMm >=
-      p.widthMm / (p.duplicateStrips ? 2 : 1) ||
-    p.marginTopMm + p.marginBottomMm >= p.heightMm
-  ) {
-    throw new Error("Los márgenes dejan la hoja sin espacio imprimible.");
+
+  if (mode !== "exact_pdf") {
+    if (
+      p.marginLeftMm + p.marginRightMm >=
+        p.widthMm / (p.duplicateStrips ? 2 : 1) ||
+      p.marginTopMm + p.marginBottomMm >= p.heightMm
+    ) {
+      throw new Error("Los márgenes dejan la hoja sin espacio imprimible.");
+    }
+    if (
+      p.marginLeftMm + p.offsetXmm < 0 ||
+      p.marginRightMm - p.offsetXmm < 0 ||
+      p.marginTopMm + p.offsetYmm < 0 ||
+      p.marginBottomMm - p.offsetYmm < 0
+    ) {
+      throw new Error("El desplazamiento coloca el contenido fuera del papel.");
+    }
   }
-  if (
-    p.marginLeftMm + p.offsetXmm < 0 ||
-    p.marginRightMm - p.offsetXmm < 0 ||
-    p.marginTopMm + p.offsetYmm < 0 ||
-    p.marginBottomMm - p.offsetYmm < 0
-  ) {
-    throw new Error("El desplazamiento coloca el contenido fuera del papel.");
-  }
+
   if (!Array.isArray(doc.sections) || doc.sections.length > 100) {
     throw new Error("Secciones inválidas.");
   }
@@ -209,7 +315,83 @@ export function validatePublisherDocument(value: unknown): PublisherDocument {
     };
   });
 
-  return { title: text(doc.title), sections, paper: { ...p } };
+  let backgroundDataUrl: string | undefined;
+  if (
+    doc.backgroundDataUrl !== undefined &&
+    doc.backgroundDataUrl !== null &&
+    doc.backgroundDataUrl !== ""
+  ) {
+    const bgStr = text(doc.backgroundDataUrl, 4_000_000).trim();
+    if (!SAFE_DATA_IMAGE_REGEX.test(bgStr)) {
+      throw new Error("Imagen de fondo vectorial inválida.");
+    }
+    backgroundDataUrl = bgStr;
+  }
+
+  let textBoxes: PublisherTextBox[] | undefined;
+  if (doc.textBoxes !== undefined && doc.textBoxes !== null) {
+    if (!Array.isArray(doc.textBoxes) || doc.textBoxes.length > 1200) {
+      throw new Error("Cajas de texto inválidas.");
+    }
+    textBoxes = doc.textBoxes.map((rawBox) => {
+      const box = object(rawBox);
+      const rawWeight =
+        typeof box.fontWeight === "string" ? box.fontWeight.trim() : "400";
+      const rawStyle =
+        typeof box.fontStyle === "string" ? box.fontStyle.trim() : "normal";
+      const rawAlign =
+        box.align === "center" || box.align === "right" ? box.align : "left";
+      const rawColor =
+        typeof box.color === "string" && SAFE_COLOR_REGEX.test(box.color.trim())
+          ? box.color.trim()
+          : "#000000";
+
+      return {
+        id: text(box.id, 160),
+        xMm: finiteNumberInRange(box.xMm, -60, 450, "xMm"),
+        yMm: finiteNumberInRange(box.yMm, -60, 550, "yMm"),
+        widthMm: finiteNumberInRange(box.widthMm, 2, 450, "widthMm"),
+        text: text(box.text, 4000),
+        fontSizePt: finiteNumberInRange(box.fontSizePt, 3, 96, "fontSizePt"),
+        fontFamily: sanitizeFontFamilyCss(
+          typeof box.fontFamily === "string" ? text(box.fontFamily, 220) : ""
+        ),
+        fontWeight: ALLOWED_WEIGHTS.has(rawWeight) ? rawWeight : "400",
+        fontStyle: rawStyle === "italic" ? "italic" : "normal",
+        letterSpacingEm:
+          box.letterSpacingEm === undefined || box.letterSpacingEm === null
+            ? 0
+            : finiteNumberInRange(
+                box.letterSpacingEm,
+                -0.25,
+                1.5,
+                "letterSpacingEm"
+              ),
+        color: rawColor,
+        align: rawAlign,
+        lineHeight:
+          box.lineHeight === undefined || box.lineHeight === null
+            ? 1.2
+            : finiteNumberInRange(box.lineHeight, 0.7, 3.5, "lineHeight"),
+      };
+    });
+  }
+
+  const out: PublisherDocument = {
+    title: text(doc.title),
+    sections,
+    paper: { ...p },
+  };
+  if (mode === "exact_pdf" || doc.mode === "flow") {
+    out.mode = mode;
+  }
+  if (backgroundDataUrl !== undefined) {
+    out.backgroundDataUrl = backgroundDataUrl;
+  }
+  if (textBoxes !== undefined) {
+    out.textBoxes = textBoxes;
+  }
+  return out;
 }
 
 const RIGHT_COLUMN_SECTION_PATTERN =
@@ -218,10 +400,6 @@ const RIGHT_COLUMN_SECTION_PATTERN =
 const LEFT_COLUMN_SECTION_PATTERN =
   /\b(BIENVENIDA|WELCOME|BOTANAS|SNACKS|ENTRANTES|STARTERS|APPETIZERS)\b/i;
 
-/**
- * Separa subtítulos de autoría tipo "MUNDO DULCE por MAO MONTIEL" o "SWEET WORLD by MAO MONTIEL"
- * sin perder texto.
- */
 export function splitSectionSubtitle(rawName: string): {
   name: string;
   subtitle: string;
@@ -237,10 +415,6 @@ export function splitSectionSubtitle(rawName: string): {
   return { name: trimmed, subtitle: "" };
 }
 
-/**
- * Si una sección no tiene columna explícita al activar 2 columnas, infiere Izquierda (1) vs Derecha (2)
- * igual que el acomodo oficial de Yaxk'in 2026 (Izq: Bienvenida, Botanas, Entrantes | Der: El Mar, Principales, Mundo Dulce).
- */
 export function distributeSectionsAcrossTwoColumns(
   sections: PublisherSection[]
 ): PublisherSection[] {
@@ -286,10 +460,6 @@ export function distributeSectionsAcrossTwoColumns(
   }));
 }
 
-/**
- * Aplica soporte automático retrocompatible a 2 columnas para las plantillas Yaxk'in 2026 (ES/EN)
- * cargadas desde Supabase cuando aún no tenían `paper.columns` guardado explícitamente.
- */
 export function hydrateTemplatePublisherDocument(
   templateName: string,
   rawContent: unknown
@@ -306,6 +476,10 @@ export function hydrateTemplatePublisherDocument(
       : {};
 
   const validated = validatePublisherDocument(rawContent);
+  if (validated.mode === "exact_pdf") {
+    return validated;
+  }
+
   const hadExplicitColumns =
     rawPaper.columns === 1 || rawPaper.columns === 2;
 
@@ -363,8 +537,82 @@ function renderSectionPrintHtml(section: PublisherSection): string {
   return `<section>${heading}${subtitle}${itemsHtml}</section>`;
 }
 
+function buildExactPdfPrintHtml(doc: PublisherDocument): string {
+  const p = doc.paper;
+  const boxesHtml = (doc.textBoxes ?? [])
+    .map((box) => {
+      const leftMm = Number((box.xMm + p.offsetXmm).toFixed(3));
+      const topMm = Number((box.yMm + p.offsetYmm).toFixed(3));
+      const widthMm = Number(box.widthMm.toFixed(3));
+      const styleAttr = [
+        `left:${leftMm}mm`,
+        `top:${topMm}mm`,
+        `width:${widthMm}mm`,
+        `font-size:${box.fontSizePt}pt`,
+        `font-family:${escapePublisherHtml(box.fontFamily)}`,
+        `font-weight:${escapePublisherHtml(box.fontWeight)}`,
+        `font-style:${escapePublisherHtml(box.fontStyle)}`,
+        `letter-spacing:${box.letterSpacingEm}em`,
+        `color:${escapePublisherHtml(box.color)}`,
+        `text-align:${box.align}`,
+        `line-height:${box.lineHeight}`,
+      ].join(";");
+      return `<div class="exact-box" style="${styleAttr}">${escapePublisherHtml(
+        box.text
+      )}</div>`;
+    })
+    .join("");
+
+  const bgHtml = doc.backgroundDataUrl
+    ? `<img class="exact-bg" src="${escapePublisherHtml(
+        doc.backgroundDataUrl
+      )}" alt="" style="transform:translate(${p.offsetXmm}mm,${p.offsetYmm}mm);" />`
+    : "";
+
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Impresión exacta en opalina</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="${PUBLISHER_GOOGLE_FONTS_URL}" rel="stylesheet">
+  <style>
+    @page { size: ${p.widthMm}mm ${p.heightMm}mm; margin: 0; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    html, body { margin: 0; padding: 0; width: ${p.widthMm}mm; height: ${p.heightMm}mm; background: #fff; color: #000; }
+    .exact-sheet { position: relative; width: ${p.widthMm}mm; height: ${p.heightMm}mm; overflow: hidden; background: #fff; }
+    .exact-bg { position: absolute; left: 0; top: 0; width: ${p.widthMm}mm; height: ${p.heightMm}mm; object-fit: fill; pointer-events: none; user-select: none; }
+    .exact-box { position: absolute; margin: 0; padding: 0; white-space: pre-wrap; word-break: normal; overflow-wrap: break-word; -webkit-font-smoothing: antialiased; text-rendering: geometricPrecision; }
+  </style></head><body><div class="exact-sheet">${bgHtml}${boxesHtml}</div>
+  <script>
+    (function(){
+      function runPrint(){
+        var fontsReady = (document.fonts && document.fonts.ready) ? document.fonts.ready : Promise.resolve();
+        var imgs = Array.prototype.slice.call(document.images || []);
+        var imgsReady = Promise.all(imgs.map(function(img){
+          if (img.complete) return img.decode ? img.decode().catch(function(){}) : Promise.resolve();
+          return new Promise(function(resolve){
+            img.onload = resolve;
+            img.onerror = resolve;
+          });
+        }));
+        var timeout = new Promise(function(resolve){ setTimeout(resolve, 1800); });
+        Promise.race([Promise.all([fontsReady, imgsReady]), timeout]).finally(function(){
+          setTimeout(function(){
+            window.focus();
+            window.print();
+          }, 80);
+        });
+      }
+      if (document.readyState === "complete") runPrint();
+      else window.addEventListener("load", runPrint);
+    })();
+  </script></body></html>`;
+}
+
 export function buildPublisherPrintHtml(value: PublisherDocument): string {
   const doc = validatePublisherDocument(value);
+  if (doc.mode === "exact_pdf") {
+    return buildExactPdfPrintHtml(doc);
+  }
+
   const p = doc.paper;
   const cols = p.columns === 2 ? 2 : 1;
 

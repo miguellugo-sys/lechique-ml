@@ -37,6 +37,7 @@ import {
   type PublisherTemplate,
 } from "@/lib/menuPublisher";
 import type { ImportedPublisherPage } from "@/lib/pdfMenuExtractor";
+import { ExactPdfPublisherCanvas } from "@/components/ops/exact-pdf-canvas";
 import { getSupabaseClient } from "@/lib/supabase";
 import type { UserProfile } from "@/types/ops";
 
@@ -295,11 +296,12 @@ export function MenuPublisherStudio({ profile }: { profile: UserProfile }) {
 
     try {
       // Extracción 100% en navegador con pdfjs-dist (0 subida de binario a Vercel -> imposible recibir 413)
-      const { extractPdfMenuPagesInBrowser } = await import(
+      // Réplica exacta 1:1: fondo vectorial sin texto + cajas editables en coordenadas exactas (todas las páginas)
+      const { extractExactPdfPagesInBrowser } = await import(
         "@/lib/pdfBrowserClient"
       );
-      const result = await extractPdfMenuPagesInBrowser(file, (curr, total) => {
-        setUploadProgressText(`Leyendo pág. ${curr}/${total}…`);
+      const result = await extractExactPdfPagesInBrowser(file, (curr, total) => {
+        setUploadProgressText(`Replicando pág. ${curr}/${total}…`);
       });
 
       const pages = result.pages.map((pg) => ({
@@ -684,7 +686,12 @@ export function MenuPublisherStudio({ profile }: { profile: UserProfile }) {
     if (!draft) return;
     try {
       const doc = validatePublisherDocument(draft);
+      const exactHasContent =
+        doc.mode === "exact_pdf" &&
+        (Boolean(doc.backgroundDataUrl) ||
+          (doc.textBoxes ?? []).some((box) => box.text.trim()));
       if (
+        !exactHasContent &&
         !doc.title.trim() &&
         !doc.sections.some(
           (section) =>
@@ -1199,6 +1206,7 @@ export function MenuPublisherStudio({ profile }: { profile: UserProfile }) {
   );
 
   const isTwoColumnsActive = draft?.paper.columns === 2;
+  const isExact = draft?.mode === "exact_pdf";
   const distributedSections =
     draft && isTwoColumnsActive
       ? distributeSectionsAcrossTwoColumns(draft.sections)
@@ -1574,6 +1582,21 @@ export function MenuPublisherStudio({ profile }: { profile: UserProfile }) {
                       Papel y calibración
                     </h2>
 
+                    {isExact ? (
+                      <>
+                        <p className="rounded-xl border border-sky-200 bg-sky-50 p-2.5 text-[11px] leading-relaxed text-sky-900">
+                          <strong>Réplica exacta 1:1 del PDF.</strong> Hoja de{" "}
+                          {draft.paper.widthMm} × {draft.paper.heightMm} mm con
+                          tipografía, coordenadas, líneas y logotipos originales.
+                          Usa la barra superior para editar cada caja.
+                        </p>
+                        <div className="grid grid-cols-2 gap-2">
+                          {numeric("Offset X (mm)", "offsetXmm", -30, 30, 0.5)}
+                          {numeric("Offset Y (mm)", "offsetYmm", -30, 30, 0.5)}
+                        </div>
+                      </>
+                    ) : (
+                    <>
                     <label className="block text-[11px] font-semibold text-slate-700 space-y-1">
                       <span>Preset de opalina / hoja</span>
                       <select
@@ -1697,6 +1720,8 @@ export function MenuPublisherStudio({ profile }: { profile: UserProfile }) {
                         guillotina (Hoja Carta)
                       </span>
                     </label>
+                    </>
+                    )}
 
                     <button
                       type="button"
@@ -1715,7 +1740,19 @@ export function MenuPublisherStudio({ profile }: { profile: UserProfile }) {
                     </p>
                   </div>
 
-                  {/* Mesa de montaje gris + Hoja blanca de opalina WYSIWYG en escala milimétrica real */}
+                  {isExact ? (
+                    <ExactPdfPublisherCanvas
+                      doc={draft}
+                      editable={editable}
+                      onLockedInteract={handleLockedSheetClick}
+                      onChangeBoxes={(textBoxes) =>
+                        setDraft((current) =>
+                          current ? { ...current, textBoxes } : current
+                        )
+                      }
+                    />
+                  ) : (
+                  /* Mesa de montaje gris + Hoja blanca de opalina WYSIWYG en escala milimétrica real */
                   <div className="max-w-full overflow-auto rounded-2xl border border-slate-300 bg-slate-200/90 p-5">
                     <div className="mb-2 flex items-center justify-between text-[11px] font-mono text-slate-600 px-1">
                       <span>
@@ -1915,6 +1952,7 @@ export function MenuPublisherStudio({ profile }: { profile: UserProfile }) {
                       )}
                     </div>
                   </div>
+                  )}
                 </div>
               </>
             ) : (

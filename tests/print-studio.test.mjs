@@ -252,3 +252,95 @@ test("retrocompatibilidad con filas existentes, hidratación Yaxk'in 2 columnas 
   assert.equal(withSealsPage.pages.length, 1);
   assert.deepEqual(withSealsPage.skippedGraphicPages, [9]);
 });
+
+const {
+  buildExactImportedPdfPage,
+  buildExactTextBoxesFromSpans,
+  mapPdfFontToPublisherFont,
+} = await import("../src/lib/pdfExactExtractor.ts");
+
+const PX = 25.4 / 72;
+function span(str, xPt, yPt, sizePt, font = "ABCDEF+CormorantGaramond-Regular", widthPt) {
+  return {
+    str,
+    xMm: xPt * PX,
+    baselineYMm: yPt * PX,
+    topYMm: (yPt - sizePt * 0.8) * PX,
+    widthMm: (widthPt ?? str.length * sizePt * 0.5) * PX,
+    fontSizePt: sizePt,
+    rawFontName: font,
+    ascentRatio: 0.8,
+    color: "#000000",
+    charSpacingPt: 0,
+  };
+}
+
+test("exact_pdf: mapea fuentes PostScript a Google Fonts editoriales", () => {
+  assert.match(mapPdfFontToPublisherFont("ABCDEF+Cinzel-Bold").fontFamily, /Cinzel/);
+  assert.equal(mapPdfFontToPublisherFont("ABCDEF+Cinzel-Bold").fontWeight, "700");
+  assert.equal(mapPdfFontToPublisherFont("Garamond-Italic").fontStyle, "italic");
+  assert.match(mapPdfFontToPublisherFont("Montserrat-Light").fontFamily, /Montserrat/);
+  assert.equal(mapPdfFontToPublisherFont("Montserrat-Light").fontWeight, "300");
+  assert.match(mapPdfFontToPublisherFont("Helvetica").fontFamily, /Lato/);
+});
+
+test("exact_pdf: colapsa encabezados espaciados y no fusiona columnas", () => {
+  const letters = "BIENVENIDA".split("").map((ch, i) => span(ch, 100 + i * 12, 80, 10, "Cinzel", 7));
+  const boxes = buildExactTextBoxesFromSpans(
+    [...letters, span("EL MAR", 500, 80, 10, "Cinzel")],
+    279.4,
+    215.9
+  );
+  const texts = boxes.map((b) => b.text);
+  assert.ok(texts.includes("BIENVENIDA"));
+  assert.ok(texts.includes("EL MAR"));
+  const heading = boxes.find((b) => b.text === "BIENVENIDA");
+  assert.ok(heading.letterSpacingEm > 0);
+});
+
+test("exact_pdf: fusiona platillo envuelto pero no encabezados", () => {
+  const boxes = buildExactTextBoxesFromSpans(
+    [
+      span("PRINCIPALES", 120, 100, 11, "Cinzel"),
+      span("Mandarina + Espuma +", 110, 130, 10),
+      span("Polvo Helado de Foie Gras", 97.5, 142, 10),
+      span("Pescado del día", 115, 170, 10),
+    ],
+    215.9,
+    279.4
+  );
+  const texts = boxes.map((b) => b.text);
+  assert.ok(texts.includes("PRINCIPALES"));
+  assert.ok(texts.includes("Mandarina + Espuma +\nPolvo Helado de Foie Gras"));
+  assert.ok(texts.includes("Pescado del día"));
+});
+
+test("exact_pdf: página de solo logotipos se conserva y se imprime en tamaño exacto", () => {
+  const bg = "data:image/webp;base64,UklGRhIAAABXRUJQVlA4TAYAAAAvAAAAAAfQ//73v/+BiOh/AAA=";
+  const page = buildExactImportedPdfPage({ pageNumber: 9, widthPt: 792, heightPt: 612, spans: [], backgroundDataUrl: bg });
+  assert.equal(page.pageNumber, 9);
+  assert.equal(page.isGraphicOnly, true);
+  assert.match(page.tabLabel, /Pág 9/);
+  assert.equal(page.document.mode, "exact_pdf");
+  assert.equal(page.document.paper.widthMm, 279.4);
+  const html = buildPublisherPrintHtml(page.document);
+  assert.match(html, /@page \{ size: 279\.4mm 215\.9mm; margin: 0; \}/);
+  assert.match(html, /exact-bg/);
+});
+
+test("exact_pdf: valida cajas y rechaza fondos que no son imagen", () => {
+  const doc = {
+    title: "Yaxk'in",
+    sections: [],
+    paper: { ...DEFAULT_PAPER, widthMm: 215.9, heightMm: 279.4, marginTopMm: 0, marginBottomMm: 0, marginLeftMm: 0, marginRightMm: 0 },
+    mode: "exact_pdf",
+    textBoxes: [{ id: "a", xMm: 10, yMm: 10, widthMm: 50, text: "<b>Hola</b>", fontSizePt: 12, fontFamily: "'Cinzel', serif", fontWeight: "700", fontStyle: "normal", letterSpacingEm: 0.1, color: "#111111", align: "center", lineHeight: 1.2 }],
+  };
+  const valid = validatePublisherDocument(doc);
+  assert.equal(valid.textBoxes.length, 1);
+  const html = buildPublisherPrintHtml(valid);
+  assert.match(html, /&lt;b&gt;Hola&lt;\/b&gt;/);
+  assert.throws(() => validatePublisherDocument({ ...doc, backgroundDataUrl: "javascript:alert(1)" }));
+  // Documentos flow previos siguen igual (sin modo)
+  assert.equal(validatePublisherDocument({ title: "x", sections: [], paper: DEFAULT_PAPER }).mode, undefined);
+});
