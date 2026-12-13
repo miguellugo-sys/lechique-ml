@@ -151,6 +151,8 @@ export function MenuPublisherStudio({ profile }: { profile: UserProfile }) {
   const [baseline, setBaseline] = useState("");
   const [version, setVersion] = useState("");
   const [editMaster, setEditMaster] = useState(false);
+  const [showTemplatesList, setShowTemplatesList] = useState(true);
+  const [showPaperPanel, setShowPaperPanel] = useState(false);
   const [lockedBannerPulse, setLockedBannerPulse] = useState(false);
 
   // Estado de páginas cuando se sube un PDF multipágina ("EDITABLE (1).pdf", etc.)
@@ -1216,7 +1218,7 @@ export function MenuPublisherStudio({ profile }: { profile: UserProfile }) {
   const rightColumnSections = distributedSections.filter((s) => s.column === 2);
 
   return (
-    <div className="mx-auto max-w-screen-2xl p-4 text-slate-900 space-y-4">
+    <div className="w-full max-w-none px-3 py-3 text-slate-900 space-y-3">
       {/* Barra superior principal con botón destacado "📄 Subir PDF" */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E7E5DE] bg-white px-5 py-3.5 shadow-xs">
         <div>
@@ -1250,6 +1252,30 @@ export function MenuPublisherStudio({ profile }: { profile: UserProfile }) {
                 : "📄 Subir PDF"}
             </span>
           </button>
+
+                    <button
+            type="button"
+            onClick={() => setShowTemplatesList((v) => !v)}
+            className={button}
+            title="Mostrar u ocultar el listado lateral de plantillas"
+          >
+            <span>{showTemplatesList ? "Ocultar lista" : "Mostrar lista"}</span>
+          </button>
+
+          {draft && (
+            <button
+              type="button"
+              onClick={() => setShowPaperPanel((v) => !v)}
+              className={
+                showPaperPanel
+                  ? "inline-flex items-center gap-1.5 rounded-lg border border-slate-900 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer"
+                  : button
+              }
+              title="Mostrar u ocultar ajustes de papel y calibración"
+            >
+              <span>{showPaperPanel ? "Ocultar calibración" : "Papel y calibración"}</span>
+            </button>
+          )}
 
           {draft && (
             <button
@@ -1302,8 +1328,9 @@ export function MenuPublisherStudio({ profile }: { profile: UserProfile }) {
           Cargando plantillas…
         </p>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
+        <div className={showTemplatesList ? "grid gap-3 lg:grid-cols-[220px_minmax(0,1fr)]" : "grid gap-3 grid-cols-1"}>
           {/* Columna izquierda: Catálogo de Maestras y Copias */}
+          {showTemplatesList && (
           <aside className="rounded-2xl border border-[#E7E5DE] bg-white p-3.5 shadow-xs space-y-5 self-start">
             {[
               { label: "1. Plantillas Maestras Oficiales", master: true },
@@ -1347,6 +1374,7 @@ export function MenuPublisherStudio({ profile }: { profile: UserProfile }) {
               );
             })}
           </aside>
+          )}
 
           {/* Área central + derecha: Pestañas PDF, Barra de Acciones, Calibración y Hoja Blanca WYSIWYG */}
           <div className="min-w-0 space-y-3.5">
@@ -1577,7 +1605,8 @@ export function MenuPublisherStudio({ profile }: { profile: UserProfile }) {
                 </div>
 
                 {/* Panel lateral de Papel/Calibración + Lienzo WYSIWYG sobre Hoja Blanca */}
-                <div className="grid items-start gap-4 xl:grid-cols-[255px_minmax(0,1fr)]">
+                <div className={showPaperPanel ? "grid items-start gap-3 xl:grid-cols-[240px_minmax(0,1fr)]" : "grid items-start gap-3 grid-cols-1"}>
+                  {showPaperPanel && (
                   <div className="space-y-3 rounded-2xl border border-[#E7E5DE] bg-white p-3.5 shadow-xs">
                     <h2 className="text-sm font-bold text-slate-900">
                       Papel y calibración
@@ -1740,6 +1769,7 @@ export function MenuPublisherStudio({ profile }: { profile: UserProfile }) {
                       <strong>Márgenes: Ninguno</strong>.
                     </p>
                   </div>
+                  )}
 
                   {isExact ? (
                     <ExactPdfPublisherCanvas
