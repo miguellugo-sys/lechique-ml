@@ -268,7 +268,7 @@ export function ComandasWorkspace({
     null
   );
   const [eventMenuItems, setEventMenuItems] = useState<MenuItem[]>([]);
-  const [useEventMenu, setUseEventMenu] = useState(true);
+  const [useEventMenu, setUseEventMenu] = useState(false);
   const [eventMenuLoadedDate, setEventMenuLoadedDate] = useState("");
   const eventMenuRequest = useRef(0);
   const [presenceUsers, setPresenceUsers] = useState<PresenceUser[]>([]);
@@ -515,6 +515,7 @@ export function ComandasWorkspace({
 
   function handleTurnoChange(nextTurno: Turno | "todos") {
     setTurno(nextTurno);
+    setUseEventMenu(nextTurno === "evento_privado");
     setSelectedComandaId(null);
     void fetchComandas(fecha, nextTurno);
   }
