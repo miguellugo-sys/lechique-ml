@@ -242,3 +242,75 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     page-break-inside: avoid !important;
   }
 }
+
+/* === Glassy Sidebar (Reutilizable Le Chique / Pegasso) === */
+:root {
+  --glass-accent: #e11d48;
+  --glass-bg-top: rgba(24, 24, 30, 0.94);
+  --glass-bg-bottom: rgba(15, 16, 22, 0.96);
+  --glass-glow: rgba(225, 29, 72, 0.22);
+}
+
+.glass-sidebar-wrap {
+  transition: width 360ms cubic-bezier(0.34, 1.2, 0.64, 1);
+}
+
+.glass-sidebar-shell {
+  background:
+    radial-gradient(circle at 18% 8%, var(--glass-glow), transparent 46%),
+    linear-gradient(180deg, var(--glass-bg-top) 0%, var(--glass-bg-bottom) 100%);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 20px 44px rgba(15, 23, 42, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  transition: border-radius 320ms cubic-bezier(0.34, 1.2, 0.64, 1);
+}
+
+.glass-active-tab {
+  background: #ffffff;
+  border-radius: 16px 0 0 16px;
+  transition:
+    transform 320ms cubic-bezier(0.34, 1.15, 0.64, 1),
+    height 240ms ease,
+    opacity 180ms ease;
+}
+
+.glass-active-tab::before,
+.glass-active-tab::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+}
+
+.glass-active-tab::before {
+  top: -14px;
+  background: radial-gradient(circle at 0 0, transparent 14px, #ffffff 14.5px);
+}
+
+.glass-active-tab::after {
+  bottom: -14px;
+  background: radial-gradient(circle at 0 100%, transparent 14px, #ffffff 14.5px);
+}
+
+.glass-rail-label {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  max-height: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.glass-popover {
+  background:
+    radial-gradient(circle at 20% 0%, var(--glass-glow), transparent 55%),
+    rgba(19, 21, 28, 0.88);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
