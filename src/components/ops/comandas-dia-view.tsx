@@ -29,6 +29,8 @@ import { useTicketLayoutConfig } from "@/lib/ticketLayoutConfig";
 import {
   chunkTicketsByColumns,
   computeAdaptivePrintSpec,
+  extractTicketCelebrationKeywords,
+  extractTicketCleanAllergies,
   formatTicketTime,
   formatTicketSurname,
   printAdaptiveBlankTickets,
@@ -2018,7 +2020,7 @@ export function ComandasDiaView({
 
             <div
               className="flex flex-wrap items-start justify-center p-2"
-              style={{ gap: `${blankPrintSpec.gapMm}mm` }}
+              style={{ gap: "0mm" }}
             >
               {Array.from(
                 { length: blankPrintSpec.columnsCount },
@@ -2027,7 +2029,7 @@ export function ComandasDiaView({
                 <div
                   key={slot}
                   style={{ width: `${blankPrintSpec.ticketWidthMm}mm` }}
-                  className="h-auto border border-zinc-900 rounded-[1mm] p-[1.6mm] flex flex-col justify-start bg-white"
+                  className={`h-auto border border-dashed border-zinc-900 rounded-none p-[1.6mm] flex flex-col justify-start bg-white ${slot > 1 ? "border-l-0" : ""}`}
                 >
                   <div className={`${ticketLayout.config.innerBoxes ? "border-b border-zinc-900" : ""} pb-[1.1mm] mb-[0.9mm] font-mono space-y-0.5`}>
                     <div className="flex justify-between font-bold text-[6.9pt] text-zinc-900">
@@ -2143,11 +2145,7 @@ export function ComandasDiaView({
                     </tbody>
                   </table>
 
-                  <div style={{ minHeight: `${blankPrintSpec.obsBoxHeightMm}mm` }} className={`${ticketLayout.config.innerBoxes ? "border-t border-zinc-900" : ""} pt-[1.1mm] mt-[0.9mm] font-mono`}>
-                    <p className="font-bold text-[6.8pt] mb-[0.7mm]">
-                      OBSERVACIONES:
-                    </p>
-                  </div>
+                  <div style={{ minHeight: "9mm" }} className={`${ticketLayout.config.innerBoxes ? "border-t border-zinc-900" : ""} pt-[1mm] mt-[0.8mm] font-mono`} />
                 </div>
               ))}
             </div>
@@ -2201,15 +2199,16 @@ export function ComandasDiaView({
             ).map((pageGroup, pageIdx, allGroups) => (
               <div
                 key={pageIdx}
-                style={{ gap: `${adaptivePrintSpec.gapMm}mm` }}
+                style={{ gap: "0mm" }}
                 className={`flex flex-wrap items-start justify-center p-2 ${
                   pageIdx < allGroups.length - 1
                     ? "border-b border-dashed border-neutral-300 pb-4"
                     : ""
                 }`}
               >
-                {pageGroup.map((c) => {
-                  const obsLines = buildTicketObservations(c);
+                {pageGroup.map((c, cIdx) => {
+                  const celebKeyword = extractTicketCelebrationKeywords(c.celebraciones);
+                  const outsideAllergies = extractTicketCleanAllergies(c);
                   const surname = formatTicketSurname(c.huesped, ticketLayout.config.showHonorific);
                   const rawWaiter =
                     c.mesero?.trim() ||
@@ -2219,11 +2218,7 @@ export function ComandasDiaView({
                   const paxClean = Math.max(1, Math.round(Number(c.pax) || 1));
 
                   return (
-                    <div
-                      key={c.id}
-                      style={{ width: `${adaptivePrintSpec.ticketWidthMm}mm` }}
-                      className="h-auto border border-zinc-900 rounded-[1mm] p-[1.6mm] flex flex-col justify-start bg-white"
-                    >
+                    <div key={c.id} style={{ width: `${adaptivePrintSpec.ticketWidthMm}mm` }} className="flex flex-col"><div className={`h-auto border border-dashed border-zinc-900 rounded-none p-[1.6mm] flex flex-col justify-start bg-white ${cIdx > 0 ? "border-l-0" : ""}`}>
                       <div className={`${ticketLayout.config.innerBoxes ? "border-b border-zinc-900" : ""} pb-[1.1mm] mb-[0.9mm] font-mono space-y-0.5`}>
                         <div className="flex justify-between font-bold text-[6.9pt] text-zinc-900">
                           <span className="truncate">
@@ -2352,17 +2347,20 @@ export function ComandasDiaView({
                         </tbody>
                       </table>
 
-                      <div style={{ minHeight: `${adaptivePrintSpec.obsBoxHeightMm}mm` }} className={`${ticketLayout.config.innerBoxes ? "border-t border-zinc-900" : ""} pt-[1.1mm] mt-[0.9mm] font-mono`}>
-                        <p className="font-bold text-[6.8pt] mb-[0.7mm]">
-                          OBSERVACIONES:
-                        </p>
-                        {obsLines.length > 0 ? (
-                          <p className="font-bold text-[7.7pt] leading-[1.18] mb-[0.9mm] break-words">
-                            {obsLines.join(" / ")}
+                      <div style={{ minHeight: "9mm" }} className={`${ticketLayout.config.innerBoxes ? "border-t border-zinc-900" : ""} pt-[1mm] mt-[0.8mm] font-mono`}>
+                        {celebKeyword ? (
+                          <p className="font-bold text-[7.7pt] leading-[1.18] break-words">
+                            {celebKeyword}
                           </p>
                         ) : null}
                       </div>
                     </div>
+                    {outsideAllergies.length > 0 && (
+                      <div className="pt-[1.6mm] px-[1.8mm] font-mono font-extrabold text-[7.6pt] leading-[1.2] uppercase text-black break-words">
+                        {outsideAllergies.map((a) => (a.startsWith("*") ? a : `* ${a}`)).join(" / ")}
+                      </div>
+                    )}
+                  </div>
                   );
                 })}
               </div>

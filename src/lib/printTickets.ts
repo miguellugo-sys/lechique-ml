@@ -1,4 +1,174 @@
 import type { MenuItem, ShiftComanda } from "@/types/ops";
+import {
+  sanitizeAllergyList,
+  sanitizeAllergyText,
+  sanitizeCelebrationText,
+} from "@/lib/allergyResolver";
+
+const CELEBRATION_KEYWORD_RULES: Array<[RegExp, string]> = [
+  [/\b(luna\s+de\s+miel|honeymoon|honey\s*moon)\b/i, "Luna de miel"],
+  [/\b(cumpleanos|cumplea\u00f1os|cumple|birthday|b-?day|hbd)\b/i, "Cumplea\u00f1os"],
+  [/\b(aniversario|anniversary)\b/i, "Aniversario"],
+  [/\b(compromiso|pedida(?:\s+de\s+mano)?|engagement|proposal)\b/i, "Compromiso"],
+  [/\b(graduacion|graduaci\u00f3n|graduation)\b/i, "Graduaci\u00f3n"],
+  [/\b(babymoon|baby\s*moon|baby\s*shower)\b/i, "Babymoon"],
+  [/\b(boda|bodas|wedding|matrimonio)\b/i, "Boda"],
+  [/\b(jubilacion|jubilaci\u00f3n|retiro|retirement)\b/i, "Jubilaci\u00f3n"],
+  [/\b(despedida)\b/i, "Despedida"],
+];
+
+export function extractTicketCelebrationKeywords(raw?: string | null): string {
+  const clean = sanitizeCelebrationText(raw);
+  if (!clean) return "";
+
+  const normalized = clean
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\baniversario\s+de\s+bodas?\b/g, "aniversario")
+    .replace(/\bwedding\s+anniversary\b/g, "anniversary");
+
+  const matched: string[] = [];
+  for (const [regex, label] of CELEBRATION_KEYWORD_RULES) {
+    if (regex.test(normalized) && !matched.includes(label)) {
+      matched.push(label);
+    }
+  }
+  if (matched.length > 0) return matched.join(" / ");
+
+  const fallbackTokens = clean
+    .split(/\s*(?:\/|,|;|\||\n)\s*/)
+    .map((s) => s.replace(/^[*+\-\u2022\u2013\u2014:.,\s]+|[*+\-\u2022\u2013\u2014:.,\s]+$/g, "").trim())
+    .filter(Boolean)
+    .filter(
+      (s) =>
+        !/\b(alerg\w*|consum\w*|cerdo|marisc\w*|camar[o\u00f3]n|gluten|lacte\w*|lactosa|nueces|pescado|res|alcohol|vegan\w*|vegetarian\w*|pax)\b/i.test(
+          s
+        )
+    );
+
+  const uniqueFallback: string[] = [];
+  for (const tok of fallbackTokens) {
+    const key = tok.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    if (
+      key &&
+      !uniqueFallback.some(
+        (u) => u.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "") === key
+      )
+    ) {
+      uniqueFallback.push(tok);
+    }
+  }
+  return uniqueFallback.slice(0, 2).join(" / ");
+}
+
+const ALLERGY_STOPWORDS = new Set([
+  "un", "una", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho",
+  "pax", "persona", "personas", "comensal", "comensales", "huesped", "huespedes", "mesa",
+  "no", "sin", "nada", "cero", "consume", "consumen", "consumir", "come", "comen", "comer",
+  "puede", "pueden", "toma", "toman", "tomar", "tiene", "tienen",
+  "alergia", "alergias", "alergico", "alergica", "alergicos", "alergicas",
+  "intolerante", "intolerancia", "restriccion", "restricciones", "dieta",
+  "a", "al", "de", "del", "la", "el", "los", "las", "con", "por", "para", "que", "y", "e", "ni", "o",
+]);
+
+function stemAllergyWord(word: string): string {
+  let w = word
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]/g, "");
+  if (!w) return "";
+  if (w === "crustaseos" || w === "crustaseo") w = "crustaceo";
+  if (w === "nueces") return "nuez";
+  if (w.endsWith("ones") && w.length > 5) return w.slice(0, -2);
+  if (w.endsWith("s") && w.length > 3 && !w.endsWith("is")) return w.slice(0, -1);
+  return w;
+}
+
+function getAllergyCoreWords(phrase: string): string[] {
+  const words = phrase
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+
+  const cores: string[] = [];
+  for (const rawW of words) {
+    if (/^\d+$/.test(rawW)) continue;
+    if (ALLERGY_STOPWORDS.has(rawW)) continue;
+    const stemmed = stemAllergyWord(rawW);
+    if (!stemmed || ALLERGY_STOPWORDS.has(stemmed)) continue;
+    if (!cores.includes(stemmed)) cores.push(stemmed);
+  }
+  if (cores.every((c) => c === "si")) return [];
+  return cores;
+}
+
+export function extractTicketCleanAllergies(comanda: ShiftComanda): string[] {
+  const rawList: string[] = [
+    ...sanitizeAllergyList(comanda.alergias_limpias),
+    ...(comanda.guest_profiles ?? [])
+      .map((gp) => sanitizeAllergyText(gp.allergy))
+      .filter(Boolean),
+  ];
+
+  const pieces: string[] = [];
+  for (const entry of rawList) {
+    const parts = entry.split(
+      /\s*(?:\/\/|\/|;|\n|,(?!\s*(?:si|s\u00ed|pero|excepto|salvo)\b))\s*/i
+    );
+    for (const part of parts) {
+      const sanitized = sanitizeAllergyText(part)
+        .replace(/^[*+\-\u2022\u2013\u2014:.,\s]+|[*+\-\u2022\u2013\u2014:.,\s]+$/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (sanitized) pieces.push(sanitized);
+    }
+  }
+
+  const kept: Array<{ text: string; cores: string[]; hasQty: boolean }> = [];
+  const isSubset = (sub: string[], sup: string[]) => sub.every((w) => sup.includes(w));
+
+  for (const text of pieces) {
+    const cores = getAllergyCoreWords(text);
+    if (cores.length === 0) continue;
+
+    const norm = text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const hasQty =
+      /^(?:\d+|un|una|dos|tres|cuatro|cinco|seis)\b/.test(norm) ||
+      /\b(?:\d+|dos|tres|cuatro|cinco)\s*(?:pax|personas?|comensal(?:es)?)\b/.test(norm);
+
+    let handled = false;
+    for (let i = 0; i < kept.length; i += 1) {
+      const ex = kept[i];
+      const sameCores = cores.length === ex.cores.length && isSubset(cores, ex.cores);
+      if (sameCores) {
+        if (hasQty && !ex.hasQty) {
+          kept[i] = { text, cores, hasQty };
+        } else if (hasQty === ex.hasQty && text.length < ex.text.length) {
+          kept[i] = { text, cores, hasQty };
+        }
+        handled = true;
+        break;
+      }
+      if (isSubset(cores, ex.cores) && (!hasQty || ex.hasQty)) {
+        handled = true;
+        break;
+      }
+      if (isSubset(ex.cores, cores) && (!ex.hasQty || hasQty)) {
+        kept[i] = { text, cores, hasQty };
+        handled = true;
+        break;
+      }
+    }
+    if (!handled) kept.push({ text, cores, hasQty });
+  }
+
+  return kept.map((k) => k.text);
+}
 import { waitForPrintImages } from "@/lib/waitForPrintImages";
 import {
   computeNormalizedColumnWidths,
@@ -584,7 +754,7 @@ export function computeAdaptivePrintSpec({
   layout,
 }: ComputeAdaptiveSpecParams): AdaptivePrintSpec {
   const obsLinesEst = maxObsChars > 0 ? Math.ceil(maxObsChars / 25) : 0;
-  const obsHeight = layout?.obsMinHeightMm ?? 34;
+  const obsHeight = Math.min(layout?.obsMinHeightMm ?? 10, 11);
   const estimatedTallestMm =
     18.4 +
     Math.max(1, sectionCount) * 3.2 +
@@ -613,7 +783,7 @@ export function computeAdaptivePrintSpec({
   if (resolvedOrientation === "landscape") {
     const columnsCount = layout?.columnsPerPage ?? 4;
     const ticketWidthMm = layout?.ticketWidthMm ?? 60;
-    const gapMm = layout?.columnGapMm ?? 4.5;
+    const gapMm = 0;
     const fontSizePt = layout?.dishFontPt ?? (totalCourses > 26 ? 6.5 : 6.7);
 
     return {
@@ -641,7 +811,7 @@ export function computeAdaptivePrintSpec({
     (layout?.paperPreset ?? "letter") === "custom" ? (layout?.columnsPerPage ?? 3) : 3;
   const columnsCount = Math.min(layout?.columnsPerPage ?? 3, maxPortraitCols);
   const ticketWidthMm = layout?.ticketWidthMm ?? 60;
-  const gapMm = layout?.columnGapMm ?? 4.5;
+  const gapMm = 0;
   const fontSizePt = layout?.dishFontPt ?? (totalCourses > 26 ? 6.7 : 6.9);
 
   return {
@@ -747,9 +917,10 @@ export function buildAdaptivePrintCss(spec: AdaptivePrintSpec): string {
       width: 100%;
       display: grid;
       grid-template-columns: repeat(${spec.columnsCount}, ${spec.ticketWidthMm}mm);
+      grid-template-rows: auto auto;
       justify-content: center;
-      align-items: start;
-      gap: ${spec.gapMm}mm;
+      align-items: stretch;
+      gap: 0;
       transform: translate(${offsetX}mm, ${offsetY}mm);
       break-inside: avoid;
       page-break-inside: avoid;
@@ -762,20 +933,20 @@ export function buildAdaptivePrintCss(spec: AdaptivePrintSpec): string {
     }
     .ticket-cell {
       position: relative;
-      ${cfg.cutGuides === "dashed"
-      ? `padding-right: ${(spec.gapMm / 2).toFixed(2)}mm; border-right: 0.5pt dashed #a1a1aa;`
-      : ""
-    }
-    }
-    .ticket-cell:last-child {
+      width: ${spec.ticketWidthMm}mm;
+      display: flex;
+      flex-direction: column;
+      grid-row: span 2;
+      display: grid;
+      grid-template-rows: subgrid;
       border-right: 0;
       padding-right: 0;
     }
     .ticket {
       width: ${spec.ticketWidthMm}mm;
-      height: auto;
+      height: 100%;
       border: ${outerBorder};
-      border-radius: ${cfg.borderRadiusMm ?? 1}mm;
+      border-radius: 0;
       padding: ${cfg.ticketPaddingMm ?? 1.6}mm;
       display: flex;
       flex-direction: column;
@@ -783,6 +954,12 @@ export function buildAdaptivePrintCss(spec: AdaptivePrintSpec): string {
       background: #ffffff;
       break-inside: avoid;
       page-break-inside: avoid;
+    }
+    .ticket-cell:not(:last-child) .ticket {
+      border-right: ${Math.max(0.75, cfg.outerBorderPt ?? 0.9)}pt dashed #18181b;
+    }
+    .ticket-cell:not(:first-child) .ticket {
+      border-left: 0;
     }
     .ticket-brand-block {
       border-bottom: ${innerRule};
@@ -998,12 +1175,28 @@ export function buildAdaptivePrintCss(spec: AdaptivePrintSpec): string {
       border-radius: ${markerRadius};
     }
     .ticket-obs {
-      min-height: ${spec.obsBoxHeightMm}mm;
+      min-height: ${Math.min(spec.obsBoxHeightMm, 11)}mm;
+      flex: 1 1 auto;
       border-top: ${innerRule};
-      ${cfg.obsInnerFrame ? "border: 0.7pt solid #18181b; padding: 1.2mm;" : "padding-top: 1.1mm;"}
-      margin-top: 0.9mm;
+      ${cfg.obsInnerFrame ? "border: 0.7pt solid #18181b; padding: 1mm;" : "padding-top: 1mm;"}
+      margin-top: 0.8mm;
       break-inside: avoid;
       page-break-inside: avoid;
+    }
+    .ticket-outside-allergies {
+      width: ${spec.ticketWidthMm}mm;
+      padding: 1.6mm 1.8mm 0 1.8mm;
+      font-size: ${cfg.obsTextFontPt ?? 7.6}pt;
+      font-weight: 800;
+      line-height: 1.2;
+      color: #000000;
+      text-transform: uppercase;
+      word-break: break-word;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .ticket-cell:not(:last-child) .ticket-outside-allergies:not(:empty) {
+      border-right: 0.6pt dashed #a1a1aa;
     }
     .ticket-obs-title {
       font-weight: 700;
@@ -1284,16 +1477,16 @@ export function renderSingleTicketHtml(params: {
         <tbody>${rowsHtml}</tbody>
       </table>`;
 
-  const obsParts: string[] = [];
-  if (comanda && getObservationsText) {
-    const baseObs = getObservationsText(comanda).filter(Boolean);
-    if (cfg.obsIncludeAllergies !== false || cfg.obsIncludeCelebrations !== false) {
-      obsParts.push(...baseObs);
-    }
-  }
-  if (comanda && cfg.obsIncludeNotes && comanda.notas?.trim()) {
-    obsParts.push(comanda.notas.trim());
-  }
+  const celebrationKeywords =
+    comanda && cfg.obsIncludeCelebrations !== false
+      ? extractTicketCelebrationKeywords(comanda.celebraciones)
+      : "";
+  const outsideAllergies =
+    comanda && cfg.obsIncludeAllergies !== false
+      ? extractTicketCleanAllergies(comanda)
+      : [];
+  void getObservationsText;
+
   const guideCount = Math.max(0, Math.min(10, Math.round(cfg.obsGuideLines ?? 0)));
   const guidesHtml = Array.from({ length: guideCount })
     .map(() => '<div class="obs-guide-line"></div>')
@@ -1302,16 +1495,22 @@ export function renderSingleTicketHtml(params: {
   const obsHtml = hidden.has("observations")
     ? ""
     : `<div class="ticket-obs">
-        ${(cfg.obsTitle ?? "OBSERVACIONES:").trim()
-      ? `<p class="ticket-obs-title">${escapeHtml(cfg.obsTitle ?? "OBSERVACIONES:")}</p>`
-      : ""
-    }
-        ${obsParts.length > 0
-      ? `<p class="ticket-obs-text">${escapeHtml(obsParts.join(" / "))}</p>`
+        ${celebrationKeywords
+      ? `<p class="ticket-obs-text">${escapeHtml(celebrationKeywords)}</p>`
       : ""
     }
         ${guidesHtml}
       </div>`;
+
+  const outsideAllergiesHtml = `<div class="ticket-outside-allergies">${
+    outsideAllergies.length > 0
+      ? escapeHtml(
+          outsideAllergies
+            .map((a) => (a.startsWith("*") ? a : `* ${a}`))
+            .join(" / ")
+        )
+      : ""
+  }</div>`;
 
   const blockMap: Record<string, string> = {
     brand: brandHtml,
@@ -1337,7 +1536,7 @@ export function renderSingleTicketHtml(params: {
   return `<div class="ticket-cell"><div class="ticket">${renderCustomBlocksHtml(
     customBlocks,
     "top"
-  )}${orderedBody}${renderCustomBlocksHtml(customBlocks, "bottom")}</div></div>`;
+  )}${orderedBody}${renderCustomBlocksHtml(customBlocks, "bottom")}</div>${outsideAllergiesHtml}</div>`;
 }
 
 function triggerIframePrint(htmlDocument: string, maxHeightPx: number) {
@@ -1531,7 +1730,7 @@ export function printAdaptiveTurnoTickets({
           })
         )
         .join("");
-      return `<div class="print-sheet">${cards}</div>`;
+      return `<div class="print-sheet" style="grid-template-columns:repeat(${group.length},${effectiveSpec.ticketWidthMm}mm);">${cards}</div>`;
     })
     .join("");
 

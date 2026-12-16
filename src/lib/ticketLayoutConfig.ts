@@ -193,12 +193,12 @@ export const DEFAULT_TICKET_LAYOUT: TicketLayoutConfig = {
   orientation: "landscape",
   columnsPerPage: 4,
   pageMarginMm: 6,
-  columnGapMm: 4.5,
+  columnGapMm: 0,
   innerBoxes: true,
   timeFormat: "12h",
   wrapDishNames: true,
   checkColumnStyle: "open_lanes",
-  obsMinHeightMm: 34,
+  obsMinHeightMm: 10,
   headerFontPt: 11,
   dishFontPt: 6.7,
   sectionFontPt: 6.1,
@@ -210,7 +210,7 @@ export const DEFAULT_TICKET_LAYOUT: TicketLayoutConfig = {
   customPaperHeightMm: 215.9,
   offsetXMm: 0,
   offsetYMm: 0,
-  cutGuides: "none",
+  cutGuides: "dashed",
 
   fontFamily: "mono",
   tableFontFamily: "sans",
@@ -272,7 +272,7 @@ export const DEFAULT_TICKET_LAYOUT: TicketLayoutConfig = {
   boxMarkerShape: "square",
   boxMarkerSizeMm: 2.8,
 
-  obsTitle: "OBSERVACIONES:",
+  obsTitle: "",
   obsTitleFontPt: 6.8,
   obsTextFontPt: 7.7,
   obsIncludeAllergies: true,
@@ -295,7 +295,7 @@ export const CLASSIC_LEFT_PLUMON_PRESET: TicketLayoutConfig = {
   hourMode: "hidden",
   sectionFullWidth: true,
   checkColumnStyle: "open_lanes",
-  obsMinHeightMm: 34,
+  obsMinHeightMm: 10,
   obsInnerFrame: true,
   metaFields: [
     {
