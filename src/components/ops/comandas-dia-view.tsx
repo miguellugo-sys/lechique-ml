@@ -2145,7 +2145,7 @@ export function ComandasDiaView({
                     </tbody>
                   </table>
 
-                  <div style={{ minHeight: "9mm" }} className={`${ticketLayout.config.innerBoxes ? "border-t border-zinc-900" : ""} pt-[1mm] mt-[0.8mm] font-mono`} />
+                  <div style={{ minHeight: `${blankPrintSpec.obsBoxHeightMm}mm` }} className={`${ticketLayout.config.innerBoxes ? "border-t border-zinc-900" : ""} pt-[1mm] mt-[0.8mm] font-mono`} />
                 </div>
               ))}
             </div>
@@ -2347,7 +2347,7 @@ export function ComandasDiaView({
                         </tbody>
                       </table>
 
-                      <div style={{ minHeight: "9mm" }} className={`${ticketLayout.config.innerBoxes ? "border-t border-zinc-900" : ""} pt-[1mm] mt-[0.8mm] font-mono`}>
+                      <div style={{ minHeight: `${adaptivePrintSpec.obsBoxHeightMm}mm` }} className={`${ticketLayout.config.innerBoxes ? "border-t border-zinc-900" : ""} pt-[1mm] mt-[0.8mm] font-mono`}>
                         {celebKeyword ? (
                           <p className="font-bold text-[7.7pt] leading-[1.18] break-words">
                             {celebKeyword}

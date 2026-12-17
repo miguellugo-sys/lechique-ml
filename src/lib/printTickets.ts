@@ -754,7 +754,8 @@ export function computeAdaptivePrintSpec({
   layout,
 }: ComputeAdaptiveSpecParams): AdaptivePrintSpec {
   const obsLinesEst = maxObsChars > 0 ? Math.ceil(maxObsChars / 25) : 0;
-  const obsHeight = Math.min(layout?.obsMinHeightMm ?? 10, 11);
+  const rawObs = (layout?.obsMinHeightMm ?? 26) <= 12 ? 26 : (layout?.obsMinHeightMm ?? 26);
+  const obsHeight = Math.max(20, Math.min(rawObs, 28));
   const estimatedTallestMm =
     18.4 +
     Math.max(1, sectionCount) * 3.2 +
@@ -801,7 +802,7 @@ export function computeAdaptivePrintSpec({
       secFontSizePt: layout?.sectionFontPt ?? 6.1,
       lineHeight: layout?.lineHeight ?? 1.15,
       rowPadPx: layout?.rowPaddingPx ?? 1.8,
-      obsBoxHeightMm: obsHeight,
+      obsBoxHeightMm: Math.max(18, Math.min(rawObs, 22)),
       heavyChanges,
       layout: effectiveLayout,
     };
@@ -829,7 +830,7 @@ export function computeAdaptivePrintSpec({
     secFontSizePt: layout?.sectionFontPt ?? 6.3,
     lineHeight: layout?.lineHeight ?? 1.17,
     rowPadPx: layout?.rowPaddingPx ?? 2.1,
-    obsBoxHeightMm: obsHeight,
+    obsBoxHeightMm: Math.max(25, Math.min(rawObs, 30)),
     heavyChanges,
     layout: effectiveLayout,
   };
@@ -1175,7 +1176,7 @@ export function buildAdaptivePrintCss(spec: AdaptivePrintSpec): string {
       border-radius: ${markerRadius};
     }
     .ticket-obs {
-      min-height: ${Math.min(spec.obsBoxHeightMm, 11)}mm;
+      min-height: ${spec.obsBoxHeightMm}mm;
       flex: 1 1 auto;
       border-top: ${innerRule};
       ${cfg.obsInnerFrame ? "border: 0.7pt solid #18181b; padding: 1mm;" : "padding-top: 1mm;"}
@@ -1185,7 +1186,7 @@ export function buildAdaptivePrintCss(spec: AdaptivePrintSpec): string {
     }
     .ticket-outside-allergies {
       width: ${spec.ticketWidthMm}mm;
-      padding: 1.6mm 1.8mm 0 1.8mm;
+      padding: 2.2mm 1.8mm 0 1.8mm;
       font-size: ${cfg.obsTextFontPt ?? 7.6}pt;
       font-weight: 800;
       line-height: 1.2;
@@ -1196,7 +1197,7 @@ export function buildAdaptivePrintCss(spec: AdaptivePrintSpec): string {
       page-break-inside: avoid;
     }
     .ticket-cell:not(:last-child) .ticket-outside-allergies:not(:empty) {
-      border-right: 0.6pt dashed #a1a1aa;
+      border-right: 0;
     }
     .ticket-obs-title {
       font-weight: 700;

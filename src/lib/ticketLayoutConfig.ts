@@ -198,7 +198,7 @@ export const DEFAULT_TICKET_LAYOUT: TicketLayoutConfig = {
   timeFormat: "12h",
   wrapDishNames: true,
   checkColumnStyle: "open_lanes",
-  obsMinHeightMm: 10,
+  obsMinHeightMm: 26,
   headerFontPt: 11,
   dishFontPt: 6.7,
   sectionFontPt: 6.1,
@@ -295,7 +295,7 @@ export const CLASSIC_LEFT_PLUMON_PRESET: TicketLayoutConfig = {
   hourMode: "hidden",
   sectionFullWidth: true,
   checkColumnStyle: "open_lanes",
-  obsMinHeightMm: 10,
+  obsMinHeightMm: 26,
   obsInnerFrame: true,
   metaFields: [
     {
