@@ -68,6 +68,9 @@ export function MenuAlergiasView({
       menuItems
     )
   );
+  const [menuDirty, setMenuDirty] = useState(false);
+  const [menuBanner, setMenuBanner] = useState<{ type: "success" | "error"; message: string } | null>(null);
+  const [menuSavedCount, setMenuSavedCount] = useState<number | null>(null);
   const [allergiesDirty, setAllergiesDirty] = useState(false);
   const [expandedAllergies, setExpandedAllergies] = useState<
     Record<string, boolean>
@@ -84,8 +87,13 @@ export function MenuAlergiasView({
   const pendingFocusAllergyId = useRef<string | null>(null);
 
   useEffect(() => {
-    setDraftMenu([...menuItems].sort((a, b) => a.orden - b.orden));
-  }, [menuItems]);
+    if (menuDirty) return;
+    setDraftMenu(
+      [...menuItems]
+        .map((m) => ({ ...m, orden: Number(m.orden) || 1 }))
+        .sort((a, b) => a.orden - b.orden)
+    );
+  }, [menuDirty, menuItems]);
 
   useEffect(() => {
     if (allergiesDirty) return;
@@ -176,17 +184,28 @@ export function MenuAlergiasView({
     [draftMenu]
   );
 
+  function editDraftMenu(updater: (prev: MenuItem[]) => MenuItem[]) {
+    setMenuDirty(true);
+    setMenuSavedCount(null);
+    setDraftMenu(updater);
+  }
+
   function addMenuItem() {
     const nextOrden =
       draftMenu.length > 0
-        ? Math.max(...draftMenu.map((m) => m.orden)) + 1
+        ? Math.max(...draftMenu.map((m) => Number(m.orden) || 0)) + 1
         : 1;
-    setDraftMenu((prev) => [
+    const inheritedSection =
+      draftMenu[draftMenu.length - 1]?.seccion?.trim() || "Degustaci\u00f3n";
+    setMenuDirty(true);
+    setMenuSavedCount(null);
+    setMenuBanner(null);
+    editDraftMenu((prev) => [
       ...prev,
       {
         id: crypto.randomUUID(),
         orden: nextOrden,
-        seccion: "Degustación",
+        seccion: inheritedSection,
         platillo: "",
         alergenos: "",
         descripcion: "",
@@ -216,51 +235,97 @@ export function MenuAlergiasView({
   }
 
   async function handleSaveMenu() {
+    setMenuBanner(null);
+    setMenuSavedCount(null);
     setSaving(true);
     try {
-      const sorted = [...draftMenu].sort((a, b) => a.orden - b.orden);
+      const sorted = [...draftMenu]
+        .map((item) => ({ ...item, orden: Number(item.orden) || 1 }))
+        .sort((a, b) => a.orden - b.orden);
       setDraftMenu(sorted);
 
-      const fullRows = sorted.map((item) => ({
+      const rpcPayload = sorted.map((item) => ({
         id: item.id,
         orden: Number(item.orden) || 1,
-        seccion: item.seccion.trim() || "Degustación",
+        seccion: item.seccion.trim() || "Degustaci\u00f3n",
         platillo: item.platillo.trim() || "Tiempo sin nombre",
         alergenos: item.alergenos?.trim() || null,
         descripcion: item.descripcion ?? null,
-        activo: item.activo,
+        activo: Boolean(item.activo),
       }));
 
-      const { error } = await supabase.from("menu_items").upsert(fullRows);
+      const rpcRes = await supabase.rpc("save_menu_items_batch", {
+        p_items: rpcPayload,
+      });
 
-      if (error) {
-        const retry = await supabase.from("menu_items").upsert(
-          sorted.map((item) => ({
-            id: item.id,
-            orden: Number(item.orden) || 1,
-            seccion: item.seccion.trim() || "Degustación",
-            platillo: item.platillo.trim() || "Tiempo sin nombre",
-            descripcion: item.descripcion ?? null,
-            activo: item.activo,
-          }))
-        );
-        if (retry.error) {
-          onNotify("error", retry.error.message);
-          return;
+      if (rpcRes.error) {
+        const dualRows = rpcPayload.map((r) => ({
+          ...r,
+          sort_order: r.orden,
+          section: r.seccion,
+          dish_name: r.platillo,
+          active: r.activo,
+        }));
+
+        const upRes = await supabase
+          .from("menu_items")
+          .upsert(dualRows, { onConflict: "id" })
+          .select("id");
+
+        if (upRes.error) {
+          const retryRes = await supabase
+            .from("menu_items")
+            .upsert(rpcPayload, { onConflict: "id" })
+            .select("id");
+
+          if (retryRes.error) {
+            throw new Error(retryRes.error.message);
+          }
+          if (!retryRes.data || retryRes.data.length === 0) {
+            throw new Error(
+              "Supabase no actualiz\u00f3 ninguna fila (bloqueo RLS). Ejecuta el Paso 1 SQL en Supabase."
+            );
+          }
+        } else if (!upRes.data || upRes.data.length === 0) {
+          throw new Error(
+            "Supabase no actualiz\u00f3 ninguna fila (bloqueo RLS). Ejecuta el Paso 1 SQL en Supabase."
+          );
         }
       }
 
-      await onAudit("menu_items.saved", null, { count: sorted.length });
+      setMenuDirty(false);
       await onReloadMenuAndAllergies();
-      onNotify("info", `Menú guardado (${sorted.length} tiempos ordenados).`);
+      void onAudit("menu_items.saved", null, { count: sorted.length }).catch(
+        () => {}
+      );
+
+      const okMsg = `\u2713 Men\u00fa guardado (${sorted.length} tiempos actualizados).`;
+      setMenuSavedCount(sorted.length);
+      setMenuBanner({ type: "success", message: okMsg });
+      onNotify("info", okMsg);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "No se pudo guardar el men\u00fa de comandas.";
+      setMenuBanner({ type: "error", message: msg });
+      onNotify("error", msg);
     } finally {
       setSaving(false);
     }
   }
 
   async function handleDeleteMenuItem(id: string) {
-    setDraftMenu((prev) => prev.filter((m) => m.id !== id));
-    await supabase.from("menu_items").delete().eq("id", id);
+    const previous = draftMenu;
+    editDraftMenu((prev) => prev.filter((m) => m.id !== id));
+    const { error } = await supabase.from("menu_items").delete().eq("id", id);
+    if (error) {
+      setDraftMenu(previous);
+      setMenuBanner({ type: "error", message: error.message });
+      onNotify("error", error.message);
+      return;
+    }
+    await onReloadMenuAndAllergies();
   }
 
   async function handleSaveAllergies() {
@@ -882,15 +947,55 @@ export function MenuAlergiasView({
                 type="button"
                 disabled={saving}
                 onClick={() => void handleSaveMenu()}
-                className="rounded-full bg-[#18181B] text-white font-semibold px-4 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-[#27272A] disabled:opacity-50 transition-all shadow-lg shadow-sm flex items-center gap-1.5 cursor-pointer"
+                className={`rounded-full text-white font-semibold px-4 py-1.5 font-mono text-[11px] uppercase tracking-wider disabled:opacity-50 transition-all shadow-sm flex items-center gap-1.5 cursor-pointer ${
+                  menuSavedCount !== null && !saving
+                    ? "bg-emerald-600 hover:bg-emerald-700"
+                    : "bg-[#18181B] hover:bg-[#27272A]"
+                }`}
               >
-                <Save className="h-3.5 w-3.5" />
+                {menuSavedCount !== null && !saving ? (
+                  <Check className="h-3.5 w-3.5" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
                 <span>
-                  {saving ? "Guardando..." : "Aplicar Orden / Guardar Menú"}
+                  {saving
+                    ? "Guardando..."
+                    : menuSavedCount !== null
+                      ? `\u2713 Men\u00fa guardado (${menuSavedCount})`
+                      : "Aplicar Orden / Guardar Men\u00fa"}
                 </span>
               </button>
             </div>
           </div>
+
+          {menuBanner && (
+            <div
+              role={menuBanner.type === "error" ? "alert" : "status"}
+              className={`rounded-xl border px-4 py-2.5 text-xs font-medium flex items-center justify-between gap-2 ${
+                menuBanner.type === "error"
+                  ? "border-red-300 bg-red-50 text-red-800"
+                  : "border-emerald-300 bg-emerald-50 text-emerald-800"
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                {menuBanner.type === "error" ? (
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-red-600" />
+                ) : (
+                  <Check className="h-4 w-4 shrink-0 text-emerald-600" />
+                )}
+                <span>{menuBanner.message}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMenuBanner(null)}
+                className="p-0.5 hover:opacity-70 cursor-pointer"
+                aria-label="Cerrar mensaje"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
 
           <div className="rounded-2xl border border-[#E7E5DE] bg-white overflow-x-auto shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
             <table className="w-full text-left border-collapse text-xs">
@@ -915,7 +1020,7 @@ export function MenuAlergiasView({
                         step="0.1"
                         value={item.orden}
                         onChange={(e) =>
-                          setDraftMenu((prev) =>
+                          editDraftMenu((prev) =>
                             prev.map((m) =>
                               m.id === item.id
                                 ? { ...m, orden: Number(e.target.value) }
@@ -931,7 +1036,7 @@ export function MenuAlergiasView({
                         type="text"
                         value={item.seccion}
                         onChange={(e) =>
-                          setDraftMenu((prev) =>
+                          editDraftMenu((prev) =>
                             prev.map((m) =>
                               m.id === item.id
                                 ? { ...m, seccion: e.target.value }
@@ -947,7 +1052,7 @@ export function MenuAlergiasView({
                         type="text"
                         value={item.platillo}
                         onChange={(e) =>
-                          setDraftMenu((prev) =>
+                          editDraftMenu((prev) =>
                             prev.map((m) =>
                               m.id === item.id
                                 ? { ...m, platillo: e.target.value }
@@ -964,7 +1069,7 @@ export function MenuAlergiasView({
                         type="text"
                         value={item.alergenos ?? ""}
                         onChange={(e) =>
-                          setDraftMenu((prev) =>
+                          editDraftMenu((prev) =>
                             prev.map((m) =>
                               m.id === item.id
                                 ? { ...m, alergenos: e.target.value }
@@ -981,7 +1086,7 @@ export function MenuAlergiasView({
                         type="checkbox"
                         checked={item.activo}
                         onChange={(e) =>
-                          setDraftMenu((prev) =>
+                          editDraftMenu((prev) =>
                             prev.map((m) =>
                               m.id === item.id
                                 ? { ...m, activo: e.target.checked }

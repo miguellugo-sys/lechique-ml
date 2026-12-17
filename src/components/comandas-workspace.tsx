@@ -375,7 +375,24 @@ export function ComandasWorkspace({
         .order("orden", { ascending: true }),
       supabase.from("allergy_templates").select("*"),
     ]);
-    const nextMenu = (mRes.data as MenuItem[]) ?? menuItems;
+    const nextMenu: MenuItem[] = mRes.data
+      ? (mRes.data as Array<Record<string, unknown>>)
+          .map((r) => ({
+            id: String(r.id ?? ""),
+            orden: Number(r.orden ?? r.sort_order) || 1,
+            seccion: String(r.seccion ?? r.section ?? "Degustaci\u00f3n"),
+            platillo: String(r.platillo ?? r.dish_name ?? ""),
+            alergenos:
+              typeof r.alergenos === "string"
+                ? r.alergenos
+                : Array.isArray(r.alergenos)
+                  ? r.alergenos.join(", ")
+                  : null,
+            descripcion: typeof r.descripcion === "string" ? r.descripcion : null,
+            activo: Boolean(r.activo ?? r.active ?? true),
+          }))
+          .sort((a, b) => a.orden - b.orden)
+      : menuItems;
     if (mRes.data) setMenuItems(nextMenu);
     if (aRes.data) {
       setAllergyTemplates(
