@@ -24,6 +24,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { BrandLogos } from "@/components/brand-logos";
+import { resolveCleanTicketSurname } from "@/lib/printTickets";
 import {
   normalizeCashReportRow,
   unpackShiftComandasRows,
@@ -299,6 +300,20 @@ export function ReporteCajaView({
     return () => { active = false; };
   }, [fecha, onNotify, supabase]);
 
+
+  async function handleDismissDetectedCancelled() {
+    setDetectedCancelled([]);
+    try {
+      localStorage.removeItem(`lechique_cancelled_comandas_${fecha}`);
+    } catch {
+      // Ignorar
+    }
+    await supabase
+      .from("shift_comandas")
+      .update({ cancelled_comandas: [] })
+      .or(`fecha.eq.${fecha},service_date.eq.${fecha}`);
+    onNotify("info", `Aviso de bajas de OpenTable descartado para ${fecha}.`);
+  }
 
   function handleRateChange(cat: CashCategoria, value: number) {
     const cleanVal = cat === "CORTESIA" ? 0 : Math.max(0, Number(value) || 0);
@@ -1752,34 +1767,57 @@ export function ReporteCajaView({
                 CANCELACIONES
               </p>
               <p className="text-xs text-rose-600">Conteo PDF · editable</p>
-              {detectedCancelled.length > 0 && (
-                <div className="mt-1.5 max-w-[320px]">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setReport((prev) => ({
-                        ...prev,
-                        cargos_extra: {
-                          ...prev.cargos_extra,
-                          cancelaciones: detectedCancelled.length,
-                        },
-                      }))
-                    }
-                    className="cursor-pointer rounded-full border border-rose-300 bg-white px-2 py-1 text-[10px] font-semibold text-rose-700"
-                  >
-                    ⚡ Detectadas en OpenTable: {detectedCancelled.length} mesas (
-                    {detectedCancelled.reduce((sum, item) => sum + (Number(item.pax) || 0), 0)} PAX) · Aplicar
-                  </button>
-                  <div className="mt-1.5 space-y-0.5 text-[10px] text-rose-700">
-                    {detectedCancelled.slice(0, 6).map((item) => (
-                      <p key={item.id}>
-                        {item.apellido} · {item.hora || "—"} · {item.pax} PAX
-                        {item.habitacion ? ` · Hab ${item.habitacion}` : ""}
-                      </p>
-                    ))}
+              {detectedCancelled.length > 0 && (() => {
+                const isApplied = Number(totals.cancelaciones) === detectedCancelled.length;
+                return (
+                  <div className="mt-1.5 max-w-[340px]">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReport((prev) => ({
+                            ...prev,
+                            cargos_extra: {
+                              ...prev.cargos_extra,
+                              cancelaciones: detectedCancelled.length,
+                            },
+                          }));
+                          onNotify("info", `Se aplicaron ${detectedCancelled.length} cancelaciones en Caja.`);
+                        }}
+                        className={`cursor-pointer rounded-full border px-2.5 py-1 text-[10px] font-semibold transition-colors ${
+                          isApplied
+                            ? "border-emerald-600 bg-emerald-600 text-white"
+                            : "border-rose-300 bg-white text-rose-700 hover:bg-rose-100"
+                        }`}
+                      >
+                        {isApplied
+                          ? `\u2713 Aplicado: ${detectedCancelled.length} mesas`
+                          : `Aplicar ${detectedCancelled.length} bajas (${detectedCancelled.reduce((sum, item) => sum + (Number(item.pax) || 0), 0)} PAX)`}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDismissDetectedCancelled()}
+                        className="cursor-pointer rounded-full border border-slate-300 bg-white px-2 py-1 text-[10px] font-semibold text-slate-600 hover:bg-slate-100"
+                      >
+                        Descartar
+                      </button>
+                    </div>
+                    <div className="mt-1.5 space-y-0.5 text-[10px] text-rose-700">
+                      {detectedCancelled.slice(0, 6).map((item) => {
+                        const cleanLabel = resolveCleanTicketSurname(
+                          `${item.nombre ?? ""} ${item.apellido ?? ""}`.trim()
+                        );
+                        return (
+                          <p key={item.id}>
+                            {cleanLabel} &middot; {item.hora || "&mdash;"} &middot; {item.pax} PAX
+                            {item.habitacion ? ` \u00b7 Hab ${item.habitacion}` : ""}
+                          </p>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
             </div>
             <input
               type="number"

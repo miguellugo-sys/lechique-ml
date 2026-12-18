@@ -32,6 +32,7 @@ import {
   X,
 } from "lucide-react";
 import { EditorialFooter } from "@/components/editorial-footer";
+import { resolveCleanTicketSurname } from "@/lib/printTickets";
 import {
   buildDeterministicReservationId,
   cleanWaiterValue,
@@ -151,9 +152,43 @@ function findExistingReservation(
   existing: ShiftComanda[]
 ): ShiftComanda | undefined {
   const incomingName = normalizeReservationName(incoming.huesped);
+  const incomingSurname = normalizeReservationName(
+    resolveCleanTicketSurname(incoming.huesped)
+  );
+  const incomingRoom = (incoming.habitacion ?? "").trim().toLowerCase();
+  const incomingTable = (incoming.mesa ?? "").trim().toLowerCase();
+  const toMins = (h?: string | null) => {
+    const m = (h ?? "").match(/^(\d{1,2}):(\d{2})/);
+    return m ? Number(m[1]) * 60 + Number(m[2]) : -999;
+  };
+  const inMins = toMins(incoming.hora);
+
   return existing.find((item) => {
     const existingName = normalizeReservationName(item.huesped);
-    if (existingName === incomingName) return true;
+    if (existingName && existingName === incomingName) return true;
+
+    const exRoom = (item.habitacion ?? "").trim().toLowerCase();
+    if (incomingRoom && exRoom && incomingRoom === exRoom && Math.abs(inMins - toMins(item.hora)) <= 60) {
+      return true;
+    }
+
+    const existingSurname = normalizeReservationName(
+      resolveCleanTicketSurname(item.huesped)
+    );
+    if (
+      incomingSurname &&
+      incomingSurname.length >= 3 &&
+      incomingSurname === existingSurname
+    ) {
+      const sameSlot = Math.abs(inMins - toMins(item.hora)) <= 45;
+      const exTable = (item.mesa ?? "").trim().toLowerCase();
+      const sameTable =
+        incomingTable &&
+        exTable &&
+        !["s/m", "s/n", "sn"].includes(incomingTable) &&
+        incomingTable === exTable;
+      if (sameSlot || sameTable) return true;
+    }
     return false;
   });
 }

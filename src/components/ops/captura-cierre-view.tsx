@@ -25,6 +25,7 @@ import {
   type NormalizedClosure,
 } from "@/lib/closureNormalizer";
 import { compressEvidenceImage } from "@/lib/imageCompression";
+import { resolveCleanTicketSurname } from "@/lib/printTickets";
 import { fetchWarehouseClosureCost, warehouseCostBudget, type WarehouseClosureCost } from "@/lib/warehouseClosureCost";
 import { summarizeTableTimings, type TableTimingsSummary } from "@/lib/tableTimings";
 import { useTableTimers, type TableTimer } from "@/components/ops/table-timers";
@@ -611,6 +612,21 @@ export function CapturaCierreView({
     const ticketPromedio = pax > 0 ? ventaTotal / pax : 0;
     return { alimentosNeto, bebidasNeto, ventaTotal, ticketPromedio };
   }, [closure, privadoExtra, totalGeneralOverride]);
+
+  async function handleDismissDetectedCancelled() {
+    const targetDate = closure.fecha;
+    setDetectedCancelled([]);
+    try {
+      localStorage.removeItem(`lechique_cancelled_comandas_${targetDate}`);
+    } catch {
+      // Ignorar
+    }
+    await supabase
+      .from("shift_comandas")
+      .update({ cancelled_comandas: [] })
+      .or(`fecha.eq.${targetDate},service_date.eq.${targetDate}`);
+    onNotify("info", `Aviso de bajas de OpenTable descartado para ${targetDate}.`);
+  }
 
   async function handleSyncComandas() {
     let rows = comandas.filter(
@@ -1576,36 +1592,62 @@ export function CapturaCierreView({
           </div>
         ))}
 
-        {detectedCancelled.length > 0 && (
-          <div className="col-span-full rounded-xl border border-rose-200 bg-rose-50/50 p-3">
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-xs font-semibold text-rose-800">
-                ⚡ Detectadas en OpenTable: {detectedCancelled.length} mesas (
-                {detectedCancelled.reduce((sum, item) => sum + (Number(item.pax) || 0), 0)} PAX)
-              </p>
-              <button
-                type="button"
-                onClick={() =>
-                  setClosure((prev) => ({
-                    ...prev,
-                    no_shows: detectedCancelled.length,
-                  }))
-                }
-                className="rounded-full border border-rose-300 bg-white px-2.5 py-1 text-[10px] font-bold text-rose-700"
-              >
-                Aplicar
-              </button>
-            </div>
-            <div className="mt-2 grid gap-1 text-[10px] text-rose-700 sm:grid-cols-2">
-              {detectedCancelled.slice(0, 8).map((item) => (
-                <p key={item.id}>
-                  {item.apellido} · {item.hora || "—"} · {item.pax} PAX
-                  {item.habitacion ? ` · Hab ${item.habitacion}` : ""}
+        {detectedCancelled.length > 0 && (() => {
+          const isApplied = Number(closure.no_shows) === detectedCancelled.length;
+          return (
+            <div className="col-span-full rounded-xl border border-rose-200 bg-rose-50/50 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-rose-800">
+                  Bajas detectadas entre versiones del PDF OpenTable: {detectedCancelled.length} mesas (
+                  {detectedCancelled.reduce((sum, item) => sum + (Number(item.pax) || 0), 0)} PAX)
                 </p>
-              ))}
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setClosure((prev) => ({
+                        ...prev,
+                        no_shows: detectedCancelled.length,
+                      }));
+                      onNotify(
+                        "info",
+                        `Se aplicaron ${detectedCancelled.length} cancelaciones al cierre. Pulsa "Guardar Cierre Diario" para guardar en la nube.`
+                      );
+                    }}
+                    className={`cursor-pointer rounded-full border px-3 py-1 text-[10px] font-bold transition-colors ${
+                      isApplied
+                        ? "border-emerald-600 bg-emerald-600 text-white"
+                        : "border-rose-300 bg-white text-rose-700 hover:bg-rose-100"
+                    }`}
+                  >
+                    {isApplied ? `\u2713 Aplicado (${detectedCancelled.length})` : `Aplicar (${detectedCancelled.length})`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDismissDetectedCancelled()}
+                    title="Ocultar y limpiar estas bajas si no fueron cancelaciones reales"
+                    className="cursor-pointer rounded-full border border-slate-300 bg-white px-2.5 py-1 text-[10px] font-semibold text-slate-600 hover:bg-slate-100"
+                  >
+                    Descartar
+                  </button>
+                </div>
+              </div>
+              <div className="mt-2 grid gap-1 text-[10px] text-rose-700 sm:grid-cols-2">
+                {detectedCancelled.slice(0, 8).map((item) => {
+                  const cleanLabel = resolveCleanTicketSurname(
+                    `${item.nombre ?? ""} ${item.apellido ?? ""}`.trim()
+                  );
+                  return (
+                    <p key={item.id}>
+                      {cleanLabel} &middot; {item.hora || "&mdash;"} &middot; {item.pax} PAX
+                      {item.habitacion ? ` \u00b7 Hab ${item.habitacion}` : ""}
+                    </p>
+                  );
+                })}
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         <div className="space-y-1.5">
           <label className="block font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
