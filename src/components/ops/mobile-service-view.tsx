@@ -18,6 +18,7 @@ import {
   LogOut,
   Menu,
   Plus,
+  RefreshCw,
   Settings,
   Shield,
   UtensilsCrossed,
@@ -94,6 +95,8 @@ interface MobileServiceViewProps {
   ) => Promise<void>;
   onSignOut: () => Promise<void>;
   onOpenSunday?: () => void;
+  onForceSync?: () => void;
+  syncing?: boolean;
 }
 
 function addDays(isoDate: string, delta: number): string {
@@ -132,6 +135,8 @@ export function MobileServiceView({
   onAudit,
   onSignOut,
   onOpenSunday,
+  onForceSync,
+  syncing = false,
 }: MobileServiceViewProps) {
   const restrictedPax = isRestrictedPaxRole(profile.role) && moduleAccess.comandas !== "edit";
 
@@ -260,6 +265,18 @@ export function MobileServiceView({
           <div className="min-w-0 flex-1">
             <BrandLogos variant="dark" />
           </div>
+          {onForceSync && (
+            <button
+              type="button"
+              onClick={onForceSync}
+              disabled={syncing}
+              aria-label="Sincronizar ahora"
+              title="Sincronizar ahora"
+              className="touch-manipulation flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#E7E5DE] bg-white text-[#18181B] disabled:opacity-60"
+            >
+              <RefreshCw className={`h-4 w-4 ${syncing ? "animate-spin text-[#E11D48]" : ""}`} />
+            </button>
+          )}
           <OperationalRealtimeBadge state={realtimeState} />
         </div>
 

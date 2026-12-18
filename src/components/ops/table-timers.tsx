@@ -276,6 +276,25 @@ export function TableTimersProvider({
     };
   }, [fecha, refresh, supabase]);
 
+  useEffect(() => {
+    const syncTimers = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    const onForce = () => void refresh();
+    const pollId = window.setInterval(syncTimers, 10000);
+    document.addEventListener("visibilitychange", syncTimers);
+    window.addEventListener("focus", onForce);
+    window.addEventListener("online", onForce);
+    window.addEventListener("lechique:force-sync", onForce);
+    return () => {
+      window.clearInterval(pollId);
+      document.removeEventListener("visibilitychange", syncTimers);
+      window.removeEventListener("focus", onForce);
+      window.removeEventListener("online", onForce);
+      window.removeEventListener("lechique:force-sync", onForce);
+    };
+  }, [refresh]);
+
   const fallbackDirectTimerUpdate = useCallback(
     async (
       id: string,

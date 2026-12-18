@@ -169,6 +169,20 @@ export function PostresView({
   } = useTableTimers();
   const boardQueues = useRef<Record<string, BoardQueue>>({});
   const attemptedMigration = useRef(new Set<string>());
+
+  useEffect(() => {
+    const clearSettledOverrides = () => {
+      setBoardOverrides((prev) => {
+        const next: Record<string, { board: DessertBoardState; pending: boolean }> = {};
+        for (const [k, v] of Object.entries(prev)) {
+          if (v.pending) next[k] = v;
+        }
+        return Object.keys(next).length === Object.keys(prev).length ? prev : next;
+      });
+    };
+    window.addEventListener("lechique:force-sync", clearSettledOverrides);
+    return () => window.removeEventListener("lechique:force-sync", clearSettledOverrides);
+  }, []);
   const [filter, setFilter] = useState<PostresFilter>("todas");
   const [boardOverrides, setBoardOverrides] = useState<
     Record<string, { board: DessertBoardState; pending: boolean }>
@@ -325,6 +339,15 @@ export function PostresView({
       }
       queue.running = false;
       delete boardQueues.current[queueKey];
+      window.setTimeout(() => {
+        setBoardOverrides((prev) => {
+          const entry = prev[comandaId];
+          if (!entry || entry.pending) return prev;
+          const copy = { ...prev };
+          delete copy[comandaId];
+          return copy;
+        });
+      }, 2500);
     }
 
     return new Promise((resolve) => {
@@ -728,13 +751,13 @@ export function PostresView({
                     </div>
                     <div className="flex min-w-0 items-center justify-end gap-1">
                       <input
-                        aria-label={`Mesa de ${surname}`}
+                        key={`m-sm-${comanda.id}-${comanda.mesa || ""}`} aria-label={`Mesa de ${surname}`}
                         defaultValue={comanda.mesa || ""}
                         onBlur={(event) => void updateInlineField(comanda, { mesa: event.target.value.trim() })}
                         className="touch-manipulation h-9 w-[58px] min-w-0 rounded-lg border border-[#D6D3C9] bg-white px-1.5 text-base font-bold"
                       />
                       <input
-                        aria-label={`PAX de ${surname}`}
+                        key={`p-sm-${comanda.id}-${comanda.pax || 1}`} aria-label={`PAX de ${surname}`}
                         type="number"
                         inputMode="numeric"
                         min={1}
@@ -891,7 +914,7 @@ export function PostresView({
 
                     <div className="flex items-center gap-1.5">
                       <input
-                        aria-label={`Mesa de ${shortName}`}
+                        key={`m-xl-${comanda.id}-${comanda.mesa || ""}`} aria-label={`Mesa de ${shortName}`}
                         defaultValue={comanda.mesa || ""}
                         onBlur={(event) =>
                           void updateInlineField(comanda, {
@@ -901,7 +924,7 @@ export function PostresView({
                         className="min-h-11 w-[68px] rounded-md border border-[#D6D3C9] bg-white px-2 font-mono text-base font-bold text-[#18181B] focus:border-[#18181B] focus:outline-none"
                       />
                       <input
-                        aria-label={`PAX de ${shortName}`}
+                        key={`p-xl-${comanda.id}-${comanda.pax || 1}`} aria-label={`PAX de ${shortName}`}
                         type="number"
                         inputMode="numeric"
                         min={1}

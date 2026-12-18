@@ -26,6 +26,7 @@ import {
   Loader2,
   Plus,
   Printer,
+  RefreshCw,
   Trash2,
   UtensilsCrossed,
   X,
@@ -296,6 +297,9 @@ export function ComandasWorkspace({
   const [pdfDirectStage, setPdfDirectStage] = useState<
     "idle" | "analyzing" | "saving"
   >("idle");
+  const [manualSyncing, setManualSyncing] = useState(false);
+  const [realtimeRetryNonce, setRealtimeRetryNonce] = useState(0);
+  const syncInFlightRef = useRef(false);
 
   const notify = useCallback((type: "info" | "error", message: string) => {
     setFeedback({ type, message });
@@ -521,6 +525,66 @@ export function ComandasWorkspace({
   );
   const postresMenuItems = activeEventMenu && useEventMenu ? eventMenuItems : menuItems;
 
+  const syncWorkspaceNow = useCallback(
+    async (manual = false) => {
+      if (syncInFlightRef.current && !manual) return;
+      syncInFlightRef.current = true;
+      if (manual) setManualSyncing(true);
+      try {
+        window.dispatchEvent(new CustomEvent("lechique:force-sync"));
+        await Promise.allSettled([
+          fetchComandas(fecha, turno),
+          reloadMenuAndAllergies(),
+          reloadEventMenuForDate(fecha),
+        ]);
+        if (manual && typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+          const reg = await navigator.serviceWorker.getRegistration();
+          if (reg) {
+            await reg.update().catch(() => {});
+            if (reg.waiting) {
+              reg.waiting.postMessage({ type: "SKIP_WAITING" });
+            }
+          }
+        }
+      } finally {
+        syncInFlightRef.current = false;
+        if (manual) {
+          window.setTimeout(() => setManualSyncing(false), 350);
+        }
+      }
+    },
+    [fecha, fetchComandas, reloadEventMenuForDate, reloadMenuAndAllergies, turno]
+  );
+
+  useEffect(() => {
+    const onWake = () => {
+      if (document.visibilityState === "visible") {
+        void syncWorkspaceNow(false);
+        setRealtimeRetryNonce((n) => n + 1);
+      }
+    };
+    const onFocusOrOnline = () => {
+      void syncWorkspaceNow(false);
+    };
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void syncWorkspaceNow(false);
+      }
+    }, 10000);
+
+    document.addEventListener("visibilitychange", onWake);
+    window.addEventListener("focus", onFocusOrOnline);
+    window.addEventListener("online", onFocusOrOnline);
+    window.addEventListener("pageshow", onFocusOrOnline);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", onWake);
+      window.removeEventListener("focus", onFocusOrOnline);
+      window.removeEventListener("online", onFocusOrOnline);
+      window.removeEventListener("pageshow", onFocusOrOnline);
+    };
+  }, [syncWorkspaceNow]);
+
   function handleFechaChange(nextFecha: string) {
     const safeFecha =
       restrictedPax && nextFecha < initialDate ? initialDate : nextFecha;
@@ -567,7 +631,7 @@ export function ComandasWorkspace({
       });
 
     const dbChannel = supabase
-      .channel("lechique-ops:shift-comandas-db")
+      .channel(`lechique-ops:shift-comandas-db:${realtimeRetryNonce}`)
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "shift_comandas" },
@@ -613,6 +677,7 @@ export function ComandasWorkspace({
     profile.role,
     reloadEventMenuForDate,
     reloadMenuAndAllergies,
+    realtimeRetryNonce,
     supabase,
     fetchComandas,
   ]);
@@ -1711,6 +1776,8 @@ export function ComandasWorkspace({
         onNotify={notify}
         onAudit={recordAudit}
         onSignOut={handleSignOut}
+        onForceSync={() => void syncWorkspaceNow(true)}
+        syncing={manualSyncing}
         onOpenSunday={isSunday ? () => setDismissedSundayDate(null) : undefined}
       />}
 
@@ -1788,6 +1855,17 @@ export function ComandasWorkspace({
 
             {/* Derecha: Botón principal Rojo Michelin + Reserva + Imprimir */}
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void syncWorkspaceNow(true)}
+                disabled={manualSyncing}
+                title="Sincronizar turno y pantalla ahora"
+                aria-label="Sincronizar ahora"
+                className="rounded-full border border-slate-200 bg-white text-slate-700 px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider hover:bg-slate-50 transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${manualSyncing ? "animate-spin text-[#E11D48]" : ""}`} />
+                <span className="hidden lg:inline">{manualSyncing ? "Sincronizando" : "Actualizar"}</span>
+              </button>
               {!assistantVisible && <button type="button" onClick={() => { setAssistantVisible(true); setAssistantOpen(true); }}
                 className="min-h-11 rounded-full border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 touch-manipulation">Bot</button>}
               {fullAccess && (
