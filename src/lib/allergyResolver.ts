@@ -90,15 +90,21 @@ const CELEBRATION_ADMIN_NOISE_REGEX =
  * Filtra basura administrativa y marcadores vacíos ("Celebran: NA", "Ninguna", "LP. AUT",
  * "Waiver ok", "MDC 25%", "Hab ...", "Huésped Xcaret", "Confirmado") del campo de celebraciones.
  */
+const NEGATIVE_CELEBRATION_REGEX =
+  /\b(no\s+celebr\w*|sin\s+celebr\w*|ningun[ao]?\s+(?:celebr\w*|festej\w*|evento\w*)|nada\s+en\s+especial|no\s+festej\w*|sin\s+festej\w*|sin\s+pastel|no\s+cake|nothing\s+special|not\s+celebrating|no\s+special\s+occasion|none|n\/?a)\b/i;
+
+const POSITIVE_CELEBRATION_REGEX =
+  /\b(luna\s+de\s+miel|honeymoon|honey\s*moon|cumplea[n\u00f1]os|cumple\b|birthday|b-?day|\bhbd\b|aniversario|anniversary|compromiso|pedida(?:\s+de\s+mano)?|engagement|proposal|graduaci[o\u00f3]n|graduation|babymoon|baby\s*moon|baby\s*shower|boda|bodas|wedding|matrimonio|reci[e\u00e9]n\s+casados|just\s+married|jubilaci[o\u00f3]n|retirement|despedida|quincea[n\u00f1]os|xv\s+a[n\u00f1]os|festej[oa]\w*)\b/i;
+
 export function sanitizeCelebrationText(text?: string | null): string {
   if (!text || typeof text !== "string") return "";
 
-  const segments = text
-    .split(/[·|;\n]+|\/\/|\/|,/)
+  const segments = repairPdfLigatures(text)
+    .split(/[\u00b7|;\n]+|\/\/|\/|,/)
     .map((s) =>
       s
         .replace(
-          /^(?:celebraci[oó]n(?:es)?|celebran|eventos?\s+especiales|solicitudes\s+del\s+cliente|occasion)\s*[:.-]?\s*/i,
+          /^(?:celebraci[o\u00f3]n(?:es)?|celebran|eventos?\s+especiales|solicitudes\s+del\s+cliente|relaci[o\u00f3]n\s+especial|occasion)\s*[:.-]?\s*/i,
           ""
         )
         .trim()
@@ -111,18 +117,22 @@ export function sanitizeCelebrationText(text?: string | null): string {
       .toLowerCase()
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "")
-      .replace(/^[.:-]+|[.:-]+$/g, "")
+      .replace(/^[.:*-]+|[.:*-]+$/g, "")
       .trim();
 
     if (!norm) continue;
     if (
-      /^(na|n\/a|no|ok|ninguna|ninguno|none|nil|sin\s+celebracion(?:es)?|no\s+menciona[n]?|no\s+aplica)$/i.test(
+      /^(na|n\/a|no|si|ok|ninguna|ninguno|none|nil|sin\s+celebracion(?:es)?|no\s+menciona[n]?|no\s+aplica|primera\s+visita|first\s+time|first\s+visit|vip|repetidor(?:es)?|cliente\s+frecuente)$/i.test(
         norm
       )
     ) {
       continue;
     }
+    if (NEGATIVE_CELEBRATION_REGEX.test(norm)) continue;
     if (CELEBRATION_ADMIN_NOISE_REGEX.test(norm)) continue;
+    if (!POSITIVE_CELEBRATION_REGEX.test(seg) && !POSITIVE_CELEBRATION_REGEX.test(norm)) {
+      continue;
+    }
 
     if (!kept.some((prev) => prev.toLowerCase() === seg.toLowerCase())) {
       kept.push(seg);

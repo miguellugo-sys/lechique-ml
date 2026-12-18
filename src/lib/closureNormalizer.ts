@@ -718,10 +718,7 @@ export function normalizeComandaItem(
   );
   const celebracionesVal = sanitizeCelebrationText(rawCelebracionesVal) || null;
   const detectedCeleb = Boolean(celebracionesVal && celebracionesVal.trim().length > 0);
-  const effectiveHasCeleb =
-    typeof rawDessertBoard?.has_celebration === "boolean"
-      ? rawDessertBoard.has_celebration
-      : detectedCeleb;
+  const effectiveHasCeleb = detectedCeleb;
   const dessertBoard = rawDessertBoard
     ? sanitizeOfficialDessertBoard(rawDessertBoard, effectiveHasCeleb, {
         comandaId: deterministicId,
@@ -908,10 +905,7 @@ export function unpackShiftComandasRows(
           const detectedCeleb = Boolean(
             item.celebraciones && item.celebraciones.trim().length > 0
           );
-          const hasCeleb =
-            typeof rawAgg.has_celebration === "boolean"
-              ? rawAgg.has_celebration
-              : detectedCeleb;
+          const hasCeleb = detectedCeleb;
           item.dessert_board = sanitizeOfficialDessertBoard(rawAgg, hasCeleb, {
             comandaId: item.id,
             defaultServerName: item.mesero,

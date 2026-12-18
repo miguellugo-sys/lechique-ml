@@ -254,10 +254,7 @@ export function PostresView({
         try {
           for (let attempt = 0; attempt < 3; attempt++) {
             const rawNextBoard = operation.change(queue.base);
-            const effectiveHasCeleb =
-              typeof rawNextBoard.has_celebration === "boolean"
-                ? rawNextBoard.has_celebration
-                : hasCelebration;
+            const effectiveHasCeleb = hasCelebration;
             const nextBoard = sanitizeOfficialDessertBoard(
               rawNextBoard,
               effectiveHasCeleb,
@@ -581,10 +578,7 @@ export function PostresView({
 
     return byTurno.filter((c) => {
       const allergies = analyzeDessertAllergies(getComandaAllergies(c)).keywords;
-      const hasCelebration = Boolean(
-        c.celebraciones?.trim() ||
-          c.categoria?.toUpperCase().includes("VIP")
-      );
+      const hasCelebration = Boolean(c.celebraciones?.trim());
       const board = boards[c.id];
       const allServed =
         board &&
@@ -611,7 +605,7 @@ export function PostresView({
 
     for (const c of byTurno) {
       if (analyzeDessertAllergies(getComandaAllergies(c)).keywords.length > 0) alergias++;
-      if (c.celebraciones?.trim() || c.categoria?.toUpperCase().includes("VIP")) {
+      if (c.celebraciones?.trim()) {
         celebraciones++;
       }
       const board = boards[c.id];

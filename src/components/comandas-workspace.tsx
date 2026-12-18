@@ -60,6 +60,7 @@ import {
   resolveDishChangesForReservation,
   sanitizeAllergyList,
   sanitizeAllergyText,
+  sanitizeCelebrationText,
   withAsteriskPrefix,
 } from "@/lib/allergyResolver";
 import { sanitizeOfficialDessertBoard } from "@/lib/dessertBoard";
@@ -703,9 +704,7 @@ export function ComandasWorkspace({
         const recordedChanges = getRecordedDessertChanges(withId, effectiveMenuItems);
         const sanitizedBoard = sanitizeOfficialDessertBoard(
           withId.dessert_board,
-          typeof withId.dessert_board?.has_celebration === "boolean"
-            ? withId.dessert_board.has_celebration
-            : hasCeleb,
+          hasCeleb,
           {
             comandaId: stableId,
             menuItems: effectiveMenuItems,
@@ -1047,9 +1046,7 @@ export function ComandasWorkspace({
         if (!c.dessert_board) continue;
         const detectedCeleb = Boolean(c.celebraciones && c.celebraciones.trim().length > 0);
         const hasCeleb =
-          typeof c.dessert_board.has_celebration === "boolean"
-            ? c.dessert_board.has_celebration
-            : detectedCeleb;
+          detectedCeleb;
         const sanitized = sanitizeOfficialDessertBoard(c.dessert_board, hasCeleb, {
           comandaId: c.id,
           menuItems: effectiveMenuItems,
@@ -1173,9 +1170,7 @@ export function ComandasWorkspace({
           target.celebraciones && target.celebraciones.trim().length > 0
         );
         const hasCeleb =
-          typeof target.dessert_board?.has_celebration === "boolean"
-            ? target.dessert_board.has_celebration
-            : detectedCeleb;
+          detectedCeleb;
         const sanitizedBoard = sanitizeOfficialDessertBoard(
           target.dessert_board,
           hasCeleb,
@@ -1409,7 +1404,7 @@ export function ComandasWorkspace({
                 }))
               : [];
 
-        const celebrations = (r.celebrations ?? "").trim();
+        const celebrations = sanitizeCelebrationText(r.celebrations ?? "");
         const roomNumber = (r.room_number ?? "").trim();
         const notesText = [
           celebrations ? `Celebración: ${celebrations}` : "",
@@ -1534,7 +1529,7 @@ export function ComandasWorkspace({
               ? incoming.mesa
               : existingMesa,
           pax: incoming.pax > 0 ? incoming.pax : existing.pax,
-          celebraciones: incoming.celebraciones || existing.celebraciones,
+          celebraciones: sanitizeCelebrationText(incoming.celebraciones) || sanitizeCelebrationText(existing.celebraciones) || null,
           notas: incoming.notas || existing.notas,
           estado: existing.estado,
           dessert_board: existing.dessert_board,
@@ -1606,9 +1601,7 @@ export function ComandasWorkspace({
           row.celebraciones && row.celebraciones.trim().length > 0
         );
         const hasCeleb =
-          typeof row.dessert_board?.has_celebration === "boolean"
-            ? row.dessert_board.has_celebration || detectedCeleb
-            : detectedCeleb;
+          detectedCeleb;
         const withId: ShiftComanda = { ...row, id: stableId };
         const cleanBoard = sanitizeOfficialDessertBoard(
           withId.dessert_board,

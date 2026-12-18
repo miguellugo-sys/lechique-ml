@@ -336,7 +336,7 @@ REGLAS ESTRICTAS DE OPENTABLE LE CHIQUE:
    - "guest_name": nombre limpio del huésped sin "Sr."/"Sra.".
    - "table_number": mesa exacta ("10", "11", "12", "14", "20", "21", "30", "40", "41", "50", "51", "52", "53", "Priv", "Chef") o "".
    - "allergies": desde "Preferencias de comida y bebida" + campo "Alergias:" de "Notas de la visita" (ignora "No mencionan", "Sin alergias", "N/A").
-   - "celebrations": desde "Eventos especiales", "Solicitudes del cliente" (Celebrating Anniversary/Birthday) y campo "Celebración:" (ignora "ninguna", "No mencionan").
+   - "celebrations": SOLO si esa misma fila festeja realmente Cumpleanos, Aniversario, Luna de miel, Compromiso, Boda o Graduacion (NUNCA pongas VIP, Primera visita, Blue Diamond ni copies de otra mesa; si no celebra nada pon ""). Lee desde "Eventos especiales", "Solicitudes del cliente" y "Celebración:" (ignora "ninguna", "No mencionan").
    - "category": "CASA DE LA PLAYA" si dice CDLP/Casa de la Playa, "EXTERNO" si Habitación dice externos, "PREFERENTE" si dice MDC 25%, o "HUÉSPED XCARET".
    - "discount_percent": 25 si dice "MDC 25%", o 0.
    - "room_number": número de habitación (ej. "5603", "2422", "externos") o "".
@@ -475,31 +475,61 @@ ${cleanedTextPromptSection}`;
         (geminiReservations.length === 0 ||
           deterministicActive.length >= geminiValidReservations.length));
 
-    const findDetMatch = (gName: string, table: string) => {
-      const normG = normalizeText(cleanGuestName(gName));
-      const normT = table.trim().toLowerCase();
-      return deterministicActive.find((d) => {
-        const dG = normalizeText(d.guest_name);
-        const dT = d.table_number.trim().toLowerCase();
-        return (
-          (normG && dG && (dG.includes(normG) || normG.includes(dG))) ||
-          (normT && dT && normT === dT)
-        );
-      });
+    const isSameGuestAndSlot = (
+      nameA: string,
+      timeA: string,
+      tableA: string,
+      nameB: string,
+      timeB: string,
+      tableB: string
+    ): boolean => {
+      const cleanA = normalizeText(cleanGuestName(nameA)).replace(/[^a-z0-9\s]/g, " ").trim();
+      const cleanB = normalizeText(cleanGuestName(nameB)).replace(/[^a-z0-9\s]/g, " ").trim();
+      if (!cleanA || !cleanB) return false;
+
+      const tA = normalizeTime24(timeA);
+      const tB = normalizeTime24(timeB);
+      const [hA, mA] = tA.split(":").map(Number);
+      const [hB, mB] = tB.split(":").map(Number);
+      const minsDiff = Math.abs((hA * 60 + mA) - (hB * 60 + mB));
+      if (minsDiff > 45) return false;
+
+      const tbA = tableA.trim().toLowerCase();
+      const tbB = tableB.trim().toLowerCase();
+      if (tbA && tbB && tbA !== "s/m" && tbB !== "s/m" && tbA !== "s/n" && tbB !== "s/n" && tbA !== tbB) {
+        return false;
+      }
+
+      if (cleanA === cleanB) return true;
+      const wordsA = cleanA.split(/\s+/).filter((w) => w.length >= 3);
+      const wordsB = cleanB.split(/\s+/).filter((w) => w.length >= 3);
+      if (wordsA.length === 0 || wordsB.length === 0) return false;
+      const lastA = wordsA[wordsA.length - 1];
+      const lastB = wordsB[wordsB.length - 1];
+      if (lastA === lastB && lastA.length >= 4) {
+        if (wordsA.length === 1 || wordsB.length === 1 || wordsA[0] === wordsB[0]) {
+          return true;
+        }
+      }
+      return false;
     };
 
-    const findGeminiMatch = (det: DeterministicOpenTableReservation) => {
-      const dG = normalizeText(det.guest_name);
-      const dT = det.table_number.trim().toLowerCase();
-      return geminiReservations.find((g) => {
-        const gG = normalizeText(cleanGuestName(g.guest_name ?? ""));
-        const gT = (g.table_number ?? "").trim().toLowerCase();
-        return (
-          (dG && gG && (dG.includes(gG) || gG.includes(dG))) ||
-          (dT && gT && dT === gT)
-        );
-      });
-    };
+    const findDetMatch = (gName: string, gTime: string, table: string) =>
+      deterministicActive.find((d) =>
+        isSameGuestAndSlot(gName, gTime, table, d.guest_name, d.reservation_time, d.table_number)
+      );
+
+    const findGeminiMatch = (det: DeterministicOpenTableReservation) =>
+      geminiReservations.find((g) =>
+        isSameGuestAndSlot(
+          det.guest_name,
+          det.reservation_time,
+          det.table_number,
+          g.guest_name ?? "",
+          g.reservation_time ?? "",
+          g.table_number ?? ""
+        )
+      );
 
     const mergedFromSource: MergedOpenTableReservation[] = useDeterministicSpine
       ? deterministicActive.map((det) => {
@@ -550,7 +580,7 @@ ${cleanedTextPromptSection}`;
             paxNum = swapped;
           }
           const gClean = cleanGuestName(gm.guest_name ?? "");
-          const det = findDetMatch(gClean, tableStr);
+          const det = findDetMatch(gClean, gm.reservation_time, tableStr);
           const resolvedTable = tableStr || det?.table_number || "";
           const resolvedRoom = (gm.room_number || det?.room_number || "").trim();
           const finalPax =
