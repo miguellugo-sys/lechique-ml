@@ -669,8 +669,8 @@ export function DashboardHistoricoView({
         <h2 className="font-semibold">Resumen de Tiempos</h2>
         <p className="mt-1 text-xl font-bold">Total: {formatTableDuration(averageTableMinutes)}</p>
         <div className="mt-2 grid gap-2 text-sm sm:grid-cols-3">
-          <p>Mezcal → Mandarina: <strong>{averageSegments.mezcal_to_mandarina_seconds === null ? "—" : formatElapsed(averageSegments.mezcal_to_mandarina_seconds)}</strong></p>
-          <p>Mandarina → Postres: <strong>{averageSegments.mandarina_to_postres_seconds === null ? "—" : formatElapsed(averageSegments.mandarina_to_postres_seconds)}</strong></p>
+          <p>Mezcal &rarr; Entrantes: <strong>{averageSegments.mezcal_to_mandarina_seconds === null ? "—" : formatElapsed(averageSegments.mezcal_to_mandarina_seconds)}</strong></p>
+          <p>Entrantes &rarr; Postres: <strong>{averageSegments.mandarina_to_postres_seconds === null ? "—" : formatElapsed(averageSegments.mandarina_to_postres_seconds)}</strong></p>
           <p>Postres → Bombones &amp; Ocultos: <strong>{averageSegments.postres_to_bombones_seconds === null ? "—" : formatElapsed(averageSegments.postres_to_bombones_seconds)}</strong></p>
         </div>
         {timingHistory.map(({ fecha, summary }, index) => <details key={`${fecha}-${index}`} className="mt-2">

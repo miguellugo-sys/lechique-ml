@@ -13,8 +13,8 @@ export function TableTimingsSummaryView({ summary, showDetails = true }: { summa
       {showDetails && <p>Más larga: <strong>{summary.longest ? `${summary.longest.mesa} · ${formatTableDuration(summary.longest.total_minutes)}` : "—"}</strong></p>}
     </div>
     {showDetails && <div className="grid gap-2 text-sm sm:grid-cols-3">
-      <p>Mezcal → Mandarina: <strong>{summary.segment_averages.mezcal_to_mandarina_seconds === null ? "—" : formatElapsed(summary.segment_averages.mezcal_to_mandarina_seconds)}</strong></p>
-      <p>Mandarina → Postres: <strong>{summary.segment_averages.mandarina_to_postres_seconds === null ? "—" : formatElapsed(summary.segment_averages.mandarina_to_postres_seconds)}</strong></p>
+      <p>Mezcal &rarr; Entrantes: <strong>{summary.segment_averages.mezcal_to_mandarina_seconds === null ? "—" : formatElapsed(summary.segment_averages.mezcal_to_mandarina_seconds)}</strong></p>
+      <p>Entrantes &rarr; Postres: <strong>{summary.segment_averages.mandarina_to_postres_seconds === null ? "—" : formatElapsed(summary.segment_averages.mandarina_to_postres_seconds)}</strong></p>
       <p>Postres → Bombones &amp; Ocultos: <strong>{summary.segment_averages.postres_to_bombones_seconds === null ? "—" : formatElapsed(summary.segment_averages.postres_to_bombones_seconds)}</strong></p>
     </div>}
     {summary.rows.length === 0 && <p className="text-sm text-[#71717A]">Sin mesas registradas.</p>}

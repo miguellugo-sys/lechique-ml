@@ -685,9 +685,12 @@ export function MenuProgress({
   const ordered = menuItems
     .filter((item) => item.activo)
     .sort((a, b) => a.orden - b.orden);
-  const start = ordered.findIndex((item) =>
-    item.platillo.toLocaleLowerCase("es").includes("mandarina")
+  const entranteIdx = ordered.findIndex(
+    (item) =>
+      (item.seccion ?? "").toLocaleLowerCase("es").includes("entrant") ||
+      Math.round(Number(item.orden)) === 9
   );
+  const start = entranteIdx >= 0 ? entranteIdx : ordered.length > 0 ? 0 : -1;
   const dessertIds = new Set(getMenuDesserts(ordered).map((item) => item.id));
   const dessertStart = ordered.findIndex(
     (item, index) => index > start && dessertIds.has(item.id)
@@ -726,11 +729,11 @@ export function MenuProgress({
       </summary>
       {start < 0 ? (
         <p role="alert" className="text-amber-800">
-          Mandarina no está configurada en el menú activo.
+          No hay tiempos activos configurados en el men&uacute;.
         </p>
       ) : (
         <div className="flex flex-wrap gap-1">
-          {remaining.map((item, index) => {
+          {remaining.map((item) => {
             const marked = Boolean(timer?.menu_progress?.[item.id]);
             return (
               <button
@@ -742,8 +745,7 @@ export function MenuProgress({
                   marked ||
                   !canEdit ||
                   readOnly ||
-                  !running ||
-                  (index > 0 && !timer?.mandarina_at)
+                  !running
                 }
                 onClick={() => void mark(item.id)}
                 className={`min-h-10 rounded-lg border px-2 text-left disabled:opacity-60 ${
