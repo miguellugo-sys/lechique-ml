@@ -169,7 +169,7 @@ export async function saveShiftComandasToCloud(
 
   const { data: existing, error: selectError } = await supabase
     .from("shift_comandas")
-    .select("id, dessert_board, cancelled_comandas, updated_at")
+    .select("id, dessert_board, table_timers, cancelled_comandas, updated_at")
     .or(`fecha.eq.${fecha},service_date.eq.${fecha}`)
     .maybeSingle();
 
@@ -310,6 +310,49 @@ export async function saveShiftComandasToCloud(
       }
     }
     payload.dessert_board = sanitizedAggregate;
+  }
+
+  if (
+    existing?.table_timers &&
+    typeof existing.table_timers === "object" &&
+    !Array.isArray(existing.table_timers)
+  ) {
+    const existingTimers = {
+      ...(existing.table_timers as Record<string, Record<string, unknown>>),
+    };
+    const activeRowIds = new Set(rows.map((r) => String(r.id ?? "")));
+    const orphanKeys = Object.keys(existingTimers).filter((k) => {
+      const st = existingTimers[k]?.status;
+      return (
+        !activeRowIds.has(k) &&
+        (st === "EN_CURSO" || st === "PAUSADA" || st === "FINALIZADA")
+      );
+    });
+    let migratedAnyTimer = false;
+    for (const r of rows) {
+      const rid = String(r.id ?? "");
+      if (!rid || existingTimers[rid]?.status) continue;
+      const guestTokens = String(r.huesped ?? r.guest_name ?? "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, " ")
+        .trim()
+        .split(/\s+/)
+        .filter((t) => t.length >= 4);
+      const foundOrphan = orphanKeys.find((ok) =>
+        guestTokens.some((tok) => ok.toLowerCase().includes(`_${tok}`))
+      );
+      if (foundOrphan) {
+        existingTimers[rid] = existingTimers[foundOrphan];
+        delete existingTimers[foundOrphan];
+        orphanKeys.splice(orphanKeys.indexOf(foundOrphan), 1);
+        migratedAnyTimer = true;
+      }
+    }
+    if (migratedAnyTimer) {
+      payload.table_timers = existingTimers;
+    }
   }
 
   if (existing?.id) {

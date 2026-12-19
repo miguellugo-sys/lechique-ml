@@ -149,8 +149,12 @@ function normalizeReservationName(value: string): string {
 
 function findExistingReservation(
   incoming: ShiftComanda,
-  existing: ShiftComanda[]
+  existing: ShiftComanda[],
+  excludeIds?: Set<string>
 ): ShiftComanda | undefined {
+  const pool = excludeIds
+    ? existing.filter((item) => !excludeIds.has(item.id))
+    : existing;
   const incomingName = normalizeReservationName(incoming.huesped);
   const incomingSurname = normalizeReservationName(
     resolveCleanTicketSurname(incoming.huesped)
@@ -163,34 +167,44 @@ function findExistingReservation(
   };
   const inMins = toMins(incoming.hora);
 
-  return existing.find((item) => {
+  // 1. Nombre completo normalizado o misma habitacion
+  const direct = pool.find((item) => {
     const existingName = normalizeReservationName(item.huesped);
     if (existingName && existingName === incomingName) return true;
-
     const exRoom = (item.habitacion ?? "").trim().toLowerCase();
-    if (incomingRoom && exRoom && incomingRoom === exRoom && Math.abs(inMins - toMins(item.hora)) <= 60) {
+    if (incomingRoom && exRoom && incomingRoom !== "externos" && incomingRoom === exRoom) {
       return true;
-    }
-
-    const existingSurname = normalizeReservationName(
-      resolveCleanTicketSurname(item.huesped)
-    );
-    if (
-      incomingSurname &&
-      incomingSurname.length >= 3 &&
-      incomingSurname === existingSurname
-    ) {
-      const sameSlot = Math.abs(inMins - toMins(item.hora)) <= 45;
-      const exTable = (item.mesa ?? "").trim().toLowerCase();
-      const sameTable =
-        incomingTable &&
-        exTable &&
-        !["s/m", "s/n", "sn"].includes(incomingTable) &&
-        incomingTable === exTable;
-      if (sameSlot || sameTable) return true;
     }
     return false;
   });
+  if (direct) return direct;
+
+  // 2. Mismo apellido limpio en el turno (tolera cambios de mesa S/N -> Priv y ajustes de horario de hasta 3h)
+  if (incomingSurname && incomingSurname.length >= 3) {
+    const bySurname = pool.filter(
+      (item) =>
+        normalizeReservationName(resolveCleanTicketSurname(item.huesped)) ===
+        incomingSurname
+    );
+    if (bySurname.length === 1) return bySurname[0];
+    if (bySurname.length > 1) {
+      return (
+        bySurname.find((item) => {
+          const exTable = (item.mesa ?? "").trim().toLowerCase();
+          return (
+            incomingTable &&
+            exTable &&
+            !["s/m", "s/n", "sn"].includes(incomingTable) &&
+            incomingTable === exTable
+          );
+        }) ??
+        bySurname.find((item) => Math.abs(inMins - toMins(item.hora)) <= 180) ??
+        bySurname[0]
+      );
+    }
+  }
+
+  return undefined;
 }
 
 function cancelledKey(item: Pick<CancelledComanda, "nombre" | "hora" | "habitacion">): string {
@@ -928,6 +942,7 @@ export function ComandasWorkspace({
     clearLocalComandasForDate(fecha);
     try {
       localStorage.removeItem(`lechique_cancelled_comandas_${fecha}`);
+      localStorage.removeItem(`lechique_table_timers_${fecha}`);
     } catch {
       // Ignorar errores de storage
     }
@@ -1530,7 +1545,7 @@ export function ComandasWorkspace({
       const matchedExistingIds = new Set<string>();
       const mergedRows: ShiftComanda[] = [];
       for (const incoming of importedRows) {
-        const existing = findExistingReservation(incoming, existingRows);
+        const existing = findExistingReservation(incoming, existingRows, matchedExistingIds);
         if (!existing) {
           mergedRows.push(incoming);
           continue;
@@ -1750,7 +1765,7 @@ export function ComandasWorkspace({
   const showSunday = accessLoaded && !accessError && isSunday && dismissedSundayDate !== fecha;
 
   return (
-    <TableTimersProvider fecha={fecha} profile={profile}>
+    <TableTimersProvider fecha={fecha} profile={profile} comandas={comandas}>
     {showSunday && <SundayOffDuty key={`${profile.id}:${fecha}`} profile={profile} selectedDate={fecha} onOpenStudio={() => setDismissedSundayDate(fecha)} />}
     <div className={showSunday ? "hidden" : "min-h-screen flex flex-col bg-[#F6F5F0] text-[#18181B]"}>
       {accessError && <div role="alert" className="m-4 flex flex-wrap items-center gap-3 rounded-xl bg-red-50 p-3 text-sm text-red-800">

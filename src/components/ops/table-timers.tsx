@@ -22,6 +22,7 @@ import type { MenuItem, ShiftComanda, UserProfile } from "@/types/ops";
 import { getMenuDesserts } from "@/lib/dessertBoard";
 
 const SAFETY_TIMEOUT_MS = 6000;
+const RECENT_WRITE_SHIELD_MS = 15000;
 
 export type TableTimerAction = "start" | "pause" | "resume" | "finish" | "reset";
 
@@ -64,6 +65,52 @@ interface TimerContextValue {
 
 const TimerContext = createContext<TimerContextValue | null>(null);
 
+function isStartedTimer(t?: TableTimer | null): t is TableTimer {
+  return Boolean(
+    t &&
+      (t.status === "EN_CURSO" ||
+        t.status === "PAUSADA" ||
+        t.status === "FINALIZADA")
+  );
+}
+
+function normalizeSlugTokens(guestName: string): string[] {
+  return (guestName ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter((tok) => tok.length >= 3 && !/^(sra?|srta|mr|mrs|ms|dr|dra|hab|mesa)$/.test(tok));
+}
+
+function readLocalTimers(fecha: string): Record<string, TableTimer> {
+  if (typeof window === "undefined" || !fecha) return {};
+  try {
+    const raw = window.localStorage.getItem(`lechique_table_timers_${fecha}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, TableTimer>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalTimers(fecha: string, map: Record<string, TableTimer>) {
+  if (typeof window === "undefined" || !fecha) return;
+  try {
+    window.localStorage.setItem(
+      `lechique_table_timers_${fecha}`,
+      JSON.stringify(map)
+    );
+  } catch {
+    // Ignorar errores de almacenamiento
+  }
+}
+
 function computeNextTimerFallback(
   prev: TableTimer | undefined,
   action: string,
@@ -83,7 +130,7 @@ function computeNextTimerFallback(
   const baseElapsed = Math.max(0, Number(current.elapsed_seconds) || 0);
 
   if (action === "start") {
-    if (status === "EN_CURSO") {
+    if (status === "EN_CURSO" || status === "PAUSADA" || status === "FINALIZADA") {
       return {
         ...current,
         mezcal_at: current.mezcal_at ?? current.started_at ?? nowIso,
@@ -117,7 +164,6 @@ function computeNextTimerFallback(
   }
 
   if (action === "resume") {
-    // Reanuda desde PAUSADA o reabre desde FINALIZADA (o inicia si estaba SIN_INICIAR)
     const next: TableTimer = {
       ...current,
       status: "EN_CURSO",
@@ -136,7 +182,6 @@ function computeNextTimerFallback(
     if (status === "FINALIZADA") return current;
     let totalElapsed = baseElapsed + liveDelta;
     if (status === "SIN_INICIAR" && totalElapsed === 0) {
-      // Si nunca se inició manualmente, inferir desde el primer timestamp de postre si existe
       const stamps = Object.values(current.dessert_timestamps ?? {});
       const earliestMs = stamps.reduce<number>((min, s) => {
         const w = s.working_at ? Date.parse(s.working_at) : NaN;
@@ -179,10 +224,12 @@ function computeNextTimerFallback(
 export function TableTimersProvider({
   fecha,
   profile,
+  comandas = [],
   children,
 }: {
   fecha: string;
   profile: UserProfile;
+  comandas?: ShiftComanda[];
   children: ReactNode;
 }) {
   const supabase = useMemo(() => getSupabaseClient(), []);
@@ -193,6 +240,16 @@ export function TableTimersProvider({
   const [loadedDate, setLoadedDate] = useState("");
   const request = useRef(0);
   const generation = useRef(0);
+  const comandasRef = useRef<ShiftComanda[]>(comandas);
+  const recentWritesRef = useRef<
+    Record<string, { timer: TableTimer; ts: number }>
+  >({});
+  const reboundPairsRef = useRef(new Set<string>());
+
+  useEffect(() => {
+    comandasRef.current = comandas;
+  }, [comandas]);
+
   const canEdit = [
     "admin",
     "gerente_capitan",
@@ -201,7 +258,105 @@ export function TableTimersProvider({
     "pasteleria",
     "mesero",
   ].includes(profile.role);
-  const actorName = profile.nombre?.trim() || profile.email || "Operación";
+  const actorName = profile.nombre?.trim() || profile.email || "Operaci\u00f3n";
+
+  const reconcileAndMergeTimers = useCallback(
+    (
+      remoteRaw: Record<string, TableTimer>,
+      shiftHasRow: boolean
+    ): Record<string, TableTimer> => {
+      const merged: Record<string, TableTimer> = { ...remoteRaw };
+      const activeComandas = comandasRef.current.filter(
+        (c) => (c.fecha || c.service_date || fecha) === fecha
+      );
+      const activeIds = new Set(activeComandas.map((c) => c.id));
+
+      if (!shiftHasRow && activeComandas.length === 0) {
+        writeLocalTimers(fecha, {});
+        return {};
+      }
+
+      // 1. Re-vincular cronometros huerfanos (ej. cuando cambio mesa S/N -> Priv o se re-subio PDF)
+      const orphanEntries = Object.entries(merged).filter(
+        ([k, val]) => !activeIds.has(k) && isStartedTimer(val)
+      );
+
+      if (orphanEntries.length > 0) {
+        const usedOrphans = new Set<string>();
+        for (const comanda of activeComandas) {
+          if (isStartedTimer(merged[comanda.id])) continue;
+          const tokens = normalizeSlugTokens(comanda.huesped);
+          if (tokens.length === 0) continue;
+
+          const fullJoined = tokens.join("_");
+          const match = orphanEntries.find(([orphanKey]) => {
+            if (usedOrphans.has(orphanKey)) return false;
+            const lowKey = orphanKey.toLowerCase();
+            if (fullJoined.length >= 3 && lowKey.includes(`_${fullJoined}`)) {
+              return true;
+            }
+            return tokens.some(
+              (tok) => tok.length >= 4 && lowKey.includes(`_${tok}`)
+            );
+          });
+
+          if (match) {
+            const [oldKey, orphanTimer] = match;
+            usedOrphans.add(oldKey);
+            merged[comanda.id] = orphanTimer;
+            const pairKey = `${fecha}:${oldKey}->${comanda.id}`;
+            if (!reboundPairsRef.current.has(pairKey)) {
+              reboundPairsRef.current.add(pairKey);
+              void supabase
+                .rpc("rebind_table_timer", {
+                  p_fecha: fecha,
+                  p_old_id: oldKey,
+                  p_new_id: comanda.id,
+                })
+                .then(() => {});
+            }
+          }
+        }
+      }
+
+      // 2. Escudo contra lecturas atrasadas (<15s) y respaldo local si la fila del turno sigue activa
+      const nowMs = Date.now();
+      const localBackup = readLocalTimers(fecha);
+
+      for (const [id, entry] of Object.entries(recentWritesRef.current)) {
+        if (nowMs - entry.ts <= RECENT_WRITE_SHIELD_MS) {
+          if (!isStartedTimer(merged[id])) {
+            merged[id] = entry.timer;
+          }
+        } else {
+          delete recentWritesRef.current[id];
+        }
+      }
+
+      if (shiftHasRow) {
+        for (const comanda of activeComandas) {
+          if (!isStartedTimer(merged[comanda.id]) && isStartedTimer(localBackup[comanda.id])) {
+            merged[comanda.id] = localBackup[comanda.id];
+            const recoverKey = `recover:${fecha}:${comanda.id}`;
+            if (!reboundPairsRef.current.has(recoverKey) && localBackup[comanda.id].status === "EN_CURSO") {
+              reboundPairsRef.current.add(recoverKey);
+              void supabase
+                .rpc("update_table_timer", {
+                  p_fecha: fecha,
+                  p_reserva_id: comanda.id,
+                  p_action: "start",
+                })
+                .then(() => {});
+            }
+          }
+        }
+      }
+
+      writeLocalTimers(fecha, merged);
+      return merged;
+    },
+    [fecha, supabase]
+  );
 
   const refresh = useCallback(async () => {
     const requestId = ++request.current;
@@ -213,20 +368,21 @@ export function TableTimersProvider({
     try {
       const result = await supabase
         .from("shift_comandas")
-        .select("table_timers")
+        .select("id, table_timers")
         .or(`fecha.eq.${fecha},service_date.eq.${fecha}`)
-        .abortSignal(controller.signal)
-        .maybeSingle();
+        .order("updated_at", { ascending: false })
+        .limit(1)
+        .abortSignal(controller.signal);
       if (requestId !== request.current) return;
       if (result.error) {
         setError(
-          `No se pudieron consultar los cronómetros: ${result.error.message}`
+          `No se pudieron consultar los cron\u00f3metros: ${result.error.message}`
         );
         return;
       }
-      setTimers(
-        (result.data?.table_timers ?? {}) as Record<string, TableTimer>
-      );
+      const row = Array.isArray(result.data) ? result.data[0] : null;
+      const remoteMap = (row?.table_timers ?? {}) as Record<string, TableTimer>;
+      setTimers(reconcileAndMergeTimers(remoteMap, Boolean(row?.id)));
       setLoadedDate(fecha);
       setError(null);
     } catch {
@@ -234,7 +390,13 @@ export function TableTimersProvider({
     } finally {
       window.clearTimeout(timerId);
     }
-  }, [fecha, supabase]);
+  }, [fecha, reconcileAndMergeTimers, supabase]);
+
+  useEffect(() => {
+    if (loadedDate === fecha && comandas.length > 0) {
+      setTimers((prev) => reconcileAndMergeTimers(prev, true));
+    }
+  }, [comandas, fecha, loadedDate, reconcileAndMergeTimers]);
 
   useEffect(() => {
     let active = true;
@@ -260,7 +422,7 @@ export function TableTimersProvider({
           status === "CLOSED"
         ) {
           setConnectionError(
-            "No se pudo conectar la sincronización de cronómetros."
+            "No se pudo conectar la sincronizaci\u00f3n de cron\u00f3metros."
           );
         }
       });
@@ -301,17 +463,19 @@ export function TableTimersProvider({
       action: string,
       signal: AbortSignal
     ): Promise<TableTimer> => {
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const { data: row, error: readErr } = await supabase
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const { data: rows, error: readErr } = await supabase
           .from("shift_comandas")
           .select("id, table_timers, updated_at")
           .or(`fecha.eq.${fecha},service_date.eq.${fecha}`)
-          .abortSignal(signal)
-          .maybeSingle();
+          .order("updated_at", { ascending: false })
+          .limit(1)
+          .abortSignal(signal);
 
         if (readErr) throw new Error(readErr.message);
+        const row = Array.isArray(rows) ? rows[0] : null;
         if (!row?.id) {
-          throw new Error("No se encontró el turno activo para esta mesa.");
+          throw new Error("No se encontr\u00f3 el turno activo para esta mesa.");
         }
 
         const nowIso = new Date(
@@ -332,7 +496,7 @@ export function TableTimersProvider({
           nowIso,
           actorName
         );
-        const nextMap = {
+        const nextMap: Record<string, TableTimer> = {
           ...existingMap,
           [id]: nextTimer,
         };
@@ -358,7 +522,7 @@ export function TableTimersProvider({
         if (updated?.id) return nextTimer;
       }
       throw new Error(
-        "El turno cambió simultáneamente. Intenta de nuevo en un instante."
+        "El turno cambi\u00f3 simult\u00e1neamente. Intenta de nuevo en un instante."
       );
     },
     [actorName, fecha, supabase]
@@ -368,7 +532,7 @@ export function TableTimersProvider({
     async (id: string, action: TableTimerAction | string) => {
       const cleanId = (id ?? "").trim();
       if (!cleanId) {
-        throw new Error("La reserva no tiene un identificador válido.");
+        throw new Error("La reserva no tiene un identificador v\u00e1lido.");
       }
       const currentGeneration = generation.current;
       const controller = new AbortController();
@@ -400,12 +564,11 @@ export function TableTimersProvider({
         } else if (
           action === "start" &&
           writeError?.message &&
-          /ya tiene un cron[oó]metro/i.test(writeError.message)
+          /ya tiene un cron[o\u00f3]metro/i.test(writeError.message)
         ) {
           await refresh();
           return;
         } else {
-          // Respaldo directo sobre shift_comandas.table_timers (garantiza pause, finish y reabrir aún sin migración SQL nueva)
           resolvedTimer = await fallbackDirectTimerUpdate(
             cleanId,
             action,
@@ -414,10 +577,17 @@ export function TableTimersProvider({
         }
 
         if (currentGeneration !== generation.current) return;
+        recentWritesRef.current[cleanId] = {
+          timer: resolvedTimer,
+          ts: Date.now(),
+        };
         request.current += 1;
-        setTimers((current) => ({ ...current, [cleanId]: resolvedTimer }));
+        setTimers((current) => {
+          const next = { ...current, [cleanId]: resolvedTimer };
+          writeLocalTimers(fecha, next);
+          return next;
+        });
         setError(null);
-        void refresh();
       } catch (err) {
         if (controller.signal.aborted) {
           throw new Error(
@@ -426,7 +596,7 @@ export function TableTimersProvider({
         }
         throw err instanceof Error
           ? err
-          : new Error("No se pudo actualizar el cronómetro de la mesa.");
+          : new Error("No se pudo actualizar el cron\u00f3metro de la mesa.");
       } finally {
         window.clearTimeout(timeoutId);
       }
@@ -454,9 +624,14 @@ export function TableTimersProvider({
           throw new Error(writeError.message);
         }
         if (currentGeneration !== generation.current) return;
+        const resolved = data as TableTimer;
+        recentWritesRef.current[id] = { timer: resolved, ts: Date.now() };
         request.current += 1;
-        setTimers((current) => ({ ...current, [id]: data as TableTimer }));
-        void refresh();
+        setTimers((current) => {
+          const next = { ...current, [id]: resolved };
+          writeLocalTimers(fecha, next);
+          return next;
+        });
       } catch (err) {
         if (controller.signal.aborted) {
           throw new Error("Tiempo de espera agotado (6s) al marcar el tiempo.");
@@ -466,7 +641,7 @@ export function TableTimersProvider({
         window.clearTimeout(timeoutId);
       }
     },
-    [fecha, refresh, supabase]
+    [fecha, supabase]
   );
 
   const value = useMemo(
@@ -478,7 +653,7 @@ export function TableTimersProvider({
       error:
         error ??
         connectionError ??
-        (loadedDate === fecha ? null : "Cargando cronómetros..."),
+        (loadedDate === fecha ? null : "Cargando cron\u00f3metros..."),
       update,
       markCourse,
       refresh,
@@ -503,7 +678,7 @@ export function TableTimersProvider({
 
 export function useTableTimers() {
   const value = useContext(TimerContext);
-  if (!value) throw new Error("Falta el proveedor de cronómetros.");
+  if (!value) throw new Error("Falta el proveedor de cron\u00f3metros.");
   return value;
 }
 
@@ -545,7 +720,7 @@ export function TableTimerControls({
     if (busy) return;
     if (
       action === "reset" &&
-      !window.confirm("¿Reiniciar el cronómetro de esta mesa?")
+      !window.confirm("\u00bfReiniciar el cron\u00f3metro de esta mesa?")
     ) {
       return;
     }
@@ -561,7 +736,7 @@ export function TableTimerControls({
       setWriteError(
         err instanceof Error
           ? err.message
-          : "No se pudo guardar el cronómetro."
+          : "No se pudo guardar el cron\u00f3metro."
       );
     } finally {
       window.clearTimeout(safetyReset);
@@ -585,7 +760,8 @@ export function TableTimerControls({
         <span className="text-xs text-[#71717A]">Sin iniciar</span>
       ) : status === "FINALIZADA" ? (
         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700">
-          ✓ Finalizada · {Math.floor(totalMinutes / 60)}h {totalMinutes % 60}m
+          {"\u2713 Finalizada \u00b7 "}
+          {Math.floor(totalMinutes / 60)}h {totalMinutes % 60}m
         </span>
       ) : (
         <span
@@ -599,14 +775,15 @@ export function TableTimerControls({
                   : "bg-emerald-50 text-emerald-800"
           }`}
         >
-          ⏱ {clock}
+          {"\u23F1 "}
+          {clock}
           {status === "PAUSADA"
-            ? " · Pausada"
+            ? " \u00b7 Pausada"
             : tone === "delayed"
-              ? " · Demorado"
+              ? " \u00b7 Demorado"
               : tone === "attention"
-                ? " · Atención"
-                : " · Normal"}
+                ? " \u00b7 Atenci\u00f3n"
+                : " \u00b7 Normal"}
         </span>
       )}
       {canEdit && !readOnly && status === "SIN_INICIAR" && (
@@ -616,7 +793,7 @@ export function TableTimerControls({
           className={`${button} min-h-10 bg-[#E11D48] text-white border-[#E11D48]`}
           onClick={() => void act("start")}
         >
-          ▶ Iniciar Mesa · Mezcal
+          {"\u25B6 Iniciar Mesa \u00b7 Mezcal"}
         </button>
       )}
       {canEdit && !readOnly && status === "EN_CURSO" && (
@@ -635,7 +812,7 @@ export function TableTimerControls({
             className={`${button} border-emerald-300 bg-emerald-50 text-emerald-800`}
             onClick={() => void act("finish")}
           >
-            ✓ Finalizar
+            {"\u2713 Finalizar"}
           </button>
         </>
       )}
@@ -655,7 +832,7 @@ export function TableTimerControls({
             className={`${button} border-emerald-300 bg-emerald-50 text-emerald-800`}
             onClick={() => void act("finish")}
           >
-            ✓ Finalizar
+            {"\u2713 Finalizar"}
           </button>
         </>
       )}
@@ -666,7 +843,7 @@ export function TableTimerControls({
           className={button}
           onClick={() => void act("resume")}
         >
-          ↺ Reabrir
+          {"\u21BA Reabrir"}
         </button>
       )}
       {canEdit && !readOnly && status !== "SIN_INICIAR" && (
@@ -743,12 +920,12 @@ export function MenuProgress({
   return (
     <details className="mt-2 text-xs">
       <summary className="min-h-10 cursor-pointer py-2 font-semibold">
-        Menú restante · {Object.keys(timer?.menu_progress ?? {}).length}/
-        {remaining.length}
+        {"Men\u00fa restante \u00b7 "}
+        {Object.keys(timer?.menu_progress ?? {}).length}/{remaining.length}
       </summary>
       {start < 0 ? (
         <p role="alert" className="text-amber-800">
-          No hay tiempos activos configurados en el men&uacute;.
+          {"No hay tiempos activos configurados en el men\u00fa."}
         </p>
       ) : (
         <div className="flex flex-wrap gap-1">
@@ -773,7 +950,7 @@ export function MenuProgress({
                     : "border-[#E7E5DE]"
                 }`}
               >
-                {marked ? "✓ " : ""}
+                {marked ? "\u2713 " : ""}
                 {item.platillo}
               </button>
             );
@@ -799,7 +976,7 @@ export function ReadOnlyComandasTimers({
   return (
     <section className="mb-4 rounded-2xl border border-[#E7E5DE] bg-white p-4 print:hidden">
       <h2 className="mb-3 text-sm font-semibold text-[#18181B]">
-        Cronómetros por mesa
+        {"Cron\u00f3metros por mesa"}
       </h2>
       <div className="flex flex-wrap gap-3">
         {comandas.map((comanda) => (
@@ -808,7 +985,7 @@ export function ReadOnlyComandasTimers({
             className="rounded-xl border border-[#E7E5DE] p-3"
           >
             <p className="mb-1 text-xs font-semibold">
-              Mesa {comanda.mesa} · {comanda.huesped}
+              Mesa {comanda.mesa} {"\u00b7"} {comanda.huesped}
             </p>
             <TableTimerControls reservationId={comanda.id} />
           </div>
@@ -837,7 +1014,7 @@ export function DessertWorkIndicator({
   if (!Number.isFinite(started) || !now) {
     return (
       <span className="inline-flex items-center rounded-full bg-[#F6F5F0] px-2 py-1 text-[10px] font-medium text-[#71717A]">
-        Trabajando · sin marca
+        {"Trabajando \u00b7 sin marca"}
       </span>
     );
   }
@@ -857,13 +1034,14 @@ export function DessertWorkIndicator({
     tone === "delayed"
       ? "Demorado"
       : tone === "attention"
-        ? "Atención"
+        ? "Atenci\u00f3n"
         : "Normal";
   return (
     <span
       className={`inline-flex items-center rounded-full px-2 py-1 font-mono text-[10px] font-semibold ${toneClass}`}
     >
-      ⏱ {formatElapsed(seconds)} · {label}
+      {"\u23F1 "}
+      {formatElapsed(seconds)} {"\u00b7"} {label}
     </span>
   );
 }
