@@ -18,6 +18,7 @@ import {
   LogOut,
   Menu,
   Plus,
+  MessageSquare,
   RefreshCw,
   Settings,
   Shield,
@@ -97,6 +98,8 @@ interface MobileServiceViewProps {
   onOpenSunday?: () => void;
   onForceSync?: () => void;
   syncing?: boolean;
+  onOpenChat?: () => void;
+  chatUnreadCount?: number;
 }
 
 function addDays(isoDate: string, delta: number): string {
@@ -137,6 +140,8 @@ export function MobileServiceView({
   onOpenSunday,
   onForceSync,
   syncing = false,
+  onOpenChat,
+  chatUnreadCount = 0,
 }: MobileServiceViewProps) {
   const restrictedPax = isRestrictedPaxRole(profile.role) && moduleAccess.comandas !== "edit";
 
@@ -265,6 +270,22 @@ export function MobileServiceView({
           <div className="min-w-0 flex-1">
             <BrandLogos variant="dark" />
           </div>
+          {onOpenChat && (
+            <button
+              type="button"
+              onClick={onOpenChat}
+              aria-label="Abrir chat de servicio"
+              title="Chat de servicio en vivo"
+              className="touch-manipulation relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#E7E5DE] bg-white text-[#18181B]"
+            >
+              <MessageSquare className="h-4 w-4" />
+              {chatUnreadCount > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#E11D48] px-1 font-mono text-[9px] font-bold text-white">
+                  {chatUnreadCount > 9 ? "9+" : chatUnreadCount}
+                </span>
+              )}
+            </button>
+          )}
           {onForceSync && (
             <button
               type="button"

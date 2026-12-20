@@ -24,6 +24,7 @@ import {
   DollarSign,
   FileUp,
   Loader2,
+  MessageSquare,
   Plus,
   Printer,
   RefreshCw,
@@ -66,6 +67,7 @@ import {
 } from "@/lib/allergyResolver";
 import { sanitizeOfficialDessertBoard } from "@/lib/dessertBoard";
 import { AssistantDrawer } from "@/components/ops/assistant-drawer";
+import { ServiceChatDrawer } from "@/components/ops/service-chat-drawer";
 import { CapturaCierreView } from "@/components/ops/captura-cierre-view";
 import { ComandasDiaView } from "@/components/ops/comandas-dia-view";
 import { DashboardHistoricoView } from "@/components/ops/dashboard-historico-view";
@@ -289,6 +291,8 @@ export function ComandasWorkspace({
       .find((section) => moduleAccess[section] !== "none") ?? activeSection;
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [assistantVisible, setAssistantVisible] = useState(true);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatUnreadCount, setChatUnreadCount] = useState(0);
   const [fecha, setFecha] = useState(initialDate);
   const [dismissedSundayDate, setDismissedSundayDate] = useState<string | null>(null);
   const [turno, setTurno] = useState<Turno | "todos">("todos");
@@ -1821,6 +1825,8 @@ export function ComandasWorkspace({
         onSignOut={handleSignOut}
         onForceSync={() => void syncWorkspaceNow(true)}
         syncing={manualSyncing}
+        onOpenChat={() => setChatOpen(true)}
+        chatUnreadCount={chatUnreadCount}
         onOpenSunday={isSunday ? () => setDismissedSundayDate(null) : undefined}
       />}
 
@@ -1908,6 +1914,25 @@ export function ComandasWorkspace({
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${manualSyncing ? "animate-spin text-[#E11D48]" : ""}`} />
                 <span className="hidden lg:inline">{manualSyncing ? "Sincronizando" : "Actualizar"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setChatOpen(true)}
+                title="Abrir chat en vivo con usuarios activos"
+                aria-label="Abrir chat de servicio"
+                className="relative rounded-full border border-slate-200 bg-white text-slate-800 px-3.5 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider hover:bg-slate-50 transition-all flex items-center gap-1.5 cursor-pointer"
+              >
+                <MessageSquare className="h-3.5 w-3.5 text-slate-700" />
+                <span>Chat</span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-1.5 py-0.2 text-[9px] font-bold text-emerald-800">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  {Math.max(1, presenceUsers.length)}
+                </span>
+                {chatUnreadCount > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#E11D48] px-1 font-mono text-[9px] font-bold text-white shadow-xs">
+                    {chatUnreadCount > 9 ? "9+" : chatUnreadCount}
+                  </span>
+                )}
               </button>
               {!assistantVisible && <button type="button" onClick={() => { setAssistantVisible(true); setAssistantOpen(true); }}
                 className="min-h-11 rounded-full border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 touch-manipulation">Bot</button>}
@@ -2318,6 +2343,17 @@ export function ComandasWorkspace({
           </div>
         </div>
       )}
+
+      <ServiceChatDrawer
+        open={chatOpen && !showSunday}
+        onOpen={() => setChatOpen(true)}
+        onClose={() => setChatOpen(false)}
+        fecha={fecha}
+        profile={profile}
+        presenceUsers={presenceUsers}
+        comandas={comandas}
+        onUnreadChange={setChatUnreadCount}
+      />
 
       <AssistantDrawer
         open={assistantOpen}
