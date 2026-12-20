@@ -206,7 +206,7 @@ export function MobileServiceView({
         Boolean(c.celebraciones?.trim()) ||
         Boolean(
           c.notas &&
-            /luna de miel|aniversario|cumple|vip|celebr/i.test(c.notas)
+            /\b(luna de miel|honeymoon|aniversario|anniversary|cumplea|birthday)\b/i.test(c.notas)
         )
     ).length;
     return { mesas, pax, alergias, celebraciones };
@@ -226,7 +226,7 @@ export function MobileServiceView({
           Boolean(c.celebraciones?.trim()) ||
           Boolean(
             c.notas &&
-              /luna de miel|aniversario|cumple|vip|celebr/i.test(c.notas)
+              /\b(luna de miel|honeymoon|aniversario|anniversary|cumplea|birthday)\b/i.test(c.notas)
           )
         );
       }
@@ -256,7 +256,7 @@ export function MobileServiceView({
         className="sticky top-0 z-30 bg-[#FAF9F5]/95 backdrop-blur-xl border-b border-[#E7E5DE]"
         style={{ paddingTop: "env(safe-area-inset-top)" }}
       >
-        <div className="flex items-center justify-between gap-2 px-3 pr-16 py-2">
+        <div className="flex items-center justify-between gap-1.5 px-2.5 pr-14 py-2">
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
@@ -270,35 +270,38 @@ export function MobileServiceView({
           <div className="min-w-0 flex-1">
             <BrandLogos variant="dark" />
           </div>
-          {onOpenChat && (
-            <button
-              type="button"
-              onClick={onOpenChat}
-              aria-label="Abrir chat de servicio"
-              title="Chat de servicio en vivo"
-              className="touch-manipulation relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#E7E5DE] bg-white text-[#18181B]"
-            >
-              <MessageSquare className="h-4 w-4" />
-              {chatUnreadCount > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#E11D48] px-1 font-mono text-[9px] font-bold text-white">
-                  {chatUnreadCount > 9 ? "9+" : chatUnreadCount}
-                </span>
-              )}
-            </button>
-          )}
-          {onForceSync && (
-            <button
-              type="button"
-              onClick={onForceSync}
-              disabled={syncing}
-              aria-label="Sincronizar ahora"
-              title="Sincronizar ahora"
-              className="touch-manipulation flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#E7E5DE] bg-white text-[#18181B] disabled:opacity-60"
-            >
-              <RefreshCw className={`h-4 w-4 ${syncing ? "animate-spin text-[#E11D48]" : ""}`} />
-            </button>
-          )}
-          <OperationalRealtimeBadge state={realtimeState} />
+          <div className="flex shrink-0 items-center gap-1.5">
+            {onOpenChat && (
+              <button
+                type="button"
+                onClick={onOpenChat}
+                aria-label="Abrir chat de servicio"
+                title="Chat de servicio en vivo"
+                className="touch-manipulation relative inline-flex h-9 shrink-0 items-center gap-1 rounded-full border border-[#18181B]/15 bg-white px-2.5 text-xs font-semibold text-[#18181B] shadow-2xs"
+              >
+                <MessageSquare className="h-3.5 w-3.5 text-[#E11D48]" />
+                <span>Chat</span>
+                {chatUnreadCount > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#E11D48] px-1 font-mono text-[9px] font-bold text-white">
+                    {chatUnreadCount > 9 ? "9+" : chatUnreadCount}
+                  </span>
+                )}
+              </button>
+            )}
+            {onForceSync && (
+              <button
+                type="button"
+                onClick={onForceSync}
+                disabled={syncing}
+                aria-label="Sincronizar ahora"
+                title="Sincronizar ahora"
+                className="touch-manipulation flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#E7E5DE] bg-white text-[#18181B] disabled:opacity-60"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin text-[#E11D48]" : ""}`} />
+              </button>
+            )}
+            <OperationalRealtimeBadge state={realtimeState} compact />
+          </div>
         </div>
 
         <div className="space-y-2 px-3 pb-2">
@@ -596,7 +599,7 @@ export function MobileServiceView({
                   const celebrationText =
                     c.celebraciones?.trim() ||
                     (c.notas &&
-                    /luna de miel|aniversario|cumple|vip|celebr/i.test(c.notas)
+                    /\b(luna de miel|honeymoon|aniversario|anniversary|cumplea|birthday)\b/i.test(c.notas)
                       ? "Celebración"
                       : "");
 

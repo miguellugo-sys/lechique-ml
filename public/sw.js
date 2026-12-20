@@ -1,4 +1,4 @@
-const CACHE_NAME = "lechique-studio-v3";
+const CACHE_NAME = "lechique-studio-v4";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());
@@ -8,11 +8,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) =>
-        Promise.all(
-          keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
-        )
-      )
+      .then((keys) => Promise.all(keys.map((key) => caches.delete(key))))
       .then(() => self.clients.claim())
   );
 });
@@ -35,12 +31,12 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.protocol !== "http:" && url.protocol !== "https:") return;
 
-  const isSupabaseOrApi =
+  // Dejar que el navegador movil maneje directo HTML, RSC, API y Supabase sin cache intermedia
+  const isDynamicOrNavigation =
+    request.mode === "navigate" ||
     url.pathname.startsWith("/api/") ||
     url.hostname.includes("supabase.co") ||
-    url.hostname.includes("supabase.in");
-
-  const isNextRscOrData =
+    url.hostname.includes("supabase.in") ||
     url.searchParams.has("_rsc") ||
     request.headers.get("RSC") === "1" ||
     request.headers.get("Next-Router-Prefetch") === "1" ||
@@ -48,30 +44,14 @@ self.addEventListener("fetch", (event) => {
     url.pathname === "/sw.js" ||
     url.pathname === "/manifest.webmanifest";
 
-  if (isSupabaseOrApi) {
+  if (isDynamicOrNavigation) {
     return;
   }
 
-  if (request.mode === "navigate" || isNextRscOrData) {
-    event.respondWith(
-      fetch(request, { cache: "no-store" }).catch(async () => {
-        const cached = await caches.match(request);
-        if (cached) return cached;
-        return new Response("Sin conexion. Revisa el Wi-Fi e intenta de nuevo.", {
-          status: 503,
-          statusText: "Service Unavailable",
-          headers: { "Content-Type": "text/plain; charset=utf-8" },
-        });
-      })
-    );
-    return;
-  }
+  const isIconAsset =
+    url.origin === self.location.origin && url.pathname.startsWith("/icons/");
 
-  const isImmutableStatic =
-    url.origin === self.location.origin &&
-    (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/icons/"));
-
-  if (!isImmutableStatic) {
+  if (!isIconAsset) {
     return;
   }
 
