@@ -1,6 +1,15 @@
 "use client";
 
 import {
+  BarChart3 as AnalyticsTabIcon,
+  ClipboardList as OrdersTabIcon,
+} from "lucide-react";
+import {
+  WarehouseAnalyticsPanel,
+  WarehouseSmartAlertStrip,
+} from "@/components/ops/warehouse-analytics-view";
+
+import {
   Fragment,
   useCallback,
   useEffect,
@@ -188,7 +197,7 @@ const validDays = (value: string) =>
   Number.isSafeInteger(Number(value)) &&
   Number(value) <= 2147483647;
 
-export function WarehouseOrdersView({
+function WarehouseOrdersOperationsView({
   canEdit,
   isAdmin,
 }: {
@@ -1928,5 +1937,79 @@ export function WarehouseOrdersView({
         </>
       )}
     </section>
+  );
+}
+
+
+export function WarehouseOrdersView({
+  canEdit,
+  isAdmin = false,
+}: {
+  canEdit: boolean;
+  isAdmin?: boolean;
+}) {
+  const [sectionTab, setSectionTab] = useState<"operacion" | "analitica">(
+    "operacion"
+  );
+  const [alertCount, setAlertCount] = useState(0);
+
+  return (
+    <div className="space-y-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[#E7E5DE] bg-white px-3.5 py-2.5 shadow-2xs print:hidden">
+        <div className="inline-flex flex-wrap items-center gap-1 rounded-full border border-[#E7E5DE] bg-[#EFECE4] p-1">
+          <button
+            type="button"
+            onClick={() => setSectionTab("operacion")}
+            className={`inline-flex min-h-9 items-center gap-1.5 rounded-full px-3.5 py-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider transition-all cursor-pointer ${
+              sectionTab === "operacion"
+                ? "border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] shadow-2xs"
+                : "text-[#71717A] hover:text-[#18181B]"
+            }`}
+          >
+            <OrdersTabIcon className="h-3.5 w-3.5" />
+            <span>Pedidos &amp; Recepci&oacute;n</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSectionTab("analitica")}
+            className={`inline-flex min-h-9 items-center gap-1.5 rounded-full px-3.5 py-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider transition-all cursor-pointer ${
+              sectionTab === "analitica"
+                ? "border border-[#18181B] bg-[#18181B] text-white shadow-2xs"
+                : "text-[#71717A] hover:text-[#18181B]"
+            }`}
+          >
+            <AnalyticsTabIcon className="h-3.5 w-3.5" />
+            <span>Anal&iacute;tica &amp; Hist&oacute;rico</span>
+            {alertCount > 0 && (
+              <span className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#E11D48] px-1 font-mono text-[9px] font-bold text-white">
+                {alertCount}
+              </span>
+            )}
+          </button>
+        </div>
+        <p className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+          {sectionTab === "operacion"
+            ? "Captura SAP, punteo de llegada y control activo"
+            : "Pedido vs. Generado \u00b7 Presupuesto $1,400/PAX \u00b7 Radar de Olvidos"}
+        </p>
+      </div>
+
+      {sectionTab === "operacion" ? (
+        <>
+          <WarehouseSmartAlertStrip
+            canEdit={canEdit}
+            onOpenAnalytics={() => setSectionTab("analitica")}
+            onAlertCountChange={setAlertCount}
+          />
+          <WarehouseOrdersOperationsView canEdit={canEdit} isAdmin={isAdmin} />
+        </>
+      ) : (
+        <WarehouseAnalyticsPanel
+          canEdit={canEdit}
+          isAdmin={isAdmin}
+          onAlertCountChange={setAlertCount}
+        />
+      )}
+    </div>
   );
 }
