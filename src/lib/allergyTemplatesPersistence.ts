@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  extractAllergyTriggers,
   resolveDishChangesForReservation,
   sanitizeAllergyText,
 } from "@/lib/allergyResolver";
@@ -273,7 +274,8 @@ export function validateAllergyTemplatesBeforeSave(
 export async function saveAllergyTemplatesToSupabase(
   supabase: SupabaseClient,
   templates: AllergyTemplate[],
-  menuItems: MenuItem[] = []
+  menuItems: MenuItem[] = [],
+  options?: { pruneRemoved?: boolean }
 ): Promise<{ savedCount: number; error: string | null }> {
   if (templates.length === 0) {
     return { savedCount: 0, error: null };
@@ -303,6 +305,7 @@ export async function saveAllergyTemplatesToSupabase(
   }
 
   let savedCount = 0;
+  const keptIds = new Set<string>();
 
   for (const tpl of templates) {
     const kw = tpl.keyword.trim();
@@ -347,6 +350,7 @@ export async function saveAllergyTemplatesToSupabase(
     if (!rpcRes.error) {
       existingById.set(resolvedId, resolvedId);
       existingByNormKw.set(normKw, resolvedId);
+      keptIds.add(resolvedId);
       savedCount += 1;
       continue;
     }
@@ -389,7 +393,15 @@ export async function saveAllergyTemplatesToSupabase(
 
     existingById.set(resolvedId, resolvedId);
     existingByNormKw.set(normKw, resolvedId);
+    keptIds.add(resolvedId);
     savedCount += 1;
+  }
+
+  if (options?.pruneRemoved && keptIds.size > 0) {
+    const idsToDelete = [...existingById.keys()].filter((id) => !keptIds.has(id));
+    if (idsToDelete.length > 0) {
+      await supabase.from("allergy_templates").delete().in("id", idsToDelete);
+    }
   }
 
   return { savedCount, error: null };
@@ -436,10 +448,11 @@ export function extractNewAllergyTemplatesFromComanda(params: {
   // Índice de plantillas existentes en minúsculas sin acentos
   const existingKeys = new Set<string>();
   for (const tpl of existingTemplates) {
-    const k1 = normalizeAllergyCompareKey(tpl.keyword);
-    const k2 = normalizeAllergyCompareKey(tpl.alergia_limpia);
-    if (k1) existingKeys.add(k1);
-    if (k2) existingKeys.add(k2);
+    for (const trig of extractAllergyTriggers(tpl.keyword, tpl.alergia_limpia)) {
+      existingKeys.add(trig);
+      existingKeys.add(`sin ${trig}`);
+      existingKeys.add(`no ${trig}`);
+    }
   }
 
   const newEntries = distinctAllergies.filter(

@@ -7,23 +7,26 @@ import type {
 
 export interface BuiltinAllergyTemplate {
   keyword: string;
+  label?: string;
+  triggers?: string[];
   cambios: Record<string, string>;
 }
 
 const ADMIN_NOISE_REGEX =
-  /\b(pms\b|celebraci[oó]n\s*:|celebran\s*:|celebrations?\s*:|eventos?\s+especiales|notas\s+generales|notas\s+de\s+la\s+visita|solicitudes\s+del\s+cliente|hab(?:itaci[oó]n)?(?:\s*[:.#-]|\s+\d+|\s+extern|$)|reserv[oó]\s*:|mdc(?:\s*\d+\s*%?)?\b|bebidas?\s*:|barra\s*:|lugar\s*:|pago\b|aut\b|waiver\b|pendiente\s+waiver|waiver\s+ok|ok\s+waiver|ligas?\s+de\s+pago|excepci[oó]n\s+de\s+que\s+pague|excepcion\s+de\s+pago|lp\.?\s*aut|huesped\s+xcaret|confirmad[oa]\b|reservad[oa]\b|finalizada\b|sentad[oa]\b|sin\s+alergias|sin\s+restricciones|sin\s+cambios|no\s+menciona[n]?|ninguna\s+alergia|no\s+allergies)\b/i;
+  /\b(pms\b|celebraci[o\u00f3]n\s*:|celebran\s*:|celebrations?\s*:|eventos?\s+especiales|notas\s+generales|notas\s+de\s+la\s+visita|solicitudes\s+del\s+cliente|hab(?:itaci[o\u00f3]n)?(?:\s*[:.#-]|\s+\d+|\s+extern|$)|reserv[o\u00f3]\s*:|mdc(?:\s*\d+\s*%?)?\b|bebidas?\s*:|barra\s*:|lugar\s*:|pago\b|aut\b|waiver\b|pendiente\s+waiver|waiver\s+ok|ok\s+waiver|ligas?\s+de\s+pago|excepci[o\u00f3]n\s+de\s+que\s+pague|excepcion\s+de\s+pago|lp\.?\s*aut|huesped\s+xcaret|confirmad[oa]\b|reservad[oa]\b|finalizada\b|sentad[oa]\b|sin\s+alergias|sin\s+restricciones|sin\s+cambios|no\s+menciona[n]?|ninguna\s+alergia|no\s+allergies)\b/i;
 
-/**
- * Limpia frases de celebración ("luna de miel" / "honeymoon") y bloques administrativos
- * (PMS, Waiver, ligas de pago, N/A, SIN ALERGIAS, etc.) antes de mostrar o resolver alergias.
- * Si no queda ninguna restricción alimentaria real, devuelve "".
- */
 function repairPdfLigatures(value: string): string {
   return value
     .replace(/\uFB01/g, "fi")
     .replace(/\uFB02/g, "fl")
-    .replace(/\bcon\s*fi\s*rm([a-z\u00e1\u00e9\u00ed\u00f3\u00fa]*)/gi, "confirm$1")
-    .replace(/\b([a-z\u00e1\u00e9\u00ed\u00f3\u00fa]+)\s+(fi|fl)\s+([a-z\u00e1\u00e9\u00ed\u00f3\u00fa]+)\b/gi, "$1$2$3");
+    .replace(
+      /\bcon\s*fi\s*rm([a-z\u00e1\u00e9\u00ed\u00f3\u00fa]*)/gi,
+      "confirm$1"
+    )
+    .replace(
+      /\b([a-z\u00e1\u00e9\u00ed\u00f3\u00fa]+)\s+(fi|fl)\s+([a-z\u00e1\u00e9\u00ed\u00f3\u00fa]+)\b/gi,
+      "$1$2$3"
+    );
 }
 
 const NO_ALLERGY_PHRASE_REGEX =
@@ -32,7 +35,12 @@ const NO_ALLERGY_PHRASE_REGEX =
 export function sanitizeAllergyText(text?: string | null): string {
   if (!text || typeof text !== "string") return "";
 
+  // Unir excepciones compuestas ("no crustaceos, si pescado" -> "no crustaceos si pescado") antes de partir por comas
   const preCleaned = repairPdfLigatures(text)
+    .replace(
+      /,\s*((?:pero\s+)?(?:s[i\u00ed]\s+(?:come[n]?\s+)?[a-z\u00e1\u00e9\u00ed\u00f3\u00fa\u00f1]+|[a-z]+\s+ok\b))/gi,
+      " $1"
+    )
     .replace(/\bluna\s+de\s+miel\b/gi, " ")
     .replace(/\bhoneymoon\b/gi, " ")
     .replace(/\bcelebran\s*:\s*(?:n\/?a|ninguna?|no)\b/gi, " ")
@@ -42,14 +50,17 @@ export function sanitizeAllergyText(text?: string | null): string {
   if (!preCleaned) return "";
 
   const rawSegments = preCleaned
-    .split(/[·|;\n]+|\/\/|,/)
+    .split(/[\u00b7|;\n]+|\/\/|,/)
     .map((s) => s.trim())
     .filter(Boolean);
 
   const kept: string[] = [];
   for (const seg of rawSegments) {
     const strippedSeg = seg
-      .replace(/^(?:alergias?|preferencias(?:\s+de\s+comida(?:\s+y\s+bebida)?)?|restricciones?)\s*:\s*/i, "")
+      .replace(
+        /^(?:alergias?|preferencias(?:\s+de\s+comida(?:\s+y\s+bebida)?)?|restricciones?)\s*:\s*/i,
+        ""
+      )
       .trim();
     const normSeg = strippedSeg
       .toLowerCase()
@@ -58,7 +69,12 @@ export function sanitizeAllergyText(text?: string | null): string {
       .trim();
 
     if (!normSeg) continue;
-    if (ADMIN_NOISE_REGEX.test(normSeg) || NO_ALLERGY_PHRASE_REGEX.test(normSeg)) continue;
+    if (
+      ADMIN_NOISE_REGEX.test(normSeg) ||
+      NO_ALLERGY_PHRASE_REGEX.test(normSeg)
+    ) {
+      continue;
+    }
     if (
       /^(na|n\/a|no|ok|ninguna|ninguno|none|nil|sin\s+restricciones|sin\s+alergias|no\s+menciona[n]?)$/i.test(
         normSeg
@@ -84,12 +100,8 @@ export function sanitizeAllergyText(text?: string | null): string {
 }
 
 const CELEBRATION_ADMIN_NOISE_REGEX =
-  /\b(pms\b|notas\s+generales|notas\s+de\s+la\s+visita|hab(?:itaci[oó]n)?(?:\s*[:.#-]|\s+\d+|\s+extern|$)|reserv[oó]\s*:|mdc(?:\s*\d+\s*%?)?\b|bebidas?\s*:|barra\s*:|lugar\s*:|pago\b|aut\b|waiver\b|pendiente\s+waiver|waiver\s+ok|ok\s+waiver|ligas?\s+de\s+pago|lp\.?\s*aut|huesped\s+xcaret|confirmad[oa]\b|reservad[oa]\b|finalizada\b|sentad[oa]\b|sin\s+alergias|sin\s+celebraci[oó]n(?:es)?|no\s+menciona[n]?|no\s+celebran)\b/i;
+  /\b(pms\b|notas\s+generales|notas\s+de\s+la\s+visita|hab(?:itaci[o\u00f3]n)?(?:\s*[:.#-]|\s+\d+|\s+extern|$)|reserv[o\u00f3]\s*:|mdc(?:\s*\d+\s*%?)?\b|bebidas?\s*:|barra\s*:|lugar\s*:|pago\b|aut\b|waiver\b|pendiente\s+waiver|waiver\s+ok|ok\s+waiver|ligas?\s+de\s+pago|lp\.?\s*aut|huesped\s+xcaret|confirmad[oa]\b|reservad[oa]\b|finalizada\b|sentad[oa]\b|sin\s+alergias|sin\s+celebraci[o\u00f3]n(?:es)?|no\s+menciona[n]?|no\s+celebran)\b/i;
 
-/**
- * Filtra basura administrativa y marcadores vacíos ("Celebran: NA", "Ninguna", "LP. AUT",
- * "Waiver ok", "MDC 25%", "Hab ...", "Huésped Xcaret", "Confirmado") del campo de celebraciones.
- */
 const NEGATIVE_CELEBRATION_REGEX =
   /\b(no\s+celebr\w*|sin\s+celebr\w*|ningun[ao]?\s+(?:celebr\w*|festej\w*|evento\w*)|nada\s+en\s+especial|no\s+festej\w*|sin\s+festej\w*|sin\s+pastel|no\s+cake|nothing\s+special|not\s+celebrating|no\s+special\s+occasion|none|n\/?a)\b/i;
 
@@ -130,7 +142,10 @@ export function sanitizeCelebrationText(text?: string | null): string {
     }
     if (NEGATIVE_CELEBRATION_REGEX.test(norm)) continue;
     if (CELEBRATION_ADMIN_NOISE_REGEX.test(norm)) continue;
-    if (!POSITIVE_CELEBRATION_REGEX.test(seg) && !POSITIVE_CELEBRATION_REGEX.test(norm)) {
+    if (
+      !POSITIVE_CELEBRATION_REGEX.test(seg) &&
+      !POSITIVE_CELEBRATION_REGEX.test(norm)
+    ) {
       continue;
     }
 
@@ -160,42 +175,58 @@ export interface DessertAllergyAnalysis {
   savoryOnly: boolean;
 }
 
-/**
- * Clasificación exclusiva para el tablero de Postres. Filtra basura administrativa
- * y devuelve solo restricciones que deben verse en la lista compacta.
- */
-export function analyzeDessertAllergies(raw?: string | string[] | null): DessertAllergyAnalysis {
+export function analyzeDessertAllergies(
+  raw?: string | string[] | null
+): DessertAllergyAnalysis {
   const source = Array.isArray(raw) ? raw.join(" // ") : (raw ?? "");
   const clean = sanitizeAllergyText(source);
   if (!clean) return { keywords: [], sweetAffected: false, savoryOnly: false };
 
   const norm = normalizeText(clean);
   const sweetRules: Array<[RegExp, string]> = [
-    [/\b(gluten|celiac[oa]|trigo|harina)\b|sin gluten/i, "SIN GLUTEN"],
-    [/\b(lacte[oa]s?|lactosa|leche|crema|mantequilla|queso)\b/i, "SIN LÁCTEOS"],
-    [/\bhuevo\b|sin huevo/i, "SIN HUEVO"],
-    [/\b(frutos? secos?|nueces?|almendra|avellana|pistache|cacahuate)\b/i, "FRUTOS SECOS"],
-    [/\b(chocolate|cacao)\b/i, "CHOCOLATE"],
-    [/\b(canela)\b/i, "CANELA"],
-    [/\b(citricos?|naranja|limon|mandarina)\b/i, "CÍTRICOS"],
-    [/\bplatano\b/i, "PLÁTANO"],
-    [/\btrufa\b/i, "TRUFA"],
+    [/\b(gluten|celiac[oa]?|trigo|harina|wheat)\b|sin gluten/i, "SIN GLUTEN"],
+    [
+      /\b(lacte[oa]s?|lactosa|leche|crema|mantequilla|queso|dairy|lactose|milk|cheese|butter|cream)\b/i,
+      "SIN L\u00c1CTEOS",
+    ],
+    [/\b(huevos?|eggs?)\b|sin huevo/i, "SIN HUEVO"],
+    [
+      /\b(frutos? secos?|nueces?|nuez|almendras?|avellanas?|pistaches?|cacahuates?|mani|nuts?|tree nuts?|almonds?|hazelnuts?|pistachios?|walnuts?|pecans?|peanuts?|cashews?)\b/i,
+      "FRUTOS SECOS",
+    ],
+    [/\b(chocolate|cacao|cocoa)\b/i, "CHOCOLATE"],
+    [/\b(canela|cinnamon)\b/i, "CANELA"],
+    [
+      /\b(citricos?|naranja|limon|mandarina|toronja|citrus|orange|lemon|lime|tangerine|grapefruit)\b/i,
+      "C\u00cdTRICOS",
+    ],
+    [/\b(platanos?|bananas?|plantains?)\b/i, "PL\u00c1TANO"],
+    [/\b(trufas?|truffles?)\b/i, "TRUFA"],
     [/\btonka\b/i, "TONKA"],
-    [/\bmiel\b/i, "MIEL"],
-    [/\b(azucar|diabetico|diabetica)\b/i, "SIN AZÚCAR"],
-    [/\bvegano\b|vegan[oa]/i, "VEGANO"],
-    [/\b(fresa|frutos?\s+rojos)\b/i, "FRESA"],
-    [/\bsoya\b|soja/i, "SOYA"],
-    [/\balcohol\b/i, "SIN ALCOHOL"],
+    [/\b(miel|honey)\b/i, "MIEL"],
+    [/\b(azucar|diabetic[oa]?|sugar)\b/i, "SIN AZ\u00daCAR"],
+    [/\b(vegan[oa]?)\b/i, "VEGANO"],
+    [
+      /\b(fresas?|frutos?\s+rojos|strawberr\w*|berr(?:y|ies)|red\s+fruits?)\b/i,
+      "FRESA",
+    ],
+    [/\b(soya|soja|soy)\b/i, "SOYA"],
+    [/\b(alcohol|embarazada|pregnant|mezcal|licor|vino)\b/i, "SIN ALCOHOL"],
   ];
   const savoryRules: Array<[RegExp, string]> = [
-    [/\b(mariscos?|crustaceos?|camarones?|langosta|ostion|ostiones|almejas?|mejillones?)\b/i, "Mariscos"],
-    [/\bpescado\b/i, "Pescado"],
-    [/\b(cerdo|puerco)\b/i, "Cerdo"],
-    [/\bres\b/i, "Res"],
-    [/\bcilantro\b/i, "Cilantro"],
-    [/\bcebolla\b/i, "Cebolla"],
-    [/\bajo\b/i, "Ajo"],
+    [
+      /\b(mariscos?|crustaceos?|camaron(?:es)?|langosta|ostion(?:es)?|ostras?|almejas?|mejillon(?:es)?|seafood|shellfish|crustaceans?|shrimps?|prawns?|lobster|crab|oysters?|clams?|mussels?|pulpo|octopus)\b/i,
+      "Mariscos",
+    ],
+    [/\b(pescado|fish)\b/i, "Pescado"],
+    [/\b(cerdo|puerco|pork|tocino|bacon)\b/i, "Cerdo"],
+    [/\b(res|beef|wagyu|carne\s+roja)\b/i, "Res"],
+    [/\b(cilantro|coriander)\b/i, "Cilantro"],
+    [/\b(cebolla|onions?)\b/i, "Cebolla"],
+    [/\b(ajo|garlic)\b/i, "Ajo"],
+    [/\b(aguacate|avocado)\b/i, "Aguacate"],
+    [/\b(hongos?|champi[n\u00f1]on(?:es)?|setas?|mushrooms?)\b/i, "Hongos"],
+    [/\b(chile|picante|spicy|chili)\b/i, "Picante"],
     [/\bcatsup\b/i, "Catsup"],
     [/\bmayonesa\b/i, "Mayonesa"],
     [/\baceite\s+de\s+semillas\b/i, "Aceite de semillas"],
@@ -211,7 +242,9 @@ export function analyzeDessertAllergies(raw?: string | string[] | null): Dessert
   }
   const savoryOnlyParts: string[] = [];
   for (const [rule, label] of savoryRules) {
-    if (rule.test(norm) && !keywords.includes(label)) savoryOnlyParts.push(label);
+    if (rule.test(norm) && !keywords.includes(label)) {
+      savoryOnlyParts.push(label);
+    }
   }
   if (savoryOnlyParts.length > 0) {
     for (const label of savoryOnlyParts) keywords.push(label);
@@ -227,35 +260,94 @@ export function analyzeDessertAllergies(raw?: string | string[] | null): Dessert
 export const DEFAULT_ALLERGY_TEMPLATES: BuiltinAllergyTemplate[] = [
   {
     keyword: "camaron",
+    label: "Sin Camar\u00f3n",
+    triggers: ["camaron", "camarones", "shrimp", "shrimps", "prawn", "prawns", "acocil"],
     cambios: {
       "Guacamaya + Acocil": "* sin acocil",
       "Pinza + Centolla + Minilla": "* solo espuma",
-      "Camarón + Ceviche + Kakigori": "* pescado",
+      "Camar\u00f3n + Ceviche + Kakigori": "* pescado",
+    },
+  },
+  {
+    keyword: "Crustaseos",
+    label: "Sin Crust\u00e1ceos",
+    triggers: ["crustaceos", "crustaceo", "crustaseos", "crustaceans", "crustacean", "langosta", "lobster", "cangrejo", "crab", "jaiba", "centolla"],
+    cambios: {
+      "Guacamaya + Acocil": "* sin acocil",
+      "Pinza + Centolla + Minilla": "* solo espuma",
+      "Camar\u00f3n + Ceviche + Kakigori": "* pescado",
+    },
+  },
+  {
+    keyword: "no crustaceos , si pescado",
+    label: "Sin Crust\u00e1ceos (s\u00ed pescado)",
+    triggers: ["no crustaceos si pescado", "crustaceos si pescado", "sin mariscos si pescado", "no shellfish fish ok"],
+    cambios: {
+      "Guacamaya + Acocil": "* sin acocil",
+      "Pinza + Centolla + Minilla": "* pescado",
+      "Camar\u00f3n + Ceviche + Kakigori": "* pescado",
+    },
+  },
+  {
+    keyword: "no ostras ni conchas",
+    label: "Sin Ostras ni Conchas",
+    triggers: ["ostras", "ostra", "conchas", "concha", "ostion", "ostiones", "almejas", "almeja", "mejillones", "mejillon", "moluscos", "bivalvos", "oysters", "oyster", "clams", "mussels", "mollusks"],
+    cambios: {
+      "Osti\u00f3n + Aguachile": "* sin ostion",
+      "Almeja + Ponzu": "* sin conchas",
+    },
+  },
+  {
+    keyword: "no pulpo",
+    label: "Sin Pulpo",
+    triggers: ["pulpo", "calamar", "cefalopodos", "octopus", "squid", "calamari"],
+    cambios: {
+      "Cerdo + Pulpo + Chirmol": "* solo cerdo",
+    },
+  },
+  {
+    keyword: "no pescado",
+    label: "Sin Pescado",
+    triggers: ["no pescado", "sin pescado", "pescado", "alergia pescado", "no fish", "fish allergy", "fish"],
+    cambios: {
+      "Camar\u00f3n + Ceviche + Kakigori": "* sin pescado",
+      "Pescado + Sikil Pak": "* vegetal",
+    },
+  },
+  {
+    keyword: "nada de mar",
+    label: "Nada de Mar",
+    triggers: ["nada de mar", "nada del mar", "mariscos", "marisco", "seafood", "no seafood", "shellfish"],
+    cambios: {
+      "Guacamaya + Acocil": "* sin acocil",
+      "Pinza + Centolla + Minilla": "* vegetal",
+      "Camar\u00f3n + Ceviche + Kakigori": "* vegetal",
+      "Cerdo + Pulpo + Chirmol": "* solo cerdo",
+      "Pescado + Sikil Pak": "* vegetal",
     },
   },
   {
     keyword: "no cerdo",
+    label: "Sin Cerdo",
+    triggers: ["no cerdo", "sin cerdo", "cerdo", "puerco", "cochino", "tocino", "jamon", "castacan", "pork", "no pork", "bacon"],
     cambios: {
       "Guacamaya + Acocil": "* sin castacan",
       "Cerdo + Pulpo + Chirmol": "* solo pulpo",
     },
   },
   {
-    keyword: "no alcohol",
-    cambios: {
-      "Mezcal Express": "* sin alcohol",
-      "Borracho + Pan + Pasita": "* sin alcohol",
-    },
-  },
-  {
     keyword: "no res",
+    label: "Sin Res",
+    triggers: ["no res", "sin res", "res", "carne roja", "wagyu", "ternera", "beef", "no beef", "red meat"],
     cambios: {
-      "Wagyu + Tuétano + Salsa Negra": "* pescado",
+      "Wagyu + Tu\u00e9tano + Salsa Negra": "* pescado",
       "Taco + Pato + Mole": "* solo pato",
     },
   },
   {
     keyword: "no queso",
+    label: "Sin L\u00e1cteos / Queso",
+    triggers: ["no queso", "sin queso", "queso", "lacteos", "lacteo", "lactosa", "sin lacteos", "leche", "crema", "mantequilla", "dairy", "dairy free", "lactose", "no cheese", "cheese", "milk"],
     cambios: {
       "Nuez Amecameca": "* sin queso",
       "Ensalada Caesar's": "* sin queso",
@@ -263,53 +355,9 @@ export const DEFAULT_ALLERGY_TEMPLATES: BuiltinAllergyTemplate[] = [
     },
   },
   {
-    keyword: "Crustaseos",
-    cambios: {
-      "Guacamaya + Acocil": "* sin acocil",
-      "Pinza + Centolla + Minilla": "* solo espuma",
-      "Camarón + Ceviche + Kakigori": "* pescado",
-    },
-  },
-  {
-    keyword: "no pescado",
-    cambios: {
-      "Camarón + Ceviche + Kakigori": "* sin pescado",
-      "Pescado + Sikil Pak": "* vegetal",
-    },
-  },
-  {
-    keyword: "no ostras ni conchas",
-    cambios: {
-      "Ostión + Aguachile": "* sin ostion",
-      "Almeja + Ponzu": "* sin conchas",
-    },
-  },
-  {
-    keyword: "no pulpo",
-    cambios: {
-      "Cerdo + Pulpo + Chirmol": "* solo cerdo",
-    },
-  },
-  {
-    keyword: "nada de mar",
-    cambios: {
-      "Guacamaya + Acocil": "* sin acocil",
-      "Pinza + Centolla + Minilla": "* vegetal",
-      "Camarón + Ceviche + Kakigori": "* vegetal",
-      "Cerdo + Pulpo + Chirmol": "* solo cerdo",
-      "Pescado + Sikil Pak": "* vegetal",
-    },
-  },
-  {
-    keyword: "no crustaceos , si pescado",
-    cambios: {
-      "Guacamaya + Acocil": "* sin acocil",
-      "Pinza + Centolla + Minilla": "* pescado",
-      "Camarón + Ceviche + Kakigori": "* pescado",
-    },
-  },
-  {
     keyword: "no gluten",
+    label: "Sin Gluten / Cel\u00edaco",
+    triggers: ["no gluten", "sin gluten", "gluten", "gluten free", "celiaco", "celiaca", "celiac", "trigo", "harina", "wheat"],
     cambios: {
       "Ensalada Caesar's": "* sin croutones",
       "Borracho + Pan + Pasita": "* sin pan",
@@ -317,37 +365,48 @@ export const DEFAULT_ALLERGY_TEMPLATES: BuiltinAllergyTemplate[] = [
   },
   {
     keyword: "No cebolla cruda",
+    label: "Sin Cebolla Cruda",
+    triggers: ["no cebolla cruda", "cebolla cruda", "sin cebolla", "cebolla", "raw onion", "no onion", "onion", "onions"],
     cambios: {
       "Guacamaya + Acocil": "* sin cebolla",
-      "Camarón + Ceviche + Kakigori": "* sin cebolla",
+      "Camar\u00f3n + Ceviche + Kakigori": "* sin cebolla",
     },
   },
   {
-    keyword: "champiñones / hongos",
+    keyword: "champi\u00f1ones / hongos",
+    label: "Sin Hongos / Champi\u00f1ones",
+    triggers: ["champinones", "champinon", "hongos", "hongo", "setas", "seta", "trufa", "mushrooms", "mushroom", "fungi", "truffle"],
     cambios: {
       "Hongo + Trufa + Dashi": "* sin hongos",
     },
   },
   {
+    keyword: "miel de abeja",
+    label: "Sin Miel",
+    triggers: ["miel de abeja", "sin miel", "no miel", "miel", "honey", "no honey"],
+    cambios: {
+      "Miel + Polen + C\u00edtricos": "* sin miel",
+    },
+  },
+  {
+    keyword: "no alcohol",
+    label: "Sin Alcohol",
+    triggers: ["no alcohol", "sin alcohol", "alcohol", "alcohol free", "embarazada", "pregnant", "cero alcohol", "no licor"],
+    cambios: {
+      "Mezcal Express": "* sin alcohol",
+      "Borracho + Pan + Pasita": "* sin alcohol",
+    },
+  },
+  {
     keyword: "vegetariano",
+    label: "Vegetariano",
+    triggers: ["vegetariano", "vegetariana", "vegetarian", "vegano", "vegana", "vegan"],
     cambios: {
       "Guacamaya + Acocil": "* sin castacan / sin acocil",
       "Pinza + Centolla + Minilla": "* vegetal",
-      "Camarón + Ceviche + Kakigori": "* vegetal",
+      "Camar\u00f3n + Ceviche + Kakigori": "* vegetal",
       "Cerdo + Pulpo + Chirmol": "* vegetal",
-      "Wagyu + Tuétano + Salsa Negra": "* vegetal",
-    },
-  },
-  {
-    keyword: "champiñones",
-    cambios: {
-      "Hongo + Trufa + Dashi": "* sin champinones",
-    },
-  },
-  {
-    keyword: "miel de abeja",
-    cambios: {
-      "Miel + Polen + Cítricos": "* sin miel",
+      "Wagyu + Tu\u00e9tano + Salsa Negra": "* vegetal",
     },
   },
 ];
@@ -357,7 +416,7 @@ export function normalizeText(value: string): string {
     .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
-    .replace(/["'’`“”]/g, "")
+    .replace(/["'\u2019`\u201c\u201d]/g, "")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -372,8 +431,81 @@ export function withAsteriskPrefix(text: string): string {
   return clean.startsWith("*") ? clean : `* ${clean}`;
 }
 
+export function getAllergyTemplateDisplayName(
+  tpl: Pick<AllergyTemplate, "keyword" | "alergia_limpia">
+): string {
+  const cleanLabel = (tpl.alergia_limpia ?? "").trim();
+  if (cleanLabel) return cleanLabel;
+  const firstKw = (tpl.keyword ?? "").split(/[,;|]+/)[0]?.trim() ?? "";
+  return firstKw;
+}
+
+/**
+ * Extrae todas las frases disparadoras normalizadas desde `keyword` y `alergia_limpia`,
+ * respetando frases compuestas con excepciones ("no crustaceos, si pescado") y descartando
+ * clausulas afirmativas sueltas ("si pescado") para nunca provocar falsos positivos.
+ */
+export function extractAllergyTriggers(
+  rawKeyword?: string | null,
+  rawLabel?: string | null
+): string[] {
+  const out: string[] = [];
+  const pushClean = (candidate: string) => {
+    const norm = normalizeText(candidate)
+      .replace(/^[.*:-]+|[.*:-]+$/g, "")
+      .trim();
+    if (!norm || norm.length < 2) return;
+    if (/^(si\s+|pero\s+si\s+|ok\b|excepto?\s+)/.test(norm)) return;
+    if (!out.includes(norm)) out.push(norm);
+
+    const stripped = norm
+      .replace(
+        /^(?:no\s+come[n]?\s+|no\s+|sin\s+|alergia\s+a(?:l|\s+la|\s+los|\s+las)?\s+|alergic[oa]s?\s+a(?:l|\s+la)?\s+|allergic\s+to\s+|allergy\s+to\s+)/,
+        ""
+      )
+      .replace(/\s+(?:free|allergy|intolerance)$/, "")
+      .trim();
+    if (
+      stripped &&
+      stripped.length >= 3 &&
+      !/\b(si\s+pescado|fish\s+ok)\b/.test(norm) &&
+      !/^(mar|nada|todo|comida|alimento)$/.test(stripped) &&
+      !out.includes(stripped)
+    ) {
+      out.push(stripped);
+    }
+  };
+
+  for (const src of [rawKeyword ?? "", rawLabel ?? ""]) {
+    if (!src.trim()) continue;
+    const joinedExceptions = src.replace(
+      /,\s*((?:pero\s+)?(?:s[i\u00ed]\s+[a-z\u00e1\u00e9\u00ed\u00f3\u00fa\u00f1]+|[a-z]+\s+ok\b))/gi,
+      " $1"
+    );
+    const parts = joinedExceptions.split(/[,;|/]+/);
+    for (const part of parts) {
+      pushClean(part);
+    }
+  }
+
+  return out;
+}
+
+function escapeRegex(val: string): string {
+  return val.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function containsWholeTrigger(haystackNorm: string, triggerNorm: string): boolean {
+  if (!haystackNorm || !triggerNorm) return false;
+  if (haystackNorm === triggerNorm) return true;
+  const re = new RegExp(`(?:^|\\s)${escapeRegex(triggerNorm)}(?:\\s|$)`);
+  return re.test(haystackNorm);
+}
+
 export interface MergedTemplate {
   keyword: string;
+  triggers: string[];
+  isCompoundException: boolean;
   changesByNormDish: Map<string, string>;
 }
 
@@ -386,45 +518,46 @@ export function mergeTemplates(
   >,
   menuItems: MenuItem[]
 ): MergedTemplate[] {
-  const merged = new Map<string, MergedTemplate>();
+  interface InternalMerged extends MergedTemplate {
+    builtinOnly: boolean;
+    primaryBuiltinNorm: string;
+  }
 
-  const ensureEntry = (rawKeyword: string): MergedTemplate => {
-    const norm = normalizeText(rawKeyword);
-    const existing = merged.get(norm);
-    if (existing) return existing;
-    const entry: MergedTemplate = {
-      keyword: rawKeyword.trim(),
-      changesByNormDish: new Map(),
-    };
-    merged.set(norm, entry);
-    return entry;
-  };
-
-  for (const def of DEFAULT_ALLERGY_TEMPLATES) {
-    const entry = ensureEntry(def.keyword);
+  const list: InternalMerged[] = DEFAULT_ALLERGY_TEMPLATES.map((def) => {
+    const map = new Map<string, string>();
     for (const [dish, rep] of Object.entries(def.cambios)) {
       if (rep.trim()) {
-        entry.changesByNormDish.set(
-          normalizeDishKey(dish),
-          withAsteriskPrefix(rep)
-        );
+        map.set(normalizeDishKey(dish), withAsteriskPrefix(rep));
       }
     }
-  }
+    const triggers = extractAllergyTriggers(
+      [def.keyword, ...(def.triggers ?? [])].join(", "),
+      def.label
+    );
+    const normKw = normalizeText(def.keyword);
+    return {
+      keyword: def.label || def.keyword,
+      triggers,
+      isCompoundException: /\b(si pescado|fish ok)\b/.test(triggers.join(" ")),
+      changesByNormDish: map,
+      builtinOnly: true,
+      primaryBuiltinNorm: normKw,
+    };
+  });
 
   for (const dbTpl of dbTemplates) {
     if (dbTpl.activo === false) continue;
-    const kw = (dbTpl.keyword || dbTpl.alergia_limpia || "").trim();
-    if (!kw) continue;
-    const entry = ensureEntry(kw);
+    const display = getAllergyTemplateDisplayName(dbTpl);
+    const triggers = extractAllergyTriggers(dbTpl.keyword, dbTpl.alergia_limpia);
+    if (!display && triggers.length === 0) continue;
+
+    const isCompound = /\b(si pescado|fish ok)\b/.test(triggers.join(" "));
+    const dbChanges = new Map<string, string>();
 
     const rawMap = dbTpl.changes_map ?? dbTpl.cambios ?? {};
     for (const [dish, rep] of Object.entries(rawMap)) {
       if (typeof rep === "string" && rep.trim()) {
-        entry.changesByNormDish.set(
-          normalizeDishKey(dish),
-          withAsteriskPrefix(rep)
-        );
+        dbChanges.set(normalizeDishKey(dish), withAsteriskPrefix(rep));
       }
     }
 
@@ -434,15 +567,79 @@ export function mergeTemplates(
       if (typeof rep !== "string" || !rep.trim()) continue;
       const dish = menuItems.find((m) => m.id === dishId);
       if (dish) {
-        entry.changesByNormDish.set(
-          normalizeDishKey(dish.platillo),
-          withAsteriskPrefix(rep)
-        );
+        dbChanges.set(normalizeDishKey(dish.platillo), withAsteriskPrefix(rep));
+      } else {
+        dbChanges.set(normalizeDishKey(dishId), withAsteriskPrefix(rep));
       }
+    }
+
+    // Si esta plantilla de BD cubre una o mas plantillas base integradas, las reemplaza limpiamente
+    const inheritedFallback = new Map<string, string>();
+    const inheritedTriggers: string[] = [];
+
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      const candidate = list[i];
+      if (!candidate.builtinOnly) continue;
+      if (candidate.isCompoundException !== isCompound) continue;
+
+      const overlaps =
+        triggers.includes(candidate.primaryBuiltinNorm) ||
+        candidate.triggers.some(
+          (ct) =>
+            ct === normalizeText(dbTpl.alergia_limpia ?? "") ||
+            ct === normalizeText((dbTpl.keyword ?? "").split(",")[0] ?? "")
+        );
+
+      if (overlaps) {
+        for (const [k, v] of candidate.changesByNormDish.entries()) {
+          if (!inheritedFallback.has(k)) inheritedFallback.set(k, v);
+        }
+        for (const t of candidate.triggers) {
+          if (!inheritedTriggers.includes(t)) inheritedTriggers.push(t);
+        }
+        list.splice(i, 1);
+      }
+    }
+
+    const finalChanges = dbChanges.size > 0 ? dbChanges : inheritedFallback;
+    const mergedTriggers = [...triggers];
+    for (const t of inheritedTriggers) {
+      if (!mergedTriggers.includes(t)) mergedTriggers.push(t);
+    }
+
+    // Si ya habia otra fila de BD con el mismo nombre canonico, combinar sus cambios
+    const existingDb = list.find(
+      (item) =>
+        !item.builtinOnly &&
+        normalizeText(item.keyword) === normalizeText(display)
+    );
+    if (existingDb) {
+      for (const t of mergedTriggers) {
+        if (!existingDb.triggers.includes(t)) existingDb.triggers.push(t);
+      }
+      for (const [k, v] of finalChanges.entries()) {
+        existingDb.changesByNormDish.set(k, v);
+      }
+    } else {
+      list.push({
+        keyword: display || triggers[0],
+        triggers: mergedTriggers,
+        isCompoundException: isCompound,
+        changesByNormDish: finalChanges,
+        builtinOnly: false,
+        primaryBuiltinNorm: triggers[0] ?? normalizeText(display),
+      });
     }
   }
 
-  return Array.from(merged.values());
+  return list.map(
+    ({ keyword, triggers, isCompoundException, changesByNormDish }) => ({
+      keyword,
+      triggers,
+      isCompoundException,
+      changesByNormDish,
+    })
+  );
 }
 
 function matchSegmentToTemplate(
@@ -454,88 +651,148 @@ function matchSegmentToTemplate(
 
   const norm = normalizeText(sanitized)
     .replace(/\b(luna de miel|honeymoon)\b/g, " ")
-    .replace(/^\d+\s+/, "")
+    .replace(/^\d+\s*(?:pax|pers(?:onas?)?|comensal(?:es)?|x)?\s+/, "")
     .trim();
   if (!norm) return null;
   if (/\b(sin cambios|sin alergias|no menciona|ninguna)\b/.test(norm)) {
     return null;
   }
-
-  const exact = templates.find((t) => {
-    const kw = normalizeText(t.keyword);
-    if (!kw) return false;
-    if (kw === "miel de abeja") {
-      return (
-        norm === kw ||
-        /\b(miel de abeja|sin miel|no miel|no come miel|alergia a la miel|alergia miel)\b/.test(
-          norm
-        ) ||
-        /\bmiel\b/.test(norm)
-      );
-    }
-    return norm === kw || norm.includes(kw);
-  });
-  if (exact) return exact;
-
-  const findByKw = (kwTarget: string) =>
-    templates.find((t) => normalizeText(t.keyword) === normalizeText(kwTarget)) ??
-    null;
-
-  if (/\b(cerdo|puerco|pork|cochino|marrano|bacon|tocino|jamon)\b/.test(norm)) {
-    return findByKw("no cerdo");
+  // Nunca tratar una aclaracion afirmativa ("si pescado", "fish ok") como si fuera restriccion
+  if (/^(?:pero\s+)?(?:si\s+(?:come[n]?\s+)?|ok\s+)[a-z]+$/.test(norm) || /^[a-z]+\s+ok$/.test(norm)) {
+    return null;
   }
-  if (/\b(camaron|camarones|shrimp|shrimps|prawn|prawns)\b/.test(norm)) {
-    return findByKw("camaron");
+
+  const findByTrigger = (target: string): MergedTemplate | null => {
+    const tNorm = normalizeText(target);
+    return (
+      templates.find(
+        (tpl) =>
+          normalizeText(tpl.keyword) === tNorm || tpl.triggers.includes(tNorm)
+      ) ?? null
+    );
+  };
+
+  // 1. Prioridad maxima: reglas compuestas con excepcion ("no crustaceos, si pescado" / "no shellfish, fish ok")
+  if (
+    (/\b(si\s+(?:come[n]?\s+)?pescado|fish\s+ok)\b/.test(norm)) &&
+    /\b(crustaceo|crustaceos|crustaceans?|shellfish|mariscos?|camaron)\b/.test(
+      norm
+    )
+  ) {
+    const compound =
+      templates.find((t) => t.isCompoundException) ??
+      findByTrigger("no crustaceos si pescado");
+    if (compound) return compound;
+  }
+
+  // 2. Coincidencia exacta contra cualquier trigger de las plantillas
+  const strippedNorm = norm
+    .replace(
+      /^(?:no\s+come[n]?\s+|no\s+|sin\s+|alergia\s+a(?:l|\s+la|\s+los|\s+las)?\s+|alergic[oa]s?\s+a(?:l|\s+la)?\s+|allergic\s+to\s+|allergy\s+to\s+)/,
+      ""
+    )
+    .replace(/\s+(?:free|allergy|intolerance)$/, "")
+    .trim();
+
+  for (const tpl of templates) {
+    if (tpl.isCompoundException) continue;
+    if (
+      tpl.triggers.some(
+        (trig) => trig === norm || (strippedNorm.length >= 3 && trig === strippedNorm)
+      )
+    ) {
+      return tpl;
+    }
+  }
+
+  // 3. Coincidencia por frase completa con limites de palabra, priorizando frases mas especificas (mas largas primero)
+  const candidates: Array<{ trigLen: number; tpl: MergedTemplate }> = [];
+  for (const tpl of templates) {
+    if (tpl.isCompoundException) continue;
+    for (const trig of tpl.triggers) {
+      if (trig.length < 3) continue;
+      if (containsWholeTrigger(norm, trig)) {
+        candidates.push({ trigLen: trig.length, tpl });
+      }
+    }
+  }
+  if (candidates.length > 0) {
+    candidates.sort((a, b) => b.trigLen - a.trigLen);
+    return candidates[0].tpl;
+  }
+
+  // 4. Respaldo semantico bilingue por familia culinaria
+  if (/\b(vegano|vegana|vegan)\b/.test(norm)) {
+    return findByTrigger("vegano") ?? findByTrigger("vegetariano");
+  }
+  if (/\b(vegetarian|vegetariano|vegetariana)\b/.test(norm)) {
+    return findByTrigger("vegetariano");
+  }
+  if (/\b(cerdo|puerco|pork|cochino|marrano|bacon|tocino|jamon|castacan)\b/.test(norm)) {
+    return findByTrigger("no cerdo") ?? findByTrigger("cerdo");
+  }
+  if (/\b(camaron|camarones|shrimp|shrimps|prawn|prawns|acocil)\b/.test(norm)) {
+    return findByTrigger("camaron");
   }
   if (/\b(gluten|celiaco|celiaca|celiac|trigo|harina|wheat)\b/.test(norm)) {
-    return findByKw("no gluten");
+    return findByTrigger("no gluten") ?? findByTrigger("gluten");
   }
   if (/\b(res|carne roja|wagyu|beef|ternera|red meat)\b/.test(norm)) {
-    return findByKw("no res");
+    return findByTrigger("no res") ?? findByTrigger("res");
   }
-  if (/\b(queso|lacteo|lacteos|lactosa|leche|dairy|lactose|milk|cheese)\b/.test(norm)) {
-    return findByKw("no queso");
+  if (/\b(queso|lacteo|lacteos|lactosa|leche|crema|mantequilla|dairy|lactose|milk|cheese|butter)\b/.test(norm)) {
+    return findByTrigger("no queso") ?? findByTrigger("lacteos");
   }
-  if (/\b(alcohol|embarazada|pregnant|vino|licor)\b/.test(norm)) {
-    return findByKw("no alcohol");
+  if (/\b(alcohol|embarazada|pregnant|vino|licor|mezcal)\b/.test(norm)) {
+    return findByTrigger("no alcohol") ?? findByTrigger("alcohol");
   }
-  if (
-    (norm.includes("si pescado") || norm.includes("fish ok")) &&
-    /\b(crustaceo|crustaceos|crustaceans?|shellfish)\b/.test(norm)
-  ) {
-    return findByKw("no crustaceos , si pescado");
+  if (/\b(crustaceo|crustaceos|crustaseos|crustaceans?|langosta|lobster|cangrejo|crab|jaiba|centolla)\b/.test(norm)) {
+    return findByTrigger("crustaceos") ?? findByTrigger("Crustaseos");
   }
-  if (/\b(crustaceo|crustaceos|crustaceans?|langosta|lobster|cangrejo|crab|jaiba)\b/.test(norm)) {
-    return findByKw("Crustaseos");
-  }
-  if (/\b(ostras|ostra|oysters?|conchas|concha|clams?|almejas?|mejillon|mejillones|mussels?|ostion|ostiones|moluscos|mollusks?)\b/.test(norm)) {
-    return findByKw("no ostras ni conchas");
+  if (/\b(ostras?|oysters?|conchas?|clams?|almejas?|mejillon(?:es)?|mussels?|ostion(?:es)?|moluscos?|mollusks?)\b/.test(norm)) {
+    return findByTrigger("no ostras ni conchas") ?? findByTrigger("moluscos");
   }
   if (/\b(pulpo|calamar|octopus|squid|calamari)\b/.test(norm)) {
-    return findByKw("no pulpo");
+    return findByTrigger("no pulpo") ?? findByTrigger("pulpo");
   }
   if (/\b(pescado|fish)\b/.test(norm)) {
-    return findByKw("no pescado");
+    return findByTrigger("no pescado") ?? findByTrigger("pescado");
   }
-  if (/\b(marisco|mariscos|nada de mar|nada del mar|seafood|shellfish)\b/.test(norm)) {
-    return findByKw("nada de mar");
+  if (/\b(mariscos?|nada de mar|nada del mar|seafood|shellfish)\b/.test(norm)) {
+    return findByTrigger("nada de mar") ?? findByTrigger("mariscos");
+  }
+  if (/\b(cacahuates?|mani|peanuts?)\b/.test(norm)) {
+    return findByTrigger("cacahuate") ?? findByTrigger("frutos secos");
+  }
+  if (/\b(nueces?|nuez|frutos? secos?|almendras?|avellanas?|pistaches?|tree nuts?|nuts?|almonds?|walnuts?|pecans?|hazelnuts?|pistachios?)\b/.test(norm)) {
+    return findByTrigger("frutos secos") ?? findByTrigger("nueces");
+  }
+  if (/\b(huevos?|eggs?)\b/.test(norm)) {
+    return findByTrigger("huevo") ?? findByTrigger("sin huevo");
+  }
+  if (/\b(soya|soja|soy)\b/.test(norm)) {
+    return findByTrigger("soya");
   }
   if (/\b(cebolla|onion|onions)\b/.test(norm)) {
-    return findByKw("No cebolla cruda");
+    return findByTrigger("No cebolla cruda") ?? findByTrigger("cebolla");
   }
-  if (/\b(hongo|hongos|champinon|champinones|seta|setas|trufa|mushrooms?|truffle)\b/.test(norm)) {
-    return findByKw("champiñones / hongos") ?? findByKw("champiñones");
+  if (/\b(ajo|garlic)\b/.test(norm)) {
+    return findByTrigger("ajo");
   }
-  if (/\b(vegetarian|vegetariano|vegetariana|vegano|vegana|vegan)\b/.test(norm)) {
-    return findByKw("vegetariano");
+  if (/\b(aguacates?|avocados?)\b/.test(norm)) {
+    return findByTrigger("aguacate");
   }
-  if (
-    /\b(miel de abeja|sin miel|no miel|no come miel|alergia a la miel|alergia miel|no honey|honey)\b/.test(
-      norm
-    ) ||
-    /\bmiel\b/.test(norm)
-  ) {
-    return findByKw("miel de abeja");
+  if (/\b(citricos?|naranja|limon|toronja|citrus|orange|lemon|lime|grapefruit)\b/.test(norm)) {
+    return findByTrigger("citricos");
+  }
+  if (/\b(chile|picante|spicy|chili)\b/.test(norm)) {
+    return findByTrigger("picante") ?? findByTrigger("chile");
+  }
+  if (/\b(hongos?|champinon(?:es)?|setas?|trufas?|mushrooms?|truffles?)\b/.test(norm)) {
+    return findByTrigger("champinones") ?? findByTrigger("hongos");
+  }
+  if (/\b(miel|honey)\b/.test(norm)) {
+    return findByTrigger("miel de abeja") ?? findByTrigger("miel");
   }
 
   return null;
@@ -589,8 +846,6 @@ export function resolveDishChangesForReservation(
 ): ResolvedChangesOutput {
   const templates = mergeTemplates(templatesInput, menuItems);
 
-  // 1. Extraer texto de alergias ÚNICAMENTE de campos de alergia sanitizados
-  // PROHIBIDO leer notas, notes, celebraciones o celebrations para detectar alergias.
   const allergySources: string[] = [];
   if (Array.isArray(reservation.alergias_limpias)) {
     for (const item of sanitizeAllergyList(reservation.alergias_limpias)) {
@@ -613,15 +868,24 @@ export function resolveDishChangesForReservation(
     if (clean) allergySources.push(clean);
   }
 
-  const rawAllergyText = allergySources.join(", ");
+  const rawAllergyText = allergySources
+    .join(", ")
+    .replace(
+      /,\s*((?:pero\s+)?(?:s[i\u00ed]\s+(?:come[n]?\s+)?[a-z\u00e1\u00e9\u00ed\u00f3\u00fa\u00f1]+|[a-z]+\s+ok\b))/gi,
+      " $1"
+    );
+
   const segments = rawAllergyText
-    .split(/[\/,;\n]+|\s+y\s+/i)
+    .split(/[\/,;\n]+|\s+y\s+|\s+and\s+/i)
     .map((s) => s.trim())
     .filter(Boolean);
 
-  // 2. Resolver cambios automáticos desde las 17 plantillas
   const matchedList: Array<{ segment: string; tpl: MergedTemplate }> = [];
+  const seenSegNorm = new Set<string>();
   for (const seg of segments) {
+    const segNorm = normalizeText(seg);
+    if (!segNorm || seenSegNorm.has(segNorm)) continue;
+    seenSegNorm.add(segNorm);
     const tpl = matchSegmentToTemplate(seg, templates);
     if (tpl) {
       matchedList.push({ segment: seg, tpl });
@@ -635,7 +899,7 @@ export function resolveDishChangesForReservation(
     if (!matchedTemplates.includes(tpl.keyword)) {
       matchedTemplates.push(tpl.keyword);
     }
-    const qtyMatch = segment.trim().match(/^(\d+)\s+/);
+    const qtyMatch = segment.trim().match(/^(\d+)\s*(?:x|pax|p)?\s+/i);
     const qty = qtyMatch ? Math.max(1, Number(qtyMatch[1])) : 1;
     for (const [normDish, rep] of tpl.changesByNormDish.entries()) {
       const body = rep.replace(/^\*\s*/, "").trim();
@@ -665,7 +929,6 @@ export function resolveDishChangesForReservation(
     }
   }
 
-  // 3. Aplicar cambios de guest_profiles si existen
   for (const gp of gps) {
     for (const ch of gp.changes ?? []) {
       const rep = ch.replacement_dish?.trim();
@@ -684,7 +947,6 @@ export function resolveDishChangesForReservation(
     }
   }
 
-  // 4. Prioridad máxima: cambios manuales guardados en sustituciones / menu_changes / cambios_menu
   const applyManualPair = (dishKeyOrName: string, rawChange: string) => {
     const clean = rawChange.trim();
     if (!clean) return;
@@ -717,7 +979,10 @@ export function resolveDishChangesForReservation(
     }
   }
 
-  if (reservation.sustituciones && typeof reservation.sustituciones === "object") {
+  if (
+    reservation.sustituciones &&
+    typeof reservation.sustituciones === "object"
+  ) {
     for (const [k, v] of Object.entries(reservation.sustituciones)) {
       if (typeof v === "string" && v.trim()) applyManualPair(k, v);
     }
@@ -731,12 +996,16 @@ export function getRecordedDessertChanges(
   menuItems: MenuItem[]
 ): Record<string, string> {
   const direct = resolveDishChangesForReservation(
-    { sustituciones: reservation.sustituciones }, [], menuItems
+    { sustituciones: reservation.sustituciones },
+    [],
+    menuItems
   ).byDishId;
   const guestChanges: Record<string, string[]> = {};
   for (const guest of reservation.guest_profiles ?? []) {
     const changes = resolveDishChangesForReservation(
-      { guest_profiles: [{ ...guest, allergy: "" }] }, [], menuItems
+      { guest_profiles: [{ ...guest, allergy: "" }] },
+      [],
+      menuItems
     ).byDishId;
     for (const [id, change] of Object.entries(changes)) {
       const label = guest.guest_label ? `${guest.guest_label}: ${change}` : change;
@@ -746,7 +1015,12 @@ export function getRecordedDessertChanges(
     }
   }
   return {
-    ...Object.fromEntries(Object.entries(guestChanges).map(([id, changes]) => [id, changes.join(" · ")])),
+    ...Object.fromEntries(
+      Object.entries(guestChanges).map(([id, changes]) => [
+        id,
+        changes.join(" \u00b7 "),
+      ])
+    ),
     ...direct,
   };
 }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import {
+  extractAllergyTriggers,
   sanitizeAllergyText,
   sanitizeCelebrationText,
 } from "@/lib/allergyResolver";
@@ -117,9 +118,10 @@ function matchAllergiesToTemplates(
   for (const seg of segments) {
     const normSeg = normalizeText(seg);
     const found = templates.find((t) => {
-      const kw = normalizeText(t.keyword.trim());
-      if (!kw) return false;
-      if (normSeg.includes(kw)) return true;
+      const triggers = extractAllergyTriggers(t.keyword);
+      if (triggers.length === 0) return false;
+      if (triggers.some((tr) => tr.length >= 3 && new RegExp(`(?:^|\\s)${tr.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")}(?:\\s|$)`).test(normSeg))) return true;
+      const kw = triggers[0];
       if (
         (kw.includes("gluten") || kw.includes("celiac")) &&
         (normSeg.includes("gluten") || normSeg.includes("celiac"))

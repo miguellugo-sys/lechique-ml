@@ -250,7 +250,7 @@ export function ComandasDiaView({
 
   function toggleTemplateChip(comanda: ShiftComanda, tpl: AllergyTemplate) {
     const draft = getDraft(comanda);
-    const label = (tpl.keyword || tpl.alergia_limpia || "").trim();
+    const label = (tpl.alergia_limpia || tpl.keyword.split(",")[0] || "").trim();
     if (!label) return;
 
     const currentAllergies = [...(draft.alergias_limpias ?? [])];

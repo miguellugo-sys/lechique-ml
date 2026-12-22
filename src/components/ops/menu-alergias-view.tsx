@@ -10,6 +10,8 @@ import {
   Plus,
   Printer,
   Save,
+  FlaskConical,
+  Loader2,
   Sparkles,
   Trash2,
   Upload,
@@ -22,6 +24,11 @@ import {
   validateAllergyTemplatesBeforeSave,
   type RawAllergyTemplateRow,
 } from "@/lib/allergyTemplatesPersistence";
+import {
+  extractAllergyTriggers,
+  normalizeText,
+  resolveDishChangesForReservation,
+} from "@/lib/allergyResolver";
 import { getSupabaseClient } from "@/lib/supabase";
 import { computeAdaptivePrintSpec, printAdaptiveBlankTickets } from "@/lib/printTickets";
 import { useTicketLayoutConfig } from "@/lib/ticketLayoutConfig";
@@ -32,6 +39,34 @@ import type {
   EventMenuItem,
   MenuItem,
 } from "@/types/ops";
+
+const QUICK_ALLERGY_PRESETS = [
+  "Sin Camar\u00f3n",
+  "Sin Crust\u00e1ceos",
+  "Sin Crust\u00e1ceos (s\u00ed pescado)",
+  "Sin Ostras ni Conchas",
+  "Sin Pulpo",
+  "Sin Pescado",
+  "Nada de Mar",
+  "Sin Cerdo",
+  "Sin Res",
+  "Sin L\u00e1cteos / Queso",
+  "Sin Gluten / Cel\u00edaco",
+  "Sin Huevo",
+  "Sin Frutos Secos / Nueces",
+  "Sin Cacahuate",
+  "Sin Soya",
+  "Sin Cebolla Cruda",
+  "Sin Ajo",
+  "Sin Hongos / Trufa",
+  "Sin Aguacate",
+  "Sin Picante / Chile",
+  "Sin Miel",
+  "Sin C\u00edtricos",
+  "Sin Alcohol",
+  "Vegetariano",
+  "Vegano",
+] as const;
 
 interface MenuAlergiasViewProps {
   fecha: string;
@@ -76,6 +111,11 @@ export function MenuAlergiasView({
     Record<string, boolean>
   >({});
   const [saving, setSaving] = useState(false);
+  const [structuringAi, setStructuringAi] = useState(false);
+  const [quickCustomAllergy, setQuickCustomAllergy] = useState("");
+  const [onlyAffectedByTpl, setOnlyAffectedByTpl] = useState<Record<string, boolean>>({});
+  const [showLiveTester, setShowLiveTester] = useState(false);
+  const [testerInput, setTesterInput] = useState("2 dairy free, 1 shrimp allergy, 1 no come cerdo");
   const [allergyBanner, setAllergyBanner] = useState<{
     type: "success" | "error";
     message: string;
@@ -356,8 +396,12 @@ export function MenuAlergiasView({
       const { savedCount, error } = await saveAllergyTemplatesToSupabase(
         supabase,
         validTemplates,
-        sortedActiveMenu.length > 0 ? sortedActiveMenu : draftMenu
+        sortedActiveMenu.length > 0 ? sortedActiveMenu : draftMenu,
+        { pruneRemoved: true }
       );
+      if (menuDirty) {
+        await handleSaveMenu();
+      }
 
       if (error) {
         setAllergyBanner({ type: "error", message: error });
@@ -386,6 +430,146 @@ export function MenuAlergiasView({
       setSaving(false);
     }
   }
+
+  function isPresetActiveInDraft(presetLabel: string): AllergyTemplate | undefined {
+    const pTriggers = extractAllergyTriggers(presetLabel, presetLabel);
+    const pNorm = normalizeText(presetLabel);
+    const pIsCompound = /\b(si pescado|fish ok)\b/.test(pNorm);
+    return draftAllergies.find((tpl) => {
+      const tTriggers = extractAllergyTriggers(tpl.keyword, tpl.alergia_limpia);
+      const tIsCompound = /\b(si pescado|fish ok)\b/.test(tTriggers.join(" "));
+      if (pIsCompound !== tIsCompound) return false;
+      if (normalizeText(tpl.alergia_limpia) === pNorm) return true;
+      return pTriggers.some((pt) => pt.length >= 3 && tTriggers.includes(pt));
+    });
+  }
+
+  function handleToggleQuickPreset(presetLabel: string) {
+    const existing = isPresetActiveInDraft(presetLabel);
+    if (existing) {
+      setExpandedAllergies((prev) => ({ ...prev, [existing.id]: !prev[existing.id] }));
+      const el = keywordInputRefs.current[existing.id];
+      if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
+    const id = generateTemplateUuid();
+    setAllergiesDirty(true);
+    setSavedJustNowCount(null);
+    setDraftAllergies((prev) => [
+      {
+        id,
+        keyword: normalizeText(presetLabel.replace(/^sin\s+/i, "")),
+        alergia_limpia: presetLabel,
+        sustitucion_sugerida: "",
+        sustituciones_por_tiempo: {},
+        activo: true,
+      },
+      ...prev,
+    ]);
+    setAllergyBanner({
+      type: "success",
+      message: `"${presetLabel}" marcada. Pulsa "Analizar y Dar Reglas con IA" para asignarle sin\u00f3nimos y sustituciones en todo el men\u00fa.`,
+    });
+  }
+
+  function handleAddQuickCustomAllergy() {
+    const clean = quickCustomAllergy.trim();
+    if (!clean) return;
+    setQuickCustomAllergy("");
+    handleToggleQuickPreset(clean.charAt(0).toUpperCase() + clean.slice(1));
+  }
+
+  async function handleSmartStructureAllergies(alsoSwitchToAllergies = false) {
+    if (structuringAi) return;
+    if (draftAllergies.length === 0) {
+      onNotify("error", "Marca al menos una alergia arriba antes de estructurar con IA.");
+      return;
+    }
+    setStructuringAi(true);
+    setAllergyBanner(null);
+    setSavedJustNowCount(null);
+    try {
+      const res = await fetch("/api/ai/structure-allergy-templates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          templates: draftAllergies,
+          menuItems: draftMenu,
+        }),
+      });
+      const json = (await res.json()) as {
+        error?: string;
+        templates?: AllergyTemplate[];
+        menu_allergens_by_id?: Record<string, string>;
+        stats?: {
+          templates_count: number;
+          merged_duplicates: number;
+          total_triggers: number;
+          total_course_rules: number;
+          used_ai: boolean;
+        };
+      };
+
+      if (!res.ok || !Array.isArray(json.templates)) {
+        throw new Error(json.error ?? "No se pudieron estructurar las alergias.");
+      }
+
+      setDraftAllergies(json.templates);
+      setAllergiesDirty(true);
+
+      const allergenMap = json.menu_allergens_by_id ?? {};
+      if (Object.keys(allergenMap).length > 0) {
+        let menuChanged = false;
+        const nextMenu = draftMenu.map((item) => {
+          const suggested = allergenMap[item.id];
+          if (suggested && suggested !== (item.alergenos ?? "").trim()) {
+            menuChanged = true;
+            return { ...item, alergenos: suggested };
+          }
+          return item;
+        });
+        if (menuChanged) {
+          setDraftMenu(nextMenu);
+          setMenuDirty(true);
+        }
+      }
+
+      if (alsoSwitchToAllergies) {
+        setTab("alergias");
+      }
+
+      const st = json.stats;
+      const msg = st
+        ? `\u2728 Estructura lista: ${st.templates_count} plantillas ordenadas${
+            st.merged_duplicates > 0 ? ` (${st.merged_duplicates} duplicadas unificadas)` : ""
+          } \u00b7 ${st.total_triggers} palabras clave (ES/EN) \u00b7 ${
+            st.total_course_rules
+          } reglas por tiempo. Pulsa "Guardar Plantillas" para aplicar.`
+        : "\u2728 Plantillas reorganizadas y formateadas. Pulsa Guardar Plantillas.";
+
+      setAllergyBanner({ type: "success", message: msg });
+      onNotify("info", msg);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Error al analizar las plantillas con IA.";
+      setAllergyBanner({ type: "error", message: msg });
+      onNotify("error", msg);
+    } finally {
+      setStructuringAi(false);
+    }
+  }
+
+  const liveTesterOutput = useMemo(() => {
+    if (!showLiveTester || !testerInput.trim()) return null;
+    const activeForTest = sortedActiveMenu.length > 0 ? sortedActiveMenu : draftMenu;
+    return resolveDishChangesForReservation(
+      { alergias: testerInput },
+      draftAllergies,
+      activeForTest
+    );
+  }, [draftAllergies, draftMenu, showLiveTester, sortedActiveMenu, testerInput]);
 
   async function handleDeleteAllergy(id: string) {
     const previous = draftAllergies;
@@ -937,6 +1121,19 @@ export function MenuAlergiasView({
             <div className="flex items-center gap-2">
               <button
                 type="button"
+                disabled={structuringAi}
+                onClick={() => void handleSmartStructureAllergies(false)}
+                className="rounded-full border border-[#18181B]/20 bg-white text-[#18181B] px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:border-[#18181B] transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {structuringAi ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#E11D48]" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5 text-[#E11D48]" />
+                )}
+                <span>Auto-detectar Al&eacute;rgenos IA</span>
+              </button>
+              <button
+                type="button"
                 onClick={addMenuItem}
                 className="rounded-full border border-[#E7E5DE] bg-[#EFECE4] text-[#52525B] px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-[#EFECE4] hover:text-[#18181B] transition-all flex items-center gap-1 cursor-pointer"
               >
@@ -1114,54 +1311,218 @@ export function MenuAlergiasView({
         </div>
       ) : tab === "alergias" ? (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs text-[#71717A]">
-              Define cada alergia o dieta (ej. <strong className="text-[#18181B]">Camarón / Mariscos</strong>
-              , <strong className="text-[#18181B]">Sin Cerdo</strong>, <strong className="text-[#18181B]">Vegano</strong>) y asigna
-              la sustitución exacta por tiempo afectado.
-            </p>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={addAllergyTemplate}
-                className="rounded-full border border-[#E7E5DE] bg-[#EFECE4] text-[#52525B] px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-wider hover:bg-[#EFECE4] hover:text-[#18181B] transition-all flex items-center gap-1 cursor-pointer"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>Nueva Plantilla</span>
-              </button>
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => void handleSaveAllergies()}
-                className={`rounded-full text-white font-semibold px-4 py-1.5 font-mono text-[11px] uppercase tracking-wider disabled:opacity-50 transition-all shadow-sm flex items-center gap-1.5 cursor-pointer ${
-                  savedJustNowCount !== null && !saving
-                    ? "bg-emerald-600 hover:bg-emerald-700"
-                    : "bg-[#18181B] hover:bg-[#27272A]"
-                }`}
-              >
-                {savedJustNowCount !== null && !saving ? (
-                  <Check className="h-3.5 w-3.5" />
-                ) : (
-                  <Save className="h-3.5 w-3.5" />
-                )}
-                <span>
-                  {saving
-                    ? "Guardando..."
-                    : savedJustNowCount !== null
-                      ? `✓ Plantillas guardadas (${savedJustNowCount})`
-                      : "Guardar Plantillas"}
-                </span>
-              </button>
+          {/* Panel Inteligente: 1. Marcar Alergias + 2. Estructurar con IA */}
+          <div className="rounded-2xl border border-[#E7E5DE] bg-gradient-to-br from-white via-[#FAF9F5] to-[#F6F5F0] p-4 sm:p-5 space-y-3.5 shadow-2xs">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="max-w-xl">
+                <p className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#E11D48]">
+                  Motor Inteligente de Alergias &middot; ES / EN
+                </p>
+                <h3 className="mt-0.5 text-sm font-bold text-[#18181B]">
+                  1. Marca tus alergias &rarr; 2. La IA genera palabras clave, reorganiza y da formato a las reglas
+                </h3>
+                <p className="mt-0.5 text-xs text-[#52525B]">
+                  Toca cualquier alergia para activarla o editarla. Con un clic la IA unifica duplicadas, agrega sin&oacute;nimos en espa&ntilde;ol e ingl&eacute;s y rellena los tiempos afectados con formato de pase (<code>* sin...</code>).
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowLiveTester((prev) => !prev)}
+                  className={`rounded-full border px-3.5 py-2 font-mono text-[11px] uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer ${
+                    showLiveTester
+                      ? "border-[#18181B] bg-[#18181B] text-white"
+                      : "border-[#E7E5DE] bg-white text-[#18181B] hover:border-[#18181B]"
+                  }`}
+                >
+                  <FlaskConical className="h-3.5 w-3.5" />
+                  <span>Probar Detector</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={structuringAi || saving}
+                  onClick={() => void handleSmartStructureAllergies(false)}
+                  className="rounded-full bg-[#E11D48] hover:bg-[#BE123C] text-white font-semibold px-4 py-2 font-mono text-[11px] uppercase tracking-wider disabled:opacity-55 transition-all shadow-md shadow-[#E11D48]/20 flex items-center gap-1.5 cursor-pointer"
+                >
+                  {structuringAi ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {structuringAi
+                      ? "Analizando men\u00fa y reglas..."
+                      : "Analizar, Reorganizar y Dar Reglas IA"}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={addAllergyTemplate}
+                  className="rounded-full border border-[#E7E5DE] bg-white text-[#18181B] px-3.5 py-2 font-mono text-[11px] uppercase tracking-wider hover:border-[#18181B] transition-all flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Manual</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={saving || structuringAi}
+                  onClick={() => void handleSaveAllergies()}
+                  className={`rounded-full text-white font-semibold px-4 py-2 font-mono text-[11px] uppercase tracking-wider disabled:opacity-50 transition-all shadow-sm flex items-center gap-1.5 cursor-pointer ${
+                    savedJustNowCount !== null && !saving
+                      ? "bg-emerald-600 hover:bg-emerald-700"
+                      : "bg-[#18181B] hover:bg-[#27272A]"
+                  }`}
+                >
+                  {savedJustNowCount !== null && !saving ? (
+                    <Check className="h-3.5 w-3.5" />
+                  ) : (
+                    <Save className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {saving
+                      ? "Guardando..."
+                      : savedJustNowCount !== null
+                        ? `\u2713 Guardadas (${savedJustNowCount})`
+                        : allergiesDirty
+                          ? "Guardar Cambios"
+                          : "Guardar Plantillas"}
+                  </span>
+                </button>
+              </div>
             </div>
+
+            {/* Selector rapido de alergias con 1 toque */}
+            <div className="border-t border-[#E7E5DE] pt-3 space-y-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {QUICK_ALLERGY_PRESETS.map((preset) => {
+                  const matched = isPresetActiveInDraft(preset);
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => handleToggleQuickPreset(preset)}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition cursor-pointer ${
+                        matched
+                          ? "border-[#18181B] bg-[#18181B] text-white"
+                          : "border-[#D6D3C9] bg-white text-[#52525B] hover:border-[#18181B] hover:text-[#18181B]"
+                      }`}
+                    >
+                      {matched ? (
+                        <Check className="h-3 w-3 text-emerald-400 shrink-0" />
+                      ) : (
+                        <Plus className="h-3 w-3 text-[#71717A] shrink-0" />
+                      )}
+                      <span>{preset}</span>
+                    </button>
+                  );
+                })}
+
+                <div className="inline-flex items-center gap-1 ml-1">
+                  <input
+                    type="text"
+                    value={quickCustomAllergy}
+                    onChange={(e) => setQuickCustomAllergy(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleAddQuickCustomAllergy();
+                      }
+                    }}
+                    placeholder="+ Otra (ej. Kiwi, Apio)..."
+                    className="h-7 w-44 rounded-full border border-[#D6D3C9] bg-white px-3 text-xs text-[#18181B] focus:border-[#18181B] focus:outline-none"
+                  />
+                  {quickCustomAllergy.trim() && (
+                    <button
+                      type="button"
+                      onClick={handleAddQuickCustomAllergy}
+                      className="h-7 rounded-full bg-[#18181B] px-2.5 font-mono text-[10px] font-semibold uppercase text-white cursor-pointer"
+                    >
+                      Marcar
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Probador Inteligente en Vivo */}
+            {showLiveTester && (
+              <div className="rounded-xl border border-[#18181B]/15 bg-white p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#18181B]">
+                    Simulador de Notas OpenTable en Tiempo Real
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowLiveTester(false)}
+                    className="text-xs text-[#71717A] hover:text-[#18181B] cursor-pointer"
+                  >
+                    Cerrar
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={testerInput}
+                  onChange={(e) => setTesterInput(e.target.value)}
+                  placeholder="Escribe una nota real de OpenTable (ej. 2 dairy free, 1 no shellfish fish ok, 1 sin aguacate)..."
+                  className="w-full rounded-xl border border-[#D6D3C9] bg-[#FAF9F5] px-3 py-2 text-xs font-mono text-[#18181B] focus:border-[#18181B] focus:bg-white focus:outline-none"
+                />
+                {liveTesterOutput && (
+                  <div className="space-y-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-mono text-[10px] uppercase text-[#71717A]">
+                        Reglas detectadas:
+                      </span>
+                      {liveTesterOutput.matchedTemplates.length === 0 ? (
+                        <span className="text-amber-700 font-medium">
+                          Ninguna plantilla coincidi&oacute; con este texto
+                        </span>
+                      ) : (
+                        liveTesterOutput.matchedTemplates.map((mt) => (
+                          <span
+                            key={mt}
+                            className="rounded-full bg-rose-50 border border-rose-200 px-2.5 py-0.5 font-semibold text-rose-800"
+                          >
+                            {mt}
+                          </span>
+                        ))
+                      )}
+                    </div>
+                    {Object.keys(liveTesterOutput.byDishName).length > 0 && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5 pt-1">
+                        {Object.entries(liveTesterOutput.byDishName).map(
+                          ([dishName, change]) => (
+                            <div
+                              key={dishName}
+                              className="rounded-lg border border-[#E7E5DE] bg-[#FAF9F5] px-2.5 py-1.5 flex items-center justify-between gap-2"
+                            >
+                              <span className="truncate text-[#18181B]">
+                                {dishName}
+                              </span>
+                              <span className="shrink-0 font-mono font-bold text-[#BE123C]">
+                                {change}
+                              </span>
+                            </div>
+                          )
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {allergyBanner && (
             <div
               role={allergyBanner.type === "error" ? "alert" : "status"}
-              className={`rounded-xl border px-4 py-2.5 text-xs font-medium flex items-center justify-between gap-2 ${
+              className={`rounded-xl border px-4 py-2.5 text-xs font-medium flex flex-wrap items-center justify-between gap-2 ${
                 allergyBanner.type === "error"
                   ? "border-red-300 bg-red-50 text-red-800"
-                  : "border-emerald-300 bg-emerald-50 text-emerald-800"
+                  : "border-emerald-300 bg-emerald-50 text-emerald-900"
               }`}
             >
               <div className="flex items-center gap-2">
@@ -1172,34 +1533,84 @@ export function MenuAlergiasView({
                 )}
                 <span>{allergyBanner.message}</span>
               </div>
-              <button
-                type="button"
-                onClick={() => setAllergyBanner(null)}
-                className="p-0.5 hover:opacity-70 cursor-pointer"
-                aria-label="Cerrar mensaje"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
+              <div className="flex items-center gap-2">
+                {allergiesDirty && allergyBanner.type === "success" && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void handleSaveAllergies()}
+                    className="rounded-full bg-emerald-700 px-3 py-1 font-mono text-[10px] font-bold uppercase text-white hover:bg-emerald-800 cursor-pointer"
+                  >
+                    {saving ? "Guardando..." : "Guardar y Aplicar Ahora"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setAllergyBanner(null)}
+                  className="p-0.5 hover:opacity-70 cursor-pointer"
+                  aria-label="Cerrar mensaje"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
           )}
 
           <div className="space-y-3">
-            {draftAllergies.map((t) => {
+            {draftAllergies.map((t, index) => {
               const isExpanded = Boolean(expandedAllergies[t.id]);
               const perCourseMap = t.sustituciones_por_tiempo ?? {};
               const configuredCount = Object.values(perCourseMap).filter(
                 (v) => typeof v === "string" && v.trim().length > 0
               ).length;
+              const triggerPills = t.keyword
+                .split(/[,;|]+/)
+                .map((s) => s.trim())
+                .filter(Boolean);
+              const showOnlyAffected = Boolean(onlyAffectedByTpl[t.id]);
+              const visibleCourses = showOnlyAffected
+                ? sortedActiveMenu.filter(
+                    (d) => (perCourseMap[d.id] ?? "").trim().length > 0
+                  )
+                : sortedActiveMenu;
+              const shortIngredient = (t.alergia_limpia || triggerPills[0] || "ingrediente")
+                .replace(/^sin\s+|^no\s+/i, "")
+                .split("/")[0]
+                .trim()
+                .toLowerCase();
 
               return (
                 <div
                   key={t.id}
                   className="rounded-2xl border border-[#E7E5DE] bg-white overflow-hidden shadow-[0_2px_12px_rgba(20,20,20,0.04)]"
                 >
-                  <div className="p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-center text-xs">
+                  <div className="p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-start text-xs">
                     <div className="md:col-span-3">
                       <label className="block font-mono text-[9px] uppercase text-[#71717A] mb-1">
-                        Palabra clave
+                        #{index + 1} &middot; Etiqueta / Dieta (Visible en Comanda)
+                      </label>
+                      <input
+                        type="text"
+                        value={t.alergia_limpia}
+                        onChange={(e) => {
+                          setAllergiesDirty(true);
+                          setSavedJustNowCount(null);
+                          setDraftAllergies((prev) =>
+                            prev.map((a) =>
+                              a.id === t.id
+                                ? { ...a, alergia_limpia: e.target.value }
+                                : a
+                            )
+                          );
+                        }}
+                        placeholder="Ej. Sin Camar\u00f3n"
+                        className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] font-semibold text-[#18181B] placeholder:text-[#A1A1AA] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
+                      />
+                    </div>
+
+                    <div className="md:col-span-4">
+                      <label className="block font-mono text-[9px] uppercase text-[#71717A] mb-1">
+                        Palabras clave detectoras ES / EN (separadas por coma)
                       </label>
                       <input
                         ref={(el) => {
@@ -1218,37 +1629,31 @@ export function MenuAlergiasView({
                             )
                           );
                         }}
-                        placeholder="camaron, mariscos, cerdo..."
+                        placeholder="camaron, camarones, shrimp, prawn..."
                         className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] placeholder:text-[#A1A1AA] px-2.5 py-1.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
                       />
+                      {triggerPills.length > 1 && (
+                        <div className="mt-1.5 flex flex-wrap gap-1">
+                          {triggerPills.slice(0, 8).map((pill) => (
+                            <span
+                              key={pill}
+                              className="rounded-md bg-[#F6F5F0] border border-[#E7E5DE] px-1.5 py-0.2 font-mono text-[9px] text-[#52525B]"
+                            >
+                              {pill}
+                            </span>
+                          ))}
+                          {triggerPills.length > 8 && (
+                            <span className="font-mono text-[9px] text-[#71717A]">
+                              +{triggerPills.length - 8} m&aacute;s
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     <div className="md:col-span-3">
                       <label className="block font-mono text-[9px] uppercase text-[#71717A] mb-1">
-                        Etiqueta / Dieta
-                      </label>
-                      <input
-                        type="text"
-                        value={t.alergia_limpia}
-                        onChange={(e) => {
-                          setAllergiesDirty(true);
-                          setSavedJustNowCount(null);
-                          setDraftAllergies((prev) =>
-                            prev.map((a) =>
-                              a.id === t.id
-                                ? { ...a, alergia_limpia: e.target.value }
-                                : a
-                            )
-                          );
-                        }}
-                        placeholder="Camarón / Mariscos"
-                        className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] placeholder:text-[#A1A1AA] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
-                      />
-                    </div>
-
-                    <div className="md:col-span-4">
-                      <label className="block font-mono text-[9px] uppercase text-[#71717A] mb-1">
-                        Regla general de sustitución
+                        Regla general de cocina
                       </label>
                       <input
                         type="text"
@@ -1267,12 +1672,12 @@ export function MenuAlergiasView({
                             )
                           );
                         }}
-                        placeholder="Versión sin mariscos / proteína vegetal"
+                        placeholder="Versi\u00f3n sin al\u00e9rgeno / prote\u00edna alterna"
                         className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] placeholder:text-[#A1A1AA] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
                       />
                     </div>
 
-                    <div className="md:col-span-2 flex items-end justify-end gap-1.5 pt-3 md:pt-0">
+                    <div className="md:col-span-2 flex items-center justify-end gap-1.5 pt-2 md:pt-5">
                       <button
                         type="button"
                         onClick={() =>
@@ -1281,7 +1686,11 @@ export function MenuAlergiasView({
                             [t.id]: !prev[t.id],
                           }))
                         }
-                        className="rounded-full border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-3 py-1.5 font-mono text-[10px] uppercase hover:bg-[#18181B] transition-colors flex items-center gap-1 cursor-pointer"
+                        className={`rounded-full border px-3 py-1.5 font-mono text-[10px] uppercase transition-colors flex items-center gap-1 cursor-pointer ${
+                          configuredCount > 0
+                            ? "border-[#18181B] bg-[#18181B] text-white"
+                            : "border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] hover:border-[#18181B]"
+                        }`}
                       >
                         {isExpanded ? (
                           <ChevronDown className="h-3 w-3" />
@@ -1294,7 +1703,8 @@ export function MenuAlergiasView({
                       <button
                         type="button"
                         onClick={() => void handleDeleteAllergy(t.id)}
-                        className="p-1.5 rounded-lg text-[#71717A] hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                        className="p-1.5 rounded-lg text-[#71717A] hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                        title="Eliminar plantilla"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -1303,62 +1713,120 @@ export function MenuAlergiasView({
 
                   {isExpanded && (
                     <div className="border-t border-[#E7E5DE] bg-[#FAF9F5] p-4 space-y-2.5">
-                      <p className="font-mono text-[10px] uppercase tracking-wider font-semibold text-[#52525B]">
-                        Sustitución exacta por tiempo afectado del menú
-                      </p>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="font-mono text-[10px] uppercase tracking-wider font-semibold text-[#52525B]">
+                          Sustituci&oacute;n exacta por tiempo afectado del men&uacute;
+                        </p>
+                        {configuredCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setOnlyAffectedByTpl((prev) => ({
+                                ...prev,
+                                [t.id]: !prev[t.id],
+                              }))
+                            }
+                            className="rounded-full border border-[#D6D3C9] bg-white px-2.5 py-1 font-mono text-[10px] font-semibold text-[#18181B] hover:border-[#18181B] cursor-pointer"
+                          >
+                            {showOnlyAffected
+                              ? `Ver los ${sortedActiveMenu.length} tiempos`
+                              : `Ver solo afectados (${configuredCount})`}
+                          </button>
+                        )}
+                      </div>
+
                       {sortedActiveMenu.length === 0 ? (
                         <p className="text-xs text-[#71717A]">
-                          Agrega platillos en &quot;Menú de Comandas&quot;
-                          primero.
+                          Agrega platillos en &quot;Men&uacute; de Comandas&quot; primero.
                         </p>
                       ) : (
                         <div className="divide-y divide-[#E7E5DE] rounded-xl border border-[#E7E5DE] bg-white">
-                          {sortedActiveMenu.map((dish) => (
-                            <div
-                              key={dish.id}
-                              className="p-2.5 grid grid-cols-1 md:grid-cols-12 gap-2 items-center text-xs"
-                            >
-                              <div className="md:col-span-5">
-                                <span className="font-mono text-[10px] text-[#18181B] mr-1.5">
-                                  #{dish.orden}
-                                </span>
-                                <span className="font-medium text-[#18181B]">
-                                  {dish.platillo}
-                                </span>
-                                {dish.alergenos && (
-                                  <span className="ml-2 font-mono text-[10px] text-[#71717A]">
-                                    [{dish.alergenos}]
+                          {visibleCourses.map((dish) => {
+                            const currentVal = perCourseMap[dish.id] ?? "";
+                            const hasChange = currentVal.trim().length > 0;
+                            const setCourseVal = (nextVal: string) => {
+                              setAllergiesDirty(true);
+                              setSavedJustNowCount(null);
+                              setDraftAllergies((prev) =>
+                                prev.map((a) =>
+                                  a.id === t.id
+                                    ? {
+                                        ...a,
+                                        sustituciones_por_tiempo: {
+                                          ...(a.sustituciones_por_tiempo ?? {}),
+                                          [dish.id]: nextVal,
+                                        },
+                                      }
+                                    : a
+                                )
+                              );
+                            };
+
+                            return (
+                              <div
+                                key={dish.id}
+                                className={`p-2.5 grid grid-cols-1 md:grid-cols-12 gap-2 items-center text-xs ${
+                                  hasChange ? "bg-rose-50/35" : ""
+                                }`}
+                              >
+                                <div className="md:col-span-5">
+                                  <span className="font-mono text-[10px] text-[#71717A] mr-1.5">
+                                    #{dish.orden}
                                   </span>
-                                )}
+                                  <span className="font-medium text-[#18181B]">
+                                    {dish.platillo}
+                                  </span>
+                                  {dish.alergenos && (
+                                    <span className="ml-2 font-mono text-[10px] text-[#71717A]">
+                                      [{dish.alergenos}]
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="md:col-span-7 flex flex-wrap sm:flex-nowrap items-center gap-1.5">
+                                  <input
+                                    type="text"
+                                    value={currentVal}
+                                    onChange={(e) => setCourseVal(e.target.value)}
+                                    placeholder="Sin cambio (o escribe * sustituci\u00f3n)..."
+                                    className={`w-full rounded-xl border px-2.5 py-1.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#18181B]/15 ${
+                                      hasChange
+                                        ? "border-rose-300 bg-white font-bold text-[#BE123C]"
+                                        : "border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] placeholder:text-[#A1A1AA]"
+                                    }`}
+                                  />
+                                  <div className="flex shrink-0 items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setCourseVal(`* sin ${shortIngredient}`)
+                                      }
+                                      title={`Marcar * sin ${shortIngredient}`}
+                                      className="rounded-lg border border-[#E7E5DE] bg-[#FAF9F5] px-2 py-1 font-mono text-[10px] text-[#52525B] hover:border-[#18181B] hover:text-[#18181B] cursor-pointer"
+                                    >
+                                      * sin
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setCourseVal("* vegetal")}
+                                      className="rounded-lg border border-[#E7E5DE] bg-[#FAF9F5] px-2 py-1 font-mono text-[10px] text-[#52525B] hover:border-[#18181B] hover:text-[#18181B] cursor-pointer"
+                                    >
+                                      * veg
+                                    </button>
+                                    {hasChange && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setCourseVal("")}
+                                        title="Quitar cambio de este tiempo"
+                                        className="rounded-lg border border-rose-200 bg-white p-1 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                      >
+                                        <X className="h-3 w-3" />
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
                               </div>
-                              <div className="md:col-span-7">
-                                <input
-                                  type="text"
-                                  value={perCourseMap[dish.id] ?? ""}
-                                  onChange={(e) => {
-                                    setAllergiesDirty(true);
-                                    setSavedJustNowCount(null);
-                                    setDraftAllergies((prev) =>
-                                      prev.map((a) =>
-                                        a.id === t.id
-                                          ? {
-                                              ...a,
-                                              sustituciones_por_tiempo: {
-                                                ...(a.sustituciones_por_tiempo ??
-                                                  {}),
-                                                [dish.id]: e.target.value,
-                                              },
-                                            }
-                                          : a
-                                      )
-                                    );
-                                  }}
-                                  placeholder="Si afecta este tiempo, escribir platillo sustituto..."
-                                  className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] placeholder:text-[#A1A1AA] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
-                                />
-                              </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       )}
                     </div>
