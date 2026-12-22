@@ -31,6 +31,10 @@ import {
 } from "@/lib/closureNormalizer";
 import { getSupabaseClient } from "@/lib/supabase";
 import { calculateCashTotals } from "@/lib/cashReportTotals";
+import {
+  broadcastCashClosureSync,
+  buildCashRowsFromComandas,
+} from "@/lib/cashClosureSync";
 import { waitForPrintImages } from "@/lib/waitForPrintImages";
 import { safeSupabaseWrite } from "@/lib/supabaseSafeWrite";
 import {
@@ -351,9 +355,47 @@ export function ReporteCajaView({
     const matched = (rowsData ?? [])
       .map((row) => normalizeCashReportRow(row as Record<string, unknown>))
       .find((row) => row.date === fecha && row.turno === turno);
-    const nextReport = matched
+    let nextReport = matched
       ? buildDailyCashReport(matched.raw, fecha, turno)
       : emptyReport(fecha, turno);
+
+    if (!matched || nextReport.mesas_data.length === 0) {
+      let sourceComandas = comandas.filter(
+        (c) =>
+          (c.fecha || c.service_date) === fecha &&
+          (c.turno ? c.turno === turno : turno === "cena")
+      );
+      if (sourceComandas.length === 0) {
+        const { data: shiftRows } = await supabase
+          .from("shift_comandas")
+          .select("*")
+          .or(`fecha.eq.${fecha},service_date.eq.${fecha}`)
+          .limit(500);
+        if (shiftRows && shiftRows.length > 0) {
+          sourceComandas = unpackShiftComandasRows(
+            shiftRows as Array<Record<string, unknown>>,
+            fecha
+          ).filter(
+            (c) =>
+              (c.fecha || c.service_date) === fecha &&
+              (c.turno ? c.turno === turno : turno === "cena")
+          );
+        }
+      }
+      if (sourceComandas.length > 0) {
+        const built = buildCashRowsFromComandas(sourceComandas, categoryRates);
+        nextReport = {
+          ...nextReport,
+          mesas_data: built.mesas,
+          cargos_extra: {
+            ...nextReport.cargos_extra,
+            privado: Math.max(nextReport.cargos_extra.privado || 0, built.privadoCount),
+            mesa_chef: Math.max(nextReport.cargos_extra.mesa_chef || 0, built.mesaChefCount),
+          },
+          pax_total: built.mesas.reduce((s, r) => s + (Number(r.pax) || 0), 0),
+        };
+      }
+    }
     if (preserveLocalChanges && (
       saveStateRef.current === "saving" ||
       JSON.stringify(reportRef.current) !== syncedReportRef.current
@@ -486,6 +528,7 @@ export function ReporteCajaView({
 
       setSaveState("saved");
       syncedReportRef.current = JSON.stringify(nextReport);
+      broadcastCashClosureSync(supabase, nextReport.fecha, "caja");
       setRemoteConflict(false);
       if (manualSave) {
         await onAudit("daily_cash_report.saved", null, {
@@ -851,7 +894,11 @@ export function ReporteCajaView({
       source = unpackShiftComandasRows(
         (rowsData as Array<Record<string, unknown>>) ?? [],
         fecha
-      ).filter((c) => (c.fecha || c.service_date) === fecha);
+      ).filter(
+            (c) =>
+              (c.fecha || c.service_date) === fecha &&
+              (c.turno ? c.turno === turno : turno === "cena")
+          );
     }
     if (source.length === 0) {
       onNotify("error", "No hay comandas cargadas para sincronizar en Caja.");

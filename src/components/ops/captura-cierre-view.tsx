@@ -27,6 +27,11 @@ import {
 import { compressEvidenceImage } from "@/lib/imageCompression";
 import { resolveCleanTicketSurname } from "@/lib/printTickets";
 import { fetchWarehouseClosureCost, warehouseCostBudget, type WarehouseClosureCost } from "@/lib/warehouseClosureCost";
+import {
+  broadcastCashClosureSync,
+  fetchDailyCashSummary,
+  type DailyCashSummary,
+} from "@/lib/cashClosureSync";
 import { summarizeTableTimings, type TableTimingsSummary } from "@/lib/tableTimings";
 import { useTableTimers, type TableTimer } from "@/components/ops/table-timers";
 import { TableTimingsSummaryView } from "@/components/ops/table-timings-summary";
@@ -230,6 +235,7 @@ export function CapturaCierreView({
   const logoDataUrl = "/logos/lechique.png";
   const [syncedPrintComandas, setPrintComandas] = useState<ShiftComanda[]>([]);
   const [detectedCancelled, setDetectedCancelled] = useState<CancelledComanda[]>([]);
+  const [cashSummary, setCashSummary] = useState<DailyCashSummary | null>(null);
   const printComandas = useMemo(() => {
     const syncedForDate = syncedPrintComandas.filter(
       (comanda) => (comanda.fecha || comanda.service_date) === closure.fecha
@@ -336,6 +342,65 @@ export function CapturaCierreView({
     }, 0);
     return () => clearTimeout(timer);
   }, [initialDate]);
+
+  useEffect(() => {
+    let active = true;
+    const targetDate = closure.fecha;
+
+    async function loadCashSummary() {
+      try {
+        const summary = await fetchDailyCashSummary(supabase, targetDate);
+        if (!active) return;
+        setCashSummary(summary);
+        if (summary.hasData) {
+          setClosure((prev) => {
+            if (prev.fecha !== targetDate) return prev;
+            const prevIsEmpty =
+              Number(prev.venta_alimentos) === 0 &&
+              Number(prev.venta_bebidas) === 0;
+            if (!prevIsEmpty) return prev;
+            return {
+              ...prev,
+              comensales_pax: summary.pax || prev.comensales_pax,
+              venta_alimentos: summary.alimentos,
+              venta_bebidas: summary.bebidas,
+              no_shows: Math.max(
+                Number(prev.no_shows) || 0,
+                summary.cancelaciones + summary.noShows
+              ),
+            };
+          });
+          setPrivadoExtra((prev) => (prev === 0 && summary.privado > 0 ? summary.privado : prev));
+        }
+      } catch {
+        // Silencioso si no hay permisos de lectura en caja
+      }
+    }
+
+    const syncCh = supabase
+      .channel(`cierre-cash-bridge:${profile.id}:${targetDate}`)
+      .on("broadcast", { event: "sync_updated" }, (payload) => {
+        if (!active) return;
+        const p = payload?.payload as { fecha?: string } | undefined;
+        if (!p?.fecha || p.fecha === targetDate) {
+          void loadCashSummary();
+        }
+      })
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "daily_cash_reports" },
+        () => {
+          if (active) void loadCashSummary();
+        }
+      )
+      .subscribe();
+
+    void loadCashSummary();
+    return () => {
+      active = false;
+      void supabase.removeChannel(syncCh);
+    };
+  }, [closure.fecha, profile.id, supabase]);
 
   useEffect(() => {
     let active = true;
@@ -1134,6 +1199,7 @@ export function CapturaCierreView({
         totalGeneralOverride,
       });
       setRealtimeConflict(false);
+      broadcastCashClosureSync(supabase, closure.fecha, "cierre");
 
       try {
         if (loadedClosureDate) {
@@ -1464,6 +1530,85 @@ export function CapturaCierreView({
           })}
         </div>
       )}
+
+      {/* Barra de Cuadre en Vivo: Caja del Turno <-> Cierre Diario */}
+      {cashSummary && cashSummary.hasData && (() => {
+        const diffAlim = Math.round((kpis.alimentosNeto - cashSummary.alimentos) * 100) / 100;
+        const diffBeb = Math.round((kpis.bebidasNeto - cashSummary.bebidas) * 100) / 100;
+        const diffPax = (Number(closure.comensales_pax) || 0) - cashSummary.pax;
+        const diffTotal = Math.round((kpis.ventaTotal - cashSummary.totalGeneral) * 100) / 100;
+        const isExact =
+          Math.abs(diffAlim) < 1 &&
+          Math.abs(diffBeb) < 1 &&
+          diffPax === 0;
+
+        return (
+          <div
+            className={`rounded-2xl border px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-3 print:hidden ${
+              isExact
+                ? "border-emerald-200 bg-emerald-50/60 text-emerald-950"
+                : "border-amber-300 bg-amber-50/75 text-amber-950"
+            }`}
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <CheckCircle2
+                className={`h-4 w-4 shrink-0 ${
+                  isExact ? "text-emerald-600" : "text-amber-600"
+                }`}
+              />
+              <span className="font-semibold">
+                {isExact
+                  ? "Sincronizado con Caja del Turno \u00b7 Cuadre exacto"
+                  : "Diferencia detectada frente a Caja del Turno"}
+              </span>
+              <span className="font-mono text-[11px] opacity-85">
+                Caja: {cashSummary.pax} PAX &middot; Alim {formatMoney(cashSummary.alimentos)} &middot; Beb {formatMoney(cashSummary.bebidas)} &middot; Total {formatMoney(cashSummary.totalGeneral)}
+              </span>
+              {!isExact && (
+                <span className="rounded-full bg-white border border-amber-300 px-2.5 py-0.5 font-mono text-[10px] font-bold text-amber-900">
+                  {[
+                    diffPax !== 0 ? `PAX ${diffPax > 0 ? "+" : ""}${diffPax}` : "",
+                    Math.abs(diffAlim) >= 1 ? `Alim ${diffAlim > 0 ? "+" : ""}${formatMoney(diffAlim)}` : "",
+                    Math.abs(diffBeb) >= 1 ? `Beb ${diffBeb > 0 ? "+" : ""}${formatMoney(diffBeb)}` : "",
+                    Math.abs(diffTotal) >= 1 ? `Total ${diffTotal > 0 ? "+" : ""}${formatMoney(diffTotal)}` : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" \u00b7 ")}
+                </span>
+              )}
+            </div>
+
+            {!isExact && (
+              <button
+                type="button"
+                onClick={() => {
+                  setClosure((prev) => ({
+                    ...prev,
+                    comensales_pax: cashSummary.pax,
+                    venta_alimentos: cashSummary.alimentos,
+                    venta_bebidas: cashSummary.bebidas,
+                    no_shows: Math.max(
+                      Number(prev.no_shows) || 0,
+                      cashSummary.cancelaciones + cashSummary.noShows
+                    ),
+                  }));
+                  if (cashSummary.privado > 0) setPrivadoExtra(cashSummary.privado);
+                  setTotalGeneralOverride(
+                    cashSummary.totalGeneral > 0 ? cashSummary.totalGeneral : null
+                  );
+                  onNotify(
+                    "info",
+                    `Totales sincronizados desde Caja del Turno (${cashSummary.pax} PAX). Pulsa "Guardar Cierre Diario" para confirmar.`
+                  );
+                }}
+                className="touch-manipulation shrink-0 rounded-full bg-[#18181B] px-3.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-white hover:bg-[#27272A] cursor-pointer"
+              >
+                Traer totales de Caja
+              </button>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Tarjetas KPI en vivo */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 print:hidden">
