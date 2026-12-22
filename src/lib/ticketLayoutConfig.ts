@@ -131,6 +131,8 @@ export interface TicketLayoutConfig {
   boxMarkerSizeMm?: number;
 
   // Observaciones
+  obsEnabled?: boolean;
+  obsAllergiesPlacement?: "inside" | "outside";
   obsTitle?: string;
   obsTitleFontPt?: number;
   obsTextFontPt?: number;
@@ -272,12 +274,14 @@ export const DEFAULT_TICKET_LAYOUT: TicketLayoutConfig = {
   boxMarkerShape: "square",
   boxMarkerSizeMm: 2.8,
 
+  obsEnabled: true,
+  obsAllergiesPlacement: "inside",
   obsTitle: "",
   obsTitleFontPt: 6.8,
   obsTextFontPt: 7.7,
   obsIncludeAllergies: true,
   obsIncludeCelebrations: true,
-  obsIncludeNotes: false,
+  obsIncludeNotes: true,
   obsGuideLines: 0,
   obsInnerFrame: false,
 };

@@ -37,7 +37,7 @@ import {
 } from "@/lib/allergyStructurer";
 import { getSupabaseClient } from "@/lib/supabase";
 import { computeAdaptivePrintSpec, printAdaptiveBlankTickets } from "@/lib/printTickets";
-import { useTicketLayoutConfig } from "@/lib/ticketLayoutConfig";
+import { useTicketLayoutConfig, type TicketLayoutConfig } from "@/lib/ticketLayoutConfig";
 import { getTodayInTimeZone } from "@/lib/timezone";
 import type {
   AllergyTemplate,
@@ -117,6 +117,7 @@ export function MenuAlergiasView({
     Record<string, boolean>
   >({});
   const [saving, setSaving] = useState(false);
+  const [savingObsConfig, setSavingObsConfig] = useState(false);
   const [structuringAi, setStructuringAi] = useState(false);
   const [quickCustomAllergy, setQuickCustomAllergy] = useState("");
   const [onlyAffectedByTpl, setOnlyAffectedByTpl] = useState<Record<string, boolean>>({});
@@ -229,6 +230,47 @@ export function MenuAlergiasView({
         .sort((a, b) => a.orden - b.orden),
     [draftMenu]
   );
+
+  async function handleUpdateTicketObsConfig(patch: Partial<TicketLayoutConfig>) {
+    if (savingObsConfig) return;
+    setSavingObsConfig(true);
+    try {
+      const base = ticketLayout.config;
+      const next: TicketLayoutConfig = {
+        ...base,
+        ...patch,
+      };
+      if (
+        patch.obsEnabled === true &&
+        next.obsIncludeAllergies === false &&
+        next.obsIncludeCelebrations === false &&
+        next.obsIncludeNotes === false
+      ) {
+        next.obsIncludeAllergies = true;
+        next.obsIncludeCelebrations = true;
+        next.obsIncludeNotes = true;
+      }
+      await ticketLayout.save(next);
+      void onAudit("ticket_layout.obs_toggled", null, patch as Record<string, unknown>).catch(
+        () => {}
+      );
+      onNotify(
+        "info",
+        next.obsEnabled === false
+          ? "Observaciones de comanda deshabilitadas (cuadro limpio al imprimir)."
+          : "Configuraci\u00f3n de Observaciones de comanda actualizada."
+      );
+    } catch (err) {
+      onNotify(
+        "error",
+        err instanceof Error
+          ? err.message
+          : "No se pudo guardar la opci\u00f3n de Observaciones (requiere rol Admin)."
+      );
+    } finally {
+      setSavingObsConfig(false);
+    }
+  }
 
   function editDraftMenu(updater: (prev: MenuItem[]) => MenuItem[]) {
     setMenuDirty(true);
@@ -1141,6 +1183,167 @@ export function MenuAlergiasView({
 
       {tab === "menu" ? (
         <div className="space-y-4">
+          {/* Control rapido: Prender / Apagar Alergias e Info en Observaciones de la Comanda */}
+          <div className="rounded-2xl border border-[#E7E5DE] bg-[#FAF9F5] p-4 flex flex-col gap-3 shadow-2xs">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#18181B]">
+                    Observaciones en Comanda Impresa
+                  </span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 font-mono text-[9px] font-bold uppercase ${
+                      ticketLayout.config.obsEnabled !== false
+                        ? "bg-emerald-100 text-emerald-900"
+                        : "bg-zinc-200 text-zinc-700"
+                    }`}
+                  >
+                    {ticketLayout.config.obsEnabled !== false
+                      ? "Habilitado"
+                      : "Deshabilitado"}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-xs text-[#52525B]">
+                  {ticketLayout.config.obsEnabled !== false
+                    ? "Imprime autom\u00e1ticamente alergias, celebraciones e info operativa en el bloque de Observaciones."
+                    : "Cuadro de Observaciones en blanco para escribir a mano (los cambios * por platillo en la tabla se mantienen)."}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={ticketLayout.config.obsEnabled !== false}
+                disabled={savingObsConfig || !ticketLayout.loaded}
+                onClick={() =>
+                  void handleUpdateTicketObsConfig({
+                    obsEnabled: ticketLayout.config.obsEnabled === false,
+                  })
+                }
+                className={`touch-manipulation inline-flex items-center gap-2.5 rounded-full border px-4 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider transition-all cursor-pointer disabled:opacity-50 ${
+                  ticketLayout.config.obsEnabled !== false
+                    ? "border-[#18181B] bg-[#18181B] text-white shadow-xs"
+                    : "border-[#D6D3C9] bg-white text-[#52525B] hover:border-[#18181B] hover:text-[#18181B]"
+                }`}
+              >
+                <span
+                  className={`h-2.5 w-2.5 rounded-full ${
+                    ticketLayout.config.obsEnabled !== false
+                      ? "bg-emerald-400"
+                      : "bg-zinc-300"
+                  }`}
+                />
+                <span>
+                  {ticketLayout.config.obsEnabled !== false
+                    ? "Prendido \u00b7 Deshabilitar"
+                    : "Apagado \u00b7 Habilitar"}
+                </span>
+              </button>
+            </div>
+
+            {ticketLayout.config.obsEnabled !== false && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E7E5DE] pt-2.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-[#71717A] mr-1">
+                    Incluir:
+                  </span>
+                  <button
+                    type="button"
+                    disabled={savingObsConfig}
+                    onClick={() =>
+                      void handleUpdateTicketObsConfig({
+                        obsIncludeAllergies:
+                          ticketLayout.config.obsIncludeAllergies === false,
+                      })
+                    }
+                    className={`rounded-full border px-3 py-1 text-xs font-medium transition cursor-pointer ${
+                      ticketLayout.config.obsIncludeAllergies !== false
+                        ? "border-[#18181B] bg-[#18181B] text-white"
+                        : "border-[#D6D3C9] bg-white text-[#71717A]"
+                    }`}
+                  >
+                    {ticketLayout.config.obsIncludeAllergies !== false ? "\u2713 " : ""}
+                    Alergias
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={savingObsConfig}
+                    onClick={() =>
+                      void handleUpdateTicketObsConfig({
+                        obsIncludeCelebrations:
+                          ticketLayout.config.obsIncludeCelebrations === false,
+                      })
+                    }
+                    className={`rounded-full border px-3 py-1 text-xs font-medium transition cursor-pointer ${
+                      ticketLayout.config.obsIncludeCelebrations !== false
+                        ? "border-[#18181B] bg-[#18181B] text-white"
+                        : "border-[#D6D3C9] bg-white text-[#71717A]"
+                    }`}
+                  >
+                    {ticketLayout.config.obsIncludeCelebrations !== false ? "\u2713 " : ""}
+                    Celebraciones
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={savingObsConfig}
+                    onClick={() =>
+                      void handleUpdateTicketObsConfig({
+                        obsIncludeNotes: !ticketLayout.config.obsIncludeNotes,
+                      })
+                    }
+                    className={`rounded-full border px-3 py-1 text-xs font-medium transition cursor-pointer ${
+                      ticketLayout.config.obsIncludeNotes
+                        ? "border-[#18181B] bg-[#18181B] text-white"
+                        : "border-[#D6D3C9] bg-white text-[#71717A]"
+                    }`}
+                  >
+                    {ticketLayout.config.obsIncludeNotes ? "\u2713 " : ""}
+                    Info de Comanda (Hab / VIP / Notas)
+                  </button>
+                </div>
+
+                {ticketLayout.config.obsIncludeAllergies !== false && (
+                  <div className="inline-flex items-center rounded-full border border-[#E7E5DE] bg-white p-0.5 font-mono text-[10px]">
+                    <button
+                      type="button"
+                      disabled={savingObsConfig}
+                      onClick={() =>
+                        void handleUpdateTicketObsConfig({
+                          obsAllergiesPlacement: "inside",
+                        })
+                      }
+                      className={`rounded-full px-2.5 py-1 uppercase transition cursor-pointer ${
+                        (ticketLayout.config.obsAllergiesPlacement ?? "inside") ===
+                        "inside"
+                          ? "bg-[#18181B] font-semibold text-white"
+                          : "text-[#71717A] hover:text-[#18181B]"
+                      }`}
+                    >
+                      En Observaciones
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingObsConfig}
+                      onClick={() =>
+                        void handleUpdateTicketObsConfig({
+                          obsAllergiesPlacement: "outside",
+                        })
+                      }
+                      className={`rounded-full px-2.5 py-1 uppercase transition cursor-pointer ${
+                        ticketLayout.config.obsAllergiesPlacement === "outside"
+                          ? "bg-[#18181B] font-semibold text-white"
+                          : "text-[#71717A] hover:text-[#18181B]"
+                      }`}
+                    >
+                      Fuera abajo
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs text-[#71717A]">
               Usa decimales en <strong className="text-[#18181B]">Orden</strong> (ej.{" "}

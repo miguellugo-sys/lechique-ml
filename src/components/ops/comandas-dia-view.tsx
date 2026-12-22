@@ -31,6 +31,7 @@ import {
   computeAdaptivePrintSpec,
   extractTicketCelebrationKeywords,
   extractTicketCleanAllergies,
+  extractTicketCleanInfo,
   formatTicketTime,
   formatTicketSurname,
   printAdaptiveBlankTickets,
@@ -405,7 +406,7 @@ export function ComandasDiaView({
           wrappedExtraLines += Math.max(0, Math.ceil(formatted.length / 13) - 1);
         }
       }
-      const obsChars = buildTicketObservations(c).join(" / ").length;
+      const obsChars = ticketLayout.config.obsEnabled === false ? 0 : buildTicketObservations(c).join(" / ").length;
       if (dishChanges > maxDishChanges) maxDishChanges = dishChanges;
       if (wrappedExtraLines > maxWrappedChangeLines) {
         maxWrappedChangeLines = wrappedExtraLines;
@@ -2207,8 +2208,22 @@ export function ComandasDiaView({
                 }`}
               >
                 {pageGroup.map((c, cIdx) => {
-                  const celebKeyword = extractTicketCelebrationKeywords(c.celebraciones);
-                  const outsideAllergies = extractTicketCleanAllergies(c);
+                  const obsEnabled = ticketLayout.config.obsEnabled !== false;
+                  const allergyPlacement = ticketLayout.config.obsAllergiesPlacement ?? "inside";
+                  const celebKeyword =
+                    obsEnabled && ticketLayout.config.obsIncludeCelebrations !== false
+                      ? extractTicketCelebrationKeywords(c.celebraciones)
+                      : "";
+                  const cleanAllergiesList =
+                    obsEnabled && ticketLayout.config.obsIncludeAllergies !== false
+                      ? extractTicketCleanAllergies(c)
+                      : [];
+                  const insideAllergies = allergyPlacement === "inside" ? cleanAllergiesList : [];
+                  const outsideAllergies = allergyPlacement === "outside" ? cleanAllergiesList : [];
+                  const extraComandaInfo =
+                    obsEnabled && ticketLayout.config.obsIncludeNotes === true
+                      ? extractTicketCleanInfo(c)
+                      : "";
                   const surname = formatTicketSurname(c.huesped, ticketLayout.config.showHonorific);
                   const rawWaiter =
                     c.mesero?.trim() ||
@@ -2347,10 +2362,25 @@ export function ComandasDiaView({
                         </tbody>
                       </table>
 
-                      <div style={{ minHeight: `${adaptivePrintSpec.obsBoxHeightMm}mm` }} className={`${ticketLayout.config.innerBoxes ? "border-t border-zinc-900" : ""} pt-[1mm] mt-[0.8mm] font-mono`}>
+                      <div style={{ minHeight: `${adaptivePrintSpec.obsBoxHeightMm}mm` }} className={`${ticketLayout.config.innerBoxes ? "border-t border-zinc-900" : ""} pt-[1mm] mt-[0.8mm] font-mono space-y-[0.7mm]`}>
+                        {obsEnabled && ticketLayout.config.obsTitle?.trim() ? (
+                          <p className="font-bold text-[6.8pt] uppercase">
+                            {ticketLayout.config.obsTitle.trim()}
+                          </p>
+                        ) : null}
                         {celebKeyword ? (
                           <p className="font-bold text-[7.7pt] leading-[1.18] break-words">
                             {celebKeyword}
+                          </p>
+                        ) : null}
+                        {insideAllergies.length > 0 ? (
+                          <p className="font-extrabold text-[7.6pt] leading-[1.18] uppercase break-words">
+                            {insideAllergies.map((a) => (a.startsWith("*") ? a : `* ${a}`)).join(" / ")}
+                          </p>
+                        ) : null}
+                        {extraComandaInfo ? (
+                          <p className="font-semibold text-[7.3pt] leading-[1.18] break-words">
+                            {extraComandaInfo}
                           </p>
                         ) : null}
                       </div>

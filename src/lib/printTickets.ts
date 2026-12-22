@@ -169,6 +169,69 @@ export function extractTicketCleanAllergies(comanda: ShiftComanda): string[] {
 
   return kept.map((k) => k.text);
 }
+const TICKET_INFO_NOISE_REGEX =
+  /\b(pms\b|lp\.?\s*aut\b|waiver\b|pendiente\s+waiver|waiver\s+ok|ok\s+waiver|ligas?\s+de\s+pago|excepci[o\u00f3]n\s+de\s+pago|confirmad[oa]\b|reservad[oa]\b|finalizada\b|sentad[oa]\b|sin\s+alergias|sin\s+restricciones|no\s+menciona[n]?|n\/?a\b|ningun[ao]?\b)\b/i;
+
+export function extractTicketCleanInfo(comanda: ShiftComanda): string {
+  const parts: string[] = [];
+  const seen = new Set<string>();
+
+  const pushUnique = (raw?: string | null) => {
+    const clean = String(raw ?? "").replace(/\s+/g, " ").trim();
+    if (!clean) return;
+    const norm = clean
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[:.\s-]+/g, " ")
+      .trim();
+    if (!norm || seen.has(norm)) return;
+    seen.add(norm);
+    parts.push(clean);
+  };
+
+  const cat = (comanda.categoria ?? "").trim();
+  const catNorm = cat
+    .toUpperCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+  if (cat && catNorm !== "HUESPED XCARET") {
+    pushUnique(cat);
+  }
+
+  for (const tag of comanda.vip_tags ?? []) {
+    if (tag && !TICKET_INFO_NOISE_REGEX.test(tag)) {
+      pushUnique(tag);
+    }
+  }
+
+  const hab = (comanda.habitacion ?? "").trim();
+  if (hab && !/^extern/i.test(hab)) {
+    pushUnique(/^hab\b/i.test(hab) ? hab : `Hab ${hab}`);
+  }
+
+  const bev = [comanda.bebida, comanda.barra]
+    .map((v) => (v ?? "").trim())
+    .filter(Boolean)
+    .join(" + ");
+  if (bev) pushUnique(bev);
+
+  if (comanda.notas?.trim()) {
+    const segs = comanda.notas.split(/[\u00b7|;\n]+|(?:\s+-\s+)/);
+    for (const rawSeg of segs) {
+      const s = rawSeg.trim();
+      if (!s) continue;
+      if (/^(celebraci[o\u00f3]n(?:es)?|celebran|celeb|alergias?|preferencias|restricciones|hab(?:itaci[o\u00f3]n)?|obs)\s*[:.]/i.test(s)) {
+        continue;
+      }
+      if (TICKET_INFO_NOISE_REGEX.test(s)) continue;
+      pushUnique(s);
+    }
+  }
+
+  return parts.join(" \u00b7 ");
+}
+
 import { waitForPrintImages } from "@/lib/waitForPrintImages";
 import {
   computeNormalizedColumnWidths,
@@ -1478,14 +1541,28 @@ export function renderSingleTicketHtml(params: {
         <tbody>${rowsHtml}</tbody>
       </table>`;
 
+  const obsEnabled = cfg.obsEnabled !== false;
+  const allergyPlacement = cfg.obsAllergiesPlacement ?? "inside";
+
   const celebrationKeywords =
-    comanda && cfg.obsIncludeCelebrations !== false
+    comanda && obsEnabled && cfg.obsIncludeCelebrations !== false
       ? extractTicketCelebrationKeywords(comanda.celebraciones)
       : "";
-  const outsideAllergies =
-    comanda && cfg.obsIncludeAllergies !== false
+  const rawCleanAllergies =
+    comanda && obsEnabled && cfg.obsIncludeAllergies !== false
       ? extractTicketCleanAllergies(comanda)
       : [];
+  const formattedAllergies = rawCleanAllergies
+    .map((a) => (a.startsWith("*") ? a : `* ${a}`))
+    .join(" / ");
+  const insideAllergiesText =
+    allergyPlacement === "inside" ? formattedAllergies : "";
+  const outsideAllergies =
+    allergyPlacement === "outside" ? rawCleanAllergies : [];
+  const extraInfoText =
+    comanda && obsEnabled && cfg.obsIncludeNotes === true
+      ? extractTicketCleanInfo(comanda)
+      : "";
   void getObservationsText;
 
   const guideCount = Math.max(0, Math.min(10, Math.round(cfg.obsGuideLines ?? 0)));
@@ -1493,13 +1570,24 @@ export function renderSingleTicketHtml(params: {
     .map(() => '<div class="obs-guide-line"></div>')
     .join("");
 
+  const obsTitleText = obsEnabled && cfg.obsTitle?.trim() ? cfg.obsTitle.trim() : "";
+
   const obsHtml = hidden.has("observations")
     ? ""
     : `<div class="ticket-obs">
+        ${obsTitleText ? `<p class="ticket-obs-title">${escapeHtml(obsTitleText)}</p>` : ""}
         ${celebrationKeywords
-      ? `<p class="ticket-obs-text">${escapeHtml(celebrationKeywords)}</p>`
-      : ""
-    }
+          ? `<p class="ticket-obs-text">${escapeHtml(celebrationKeywords)}</p>`
+          : ""
+        }
+        ${insideAllergiesText
+          ? `<p class="ticket-obs-text" style="text-transform:uppercase;font-weight:800;">${escapeHtml(insideAllergiesText)}</p>`
+          : ""
+        }
+        ${extraInfoText
+          ? `<p class="ticket-obs-text" style="font-weight:600;">${escapeHtml(extraInfoText)}</p>`
+          : ""
+        }
         ${guidesHtml}
       </div>`;
 
