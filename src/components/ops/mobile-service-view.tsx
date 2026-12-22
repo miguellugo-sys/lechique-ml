@@ -26,6 +26,7 @@ import {
   X,
 } from "lucide-react";
 import { BrandLogos } from "@/components/brand-logos";
+import { OpenTableDatePicker } from "@/components/ops/opentable-date-picker";
 import {
   sanitizeAllergyList,
   sanitizeAllergyText,
@@ -317,13 +318,7 @@ export function MobileServiceView({
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
-            <input
-              type="date"
-              value={fecha}
-              onChange={(event) => onFechaChange(event.target.value)}
-              className="h-10 w-full min-w-0 rounded-xl border border-[#E7E5DE] bg-white px-2 text-center text-base font-semibold text-[#18181B]"
-              aria-label="Fecha"
-            />
+            <OpenTableDatePicker fecha={fecha} minDate={restrictedPax ? initialDate : undefined} onChange={onFechaChange} compact />
             <button
               type="button"
               onClick={() => onFechaChange(addDays(fecha, 1))}

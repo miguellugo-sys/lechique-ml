@@ -33,6 +33,7 @@ import {
   X,
 } from "lucide-react";
 import { EditorialFooter } from "@/components/editorial-footer";
+import { OpenTableDatePicker } from "@/components/ops/opentable-date-picker";
 import { resolveCleanTicketSurname } from "@/lib/printTickets";
 import {
   buildDeterministicReservationId,
@@ -1860,9 +1861,12 @@ export function ComandasWorkspace({
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
                 </button>
-                <span className="font-mono text-xs px-2 text-slate-900 font-semibold">
-                  {formatSpanishDate(fecha)}
-                </span>
+                <OpenTableDatePicker
+                  fecha={fecha}
+                  minDate={restrictedPax ? initialDate : undefined}
+                  onChange={handleFechaChange}
+                  formattedLabel={formatSpanishDate(fecha)}
+                />
                 <button
                   type="button"
                   onClick={() => handleFechaChange(addDays(fecha, 1))}
