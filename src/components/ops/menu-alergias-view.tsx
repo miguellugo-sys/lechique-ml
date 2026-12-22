@@ -29,6 +29,12 @@ import {
   normalizeText,
   resolveDishChangesForReservation,
 } from "@/lib/allergyResolver";
+import {
+  finalizeWorkingAllergyCatalog,
+  findCanonicalBlueprint,
+  prepareWorkingAllergyCatalog,
+  splitSafeTriggerPills,
+} from "@/lib/allergyStructurer";
 import { getSupabaseClient } from "@/lib/supabase";
 import { computeAdaptivePrintSpec, printAdaptiveBlankTickets } from "@/lib/printTickets";
 import { useTicketLayoutConfig } from "@/lib/ticketLayoutConfig";
@@ -432,15 +438,17 @@ export function MenuAlergiasView({
   }
 
   function isPresetActiveInDraft(presetLabel: string): AllergyTemplate | undefined {
-    const pTriggers = extractAllergyTriggers(presetLabel, presetLabel);
-    const pNorm = normalizeText(presetLabel);
-    const pIsCompound = /\b(si pescado|fish ok)\b/.test(pNorm);
+    const presetBp = findCanonicalBlueprint(presetLabel);
+    const pNorm = normalizeText(presetLabel.replace(/[()[\]]/g, " "));
     return draftAllergies.find((tpl) => {
-      const tTriggers = extractAllergyTriggers(tpl.keyword, tpl.alergia_limpia);
-      const tIsCompound = /\b(si pescado|fish ok)\b/.test(tTriggers.join(" "));
-      if (pIsCompound !== tIsCompound) return false;
-      if (normalizeText(tpl.alergia_limpia) === pNorm) return true;
-      return pTriggers.some((pt) => pt.length >= 3 && tTriggers.includes(pt));
+      const firstPart = splitSafeTriggerPills(tpl.keyword)[0] ?? "";
+      const tplBp =
+        findCanonicalBlueprint(tpl.alergia_limpia || firstPart) ??
+        findCanonicalBlueprint(`${tpl.alergia_limpia} ${firstPart}`);
+      if (presetBp && tplBp) {
+        return presetBp.canonicalId === tplBp.canonicalId;
+      }
+      return normalizeText((tpl.alergia_limpia || firstPart).replace(/[()[\]]/g, " ")) === pNorm;
     });
   }
 
@@ -489,15 +497,7 @@ export function MenuAlergiasView({
     setAllergyBanner(null);
     setSavedJustNowCount(null);
     try {
-      const res = await fetch("/api/ai/structure-allergy-templates", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          templates: draftAllergies,
-          menuItems: draftMenu,
-        }),
-      });
-      const json = (await res.json()) as {
+      type StructurePayload = {
         error?: string;
         templates?: AllergyTemplate[];
         menu_allergens_by_id?: Record<string, string>;
@@ -510,11 +510,41 @@ export function MenuAlergiasView({
         };
       };
 
-      if (!res.ok || !Array.isArray(json.templates)) {
-        throw new Error(json.error ?? "No se pudieron estructurar las alergias.");
+      let json: StructurePayload | null = null;
+
+      try {
+        const res = await fetch("/api/ai/structure-allergy-templates", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            templates: draftAllergies,
+            menuItems: draftMenu,
+          }),
+        });
+        const rawText = await res.text();
+        try {
+          const parsed = JSON.parse(rawText) as StructurePayload;
+          if (res.ok && Array.isArray(parsed.templates)) {
+            json = parsed;
+          }
+        } catch {
+          // Si Vercel devolvio texto plano por timeout, usamos el motor local abajo
+        }
+      } catch {
+        // Respaldo local inmediato si hay corte de red
       }
 
-      setDraftAllergies(json.templates);
+      if (!json || !Array.isArray(json.templates)) {
+        const localWork = prepareWorkingAllergyCatalog(draftAllergies, draftMenu);
+        json = finalizeWorkingAllergyCatalog(
+          localWork.grouped,
+          localWork.enrichedMenuMap,
+          localWork.mergedDuplicatesCount,
+          false
+        );
+      }
+
+      setDraftAllergies(json.templates ?? []);
       setAllergiesDirty(true);
 
       const allergenMap = json.menu_allergens_by_id ?? {};
@@ -544,7 +574,7 @@ export function MenuAlergiasView({
             st.merged_duplicates > 0 ? ` (${st.merged_duplicates} duplicadas unificadas)` : ""
           } \u00b7 ${st.total_triggers} palabras clave (ES/EN) \u00b7 ${
             st.total_course_rules
-          } reglas por tiempo. Pulsa "Guardar Plantillas" para aplicar.`
+          } reglas por tiempo. Pulsa "Guardar y Aplicar Ahora".`
         : "\u2728 Plantillas reorganizadas y formateadas. Pulsa Guardar Plantillas.";
 
       setAllergyBanner({ type: "success", message: msg });
@@ -553,7 +583,7 @@ export function MenuAlergiasView({
       const msg =
         err instanceof Error
           ? err.message
-          : "Error al analizar las plantillas con IA.";
+          : "Error al estructurar las plantillas.";
       setAllergyBanner({ type: "error", message: msg });
       onNotify("error", msg);
     } finally {
@@ -1563,10 +1593,7 @@ export function MenuAlergiasView({
               const configuredCount = Object.values(perCourseMap).filter(
                 (v) => typeof v === "string" && v.trim().length > 0
               ).length;
-              const triggerPills = t.keyword
-                .split(/[,;|]+/)
-                .map((s) => s.trim())
-                .filter(Boolean);
+              const triggerPills = splitSafeTriggerPills(t.keyword);
               const showOnlyAffected = Boolean(onlyAffectedByTpl[t.id]);
               const visibleCourses = showOnlyAffected
                 ? sortedActiveMenu.filter(

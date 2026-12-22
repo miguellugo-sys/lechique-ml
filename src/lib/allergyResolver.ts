@@ -451,7 +451,7 @@ export function extractAllergyTriggers(
 ): string[] {
   const out: string[] = [];
   const pushClean = (candidate: string) => {
-    const norm = normalizeText(candidate)
+    const norm = normalizeText(candidate.replace(/[()[\]]/g, " "))
       .replace(/^[.*:-]+|[.*:-]+$/g, "")
       .trim();
     if (!norm || norm.length < 2) return;
@@ -479,7 +479,7 @@ export function extractAllergyTriggers(
   for (const src of [rawKeyword ?? "", rawLabel ?? ""]) {
     if (!src.trim()) continue;
     const joinedExceptions = src.replace(
-      /,\s*((?:pero\s+)?(?:s[i\u00ed]\s+[a-z\u00e1\u00e9\u00ed\u00f3\u00fa\u00f1]+|[a-z]+\s+ok\b))/gi,
+      /\s*,\s*((?:pero\s+)?(?:s[i\u00ed]\s+[a-z\u00e1\u00e9\u00ed\u00f3\u00fa\u00f1]+|[a-z]+\s+ok\b))/gi,
       " $1"
     );
     const parts = joinedExceptions.split(/[,;|/]+/);
