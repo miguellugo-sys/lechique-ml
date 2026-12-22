@@ -403,7 +403,7 @@ export function ComandasDiaView({
         if (rawChange) {
           dishChanges += 1;
           const formatted = rawChange.startsWith("*") ? rawChange : `* ${rawChange}`;
-          wrappedExtraLines += Math.max(0, Math.ceil(formatted.length / 13) - 1);
+          wrappedExtraLines += 1 + Math.max(0, Math.ceil(formatted.length / 26) - 1);
         }
       }
       const obsChars = ticketLayout.config.obsEnabled === false ? 0 : buildTicketObservations(c).join(" / ").length;
@@ -2453,26 +2453,29 @@ function FragmentBlock({
             }`}
           >
             <td
+              colSpan={2}
               style={{
                 paddingTop: `${spec.rowPadPx}px`,
                 paddingBottom: `${spec.rowPadPx}px`,
               }}
-              className={`px-[1.6px] border-b border-zinc-300 align-middle ${spec.layout?.wrapDishNames === false ? "truncate" : "break-words"}`}
+              className="px-[1.8px] border-b border-zinc-300 align-top"
             >
-              {dish.platillo}
-            </td>
-            <td
-              style={{
-                paddingTop: `${spec.rowPadPx}px`,
-                paddingBottom: `${spec.rowPadPx}px`,
-              }}
-              className="px-[1.6px] border-b border-zinc-300 font-bold break-words align-middle"
-            >
-              {changeLabel
-                ? changeLabel.startsWith("*")
-                  ? changeLabel
-                  : `* ${changeLabel}`
-                : ""}
+              <div
+                className={`text-left ${
+                  spec.layout?.wrapDishNames === false
+                    ? "truncate"
+                    : "break-words"
+                }`}
+              >
+                {dish.platillo}
+              </div>
+              {changeLabel ? (
+                <div className="mt-[0.45mm] text-right font-bold leading-[1.12] break-words">
+                  {changeLabel.startsWith("*")
+                    ? changeLabel
+                    : `* ${changeLabel}`}
+                </div>
+              ) : null}
             </td>
             <td
               style={{

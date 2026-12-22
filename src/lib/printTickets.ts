@@ -1195,8 +1195,26 @@ export function buildAdaptivePrintCss(spec: AdaptivePrintSpec): string {
       border-bottom: 0.6pt solid #18181b;
     }
     ${cfg.highlightChangedRows !== false
-      ? `tr.has-change td.col-dish, tr.has-change td.col-change { background: #f4f4f5; }`
+      ? `tr.has-change td.col-dish, tr.has-change td.col-change, tr.has-change td.col-dish-merged { background: #f4f4f5; }`
       : ""
+    }
+    td.col-dish-merged {
+      width: ${Number((widths.dish + widths.change).toFixed(2))}%;
+      vertical-align: top;
+    }
+    .dish-line-top {
+      text-align: left;
+      overflow-wrap: ${cfg.wrapDishNames === false ? "normal" : "anywhere"};
+      white-space: ${cfg.wrapDishNames === false ? "nowrap" : "normal"};
+      ${cfg.wrapDishNames === false ? "overflow: hidden; text-overflow: ellipsis;" : ""}
+    }
+    .dish-change-bottom {
+      margin-top: 0.45mm;
+      text-align: right;
+      font-size: ${cfg.changeFontPt ?? spec.fontSizePt}pt;
+      font-weight: 800;
+      line-height: 1.12;
+      word-break: break-word;
     }
     td.col-dish, th.col-dish {
       width: ${widths.dish}%;
@@ -1491,8 +1509,19 @@ export function renderSingleTicketHtml(params: {
           const cleanBody = rawChange ? rawChange.replace(/^\*\s*/, "").trim() : "";
           const formattedChange = cleanBody ? `${prefix}${cleanBody}` : "";
           return `<tr class="${formattedChange ? "has-change" : ""}">
-            <td class="col-dish">${escapeHtml(d.platillo)}</td>
-            ${showChange ? `<td class="col-change">${escapeHtml(formattedChange)}</td>` : ""}
+            ${
+              showChange
+                ? `<td class="col-dish-merged" colspan="2"><div class="dish-line-top">${escapeHtml(
+                    d.platillo
+                  )}</div>${
+                    formattedChange
+                      ? `<div class="dish-change-bottom">${escapeHtml(
+                          formattedChange
+                        )}</div>`
+                      : ""
+                  }</td>`
+                : `<td class="col-dish">${escapeHtml(d.platillo)}</td>`
+            }
             ${showTrab ? `<td class="col-trab">${markerHtml}</td>` : ""}
             ${showSale ? `<td class="col-sale">${markerHtml}</td>` : ""}
             ${showExtra ? `<td class="col-extra">${markerHtml}</td>` : ""}
@@ -1513,7 +1542,7 @@ export function renderSingleTicketHtml(params: {
       cfg.courseHeaderLabel ?? "CURSO"
     )}</th>
             ${showChange
-      ? `<th class="col-change" style="text-align:left;">${escapeHtml(
+      ? `<th class="col-change" style="text-align:right;">${escapeHtml(
         cfg.changeHeaderLabel ?? "CAMBIO"
       )}</th>`
       : ""
