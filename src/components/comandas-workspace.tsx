@@ -22,6 +22,7 @@ import {
   ChevronRight,
   ClipboardCheck,
   DollarSign,
+  Eye,
   FileUp,
   Loader2,
   MessageSquare,
@@ -274,14 +275,36 @@ export function ComandasWorkspace({
   const { config: accessConfig, loaded: accessLoaded, error: accessError, refresh: refreshAccess } = useAccessDelegation(profile.id, profile.role);
   const mobileViewport = useSyncExternalStore(subscribeMobileViewport, () => window.matchMedia("(max-width: 767px)").matches, () => false);
   const realtimeState = useOperationalRealtime(profile.id);
-  const moduleAccess = useMemo(
+  const [previewAsCook, setPreviewAsCook] = useState(false);
+  const isPreviewingCook = profile.role === "admin" && previewAsCook;
+  const effectiveProfile = useMemo<UserProfile>(
+    () => (isPreviewingCook ? { ...profile, role: "cocinero" } : profile),
+    [isPreviewingCook, profile]
+  );
+  const rawModuleAccess = useMemo(
     () => getWorkspaceAccess(accessConfig, profile.role, profile.id, accessLoaded && !accessError),
     [accessConfig, accessError, accessLoaded, profile.id, profile.role]
   );
+  const moduleAccess = useMemo(
+    () =>
+      isPreviewingCook
+        ? {
+            comandas: "read" as const,
+            postres: "none" as const,
+            caja: "none" as const,
+            cierre: "none" as const,
+            historico: "none" as const,
+            pedidos: "edit" as const,
+            menu: "none" as const,
+            notas: "none" as const,
+          }
+        : rawModuleAccess,
+    [isPreviewingCook, rawModuleAccess]
+  );
 
-  const restrictedPax = isRestrictedPaxRole(profile.role) && moduleAccess.comandas !== "edit";
+  const restrictedPax = isRestrictedPaxRole(effectiveProfile.role) && moduleAccess.comandas !== "edit";
   const fullAccess = moduleAccess.comandas === "edit";
-  const allowDelete = canDeleteComanda(profile.role);
+  const allowDelete = canDeleteComanda(effectiveProfile.role);
 
   const [activeSection, setActiveSection] = useState<OpsSection>(
     profile.role === "pasteleria" ? "postres" : "comandas"
@@ -1773,13 +1796,34 @@ export function ComandasWorkspace({
     <TableTimersProvider fecha={fecha} profile={profile} comandas={comandas}>
     {showSunday && <SundayOffDuty key={`${profile.id}:${fecha}`} profile={profile} selectedDate={fecha} onOpenStudio={() => setDismissedSundayDate(fecha)} />}
     <div className={showSunday ? "hidden" : "min-h-screen flex flex-col bg-[#F6F5F0] text-[#18181B]"}>
+      {isPreviewingCook && (
+        <div
+          role="status"
+          className="sticky top-0 z-50 flex flex-wrap items-center justify-between gap-2 bg-[#141413] px-4 py-2 text-xs text-white border-b border-white/15 print:hidden"
+        >
+          <span className="inline-flex items-center gap-2 font-medium">
+            <Eye className="h-3.5 w-3.5 text-[#E11D48] shrink-0" />
+            <span>
+              <strong>Vista previa activa:</strong> Est&aacute;s viendo la app exactamente como un{" "}
+              <strong className="text-emerald-300">Cocinero</strong> (solo visual, sin cerrar tu sesi&oacute;n).
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setPreviewAsCook(false)}
+            className="touch-manipulation rounded-full bg-[#E11D48] hover:bg-[#BE123C] px-3.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-white cursor-pointer"
+          >
+            Salir de vista previa
+          </button>
+        </div>
+      )}
       {accessError && <div role="alert" className="m-4 flex flex-wrap items-center gap-3 rounded-xl bg-red-50 p-3 text-sm text-red-800">
         <span>No se pudieron cargar los permisos: {accessError}</span>
         <button type="button" className="min-h-11 rounded-lg border border-red-300 px-3" onClick={() => void refreshAccess()}>Reintentar</button>
       </div>}
       {!accessLoaded && <p role="status" className="m-4 text-sm">Cargando permisos...</p>}
-      {isLeadershipRole(profile.role) && moduleAccess.notas !== "none" && <MondayNotes profile={profile} canEdit={moduleAccess.notas === "edit"} />}
-      {(profile.role === "admin" || moduleAccess.pedidos !== "none") && (
+      {!isPreviewingCook && isLeadershipRole(effectiveProfile.role) && moduleAccess.notas !== "none" && <MondayNotes profile={profile} canEdit={moduleAccess.notas === "edit"} />}
+      {(!isPreviewingCook && (effectiveProfile.role === "admin" || moduleAccess.pedidos !== "none")) && (
         <StockoutAlerts
           canClarify={
             profile.role === "admin" || moduleAccess.pedidos === "edit"
@@ -1938,6 +1982,20 @@ export function ComandasWorkspace({
                   </span>
                 )}
               </button>
+              {profile.role === "admin" && !isPreviewingCook && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveSection("comandas");
+                    setPreviewAsCook(true);
+                  }}
+                  title="Previsualizar la app exactamente como la ve un Cocinero"
+                  className="rounded-full border border-slate-200 bg-white text-slate-700 px-3 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider hover:bg-slate-900 hover:text-white hover:border-slate-900 transition-all flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                  <span className="hidden xl:inline">Ver como Cocinero</span>
+                </button>
+              )}
               {!assistantVisible && <button type="button" onClick={() => { setAssistantVisible(true); setAssistantOpen(true); }}
                 className="min-h-11 rounded-full border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 touch-manipulation">Bot</button>}
               {fullAccess && (
@@ -2123,7 +2181,7 @@ export function ComandasWorkspace({
 
             {moduleAccess.pedidos !== "none" && effectiveActiveSection === "pedidos" && (
               <div className="min-w-0">
-                <WarehouseOrdersView canEdit={moduleAccess.pedidos === "edit"} isAdmin={profile.role === "admin"} />
+                <WarehouseOrdersView canEdit={moduleAccess.pedidos === "edit"} isAdmin={effectiveProfile.role === "admin"} />
               </div>
             )}
 
