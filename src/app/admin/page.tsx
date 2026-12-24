@@ -685,8 +685,12 @@ export default function AdminPage() {
         </div>
       </header>
 
-      <nav className="sticky top-0 z-30 border-b border-[#E7E5DE] bg-[#F6F5F0]/95 px-3 py-2 backdrop-blur sm:px-6" aria-label="Secciones de Equipo & Accesos">
-        <div className="mx-auto grid max-w-screen-2xl grid-cols-2 gap-1 rounded-2xl border border-[#E7E5DE] bg-white p-1 sm:grid-cols-4" role="tablist" aria-label="Panel de administración">
+      <nav className="sticky top-0 z-30 border-b border-line bg-[#F6F5F0]/95 px-3 py-2 backdrop-blur sm:px-6" aria-label="Secciones de Equipo & Accesos">
+        <div
+          className="no-scrollbar mx-auto flex max-w-screen-2xl items-center gap-1 overflow-x-auto rounded-2xl border border-line bg-white p-1 md:grid md:grid-cols-5"
+          role="tablist"
+          aria-label="Panel de administración"
+        >
           {ADMIN_TABS.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
@@ -698,14 +702,14 @@ export default function AdminPage() {
               tabIndex={activeAdminTab === id ? 0 : -1}
               onClick={() => setActiveAdminTab(id)}
               onKeyDown={(event) => handleAdminTabKeyDown(event, id)}
-              className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-1.5 py-2 text-center font-mono text-[10px] uppercase leading-tight tracking-wide transition-colors sm:min-h-12 sm:px-3 sm:text-xs ${
+              className={`transition-studio shrink-0 flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-center font-mono text-[10px] uppercase leading-tight tracking-wide cursor-pointer sm:min-h-11 sm:text-xs ${
                 activeAdminTab === id
-                  ? "bg-[#E11D48] font-semibold text-white shadow-sm"
-                  : "text-[#71717A] hover:bg-[#F6F5F0] hover:text-[#18181B]"
+                  ? "bg-ink font-semibold text-white shadow-2xs"
+                  : "text-ink-2 hover:bg-surface-2 hover:text-ink"
               }`}
             >
-              <Icon className="hidden h-3.5 w-3.5 shrink-0 sm:block" aria-hidden="true" />
-              <span>{label}</span>
+              <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="whitespace-nowrap">{label}</span>
             </button>
           ))}
         </div>
@@ -718,151 +722,148 @@ export default function AdminPage() {
         tabIndex={0}
         className="flex-1 min-w-0 space-y-4 py-4 sm:py-6"
       >
-      {/* Contadores de cupos */}
+      {/* Panel único integrado: Cupos activos + Control -/+ por puesto */}
       {activeAdminTab === "cuentas" && (
-        <>
-      <section className="px-3 sm:px-6 pt-6">
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-          <div className="rounded-2xl border border-[#18181B] bg-[#18181B] text-white px-4 py-3.5 flex items-baseline justify-between shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
-            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/70">
-              ADMIN
-            </span>
-            <span className="font-mono text-xl font-semibold tabular-nums">
-              {quotaCounts.admin}/{roleQuotas.admin}
-            </span>
-          </div>
-          <div className="rounded-2xl border border-[#E7E5DE] bg-white px-4 py-3.5 flex items-baseline justify-between shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
-            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#71717A]">
-              HOSTESS
-            </span>
-            <span className="font-mono text-xl font-semibold tabular-nums text-[#18181B]">
-              {quotaCounts.hostess}/{roleQuotas.hostess}
-            </span>
-          </div>
-          <div className="rounded-2xl border border-[#E7E5DE] bg-white px-4 py-3.5 flex items-baseline justify-between shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
-            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#71717A]">
-              GERENTES / CAPITANES
-            </span>
-            <span className="font-mono text-xl font-semibold tabular-nums text-[#18181B]">
-              {quotaCounts.gerenteCapitan}/{roleQuotas.gerente_capitan}
-            </span>
-          </div>
-          <div className="rounded-2xl border border-indigo-200 bg-indigo-50/50 px-4 py-3.5 flex items-baseline justify-between shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
-            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-indigo-700">
-              SOUS CHEF
-            </span>
-            <span className="font-mono text-xl font-semibold tabular-nums text-indigo-900">
-              {quotaCounts.sousChef}/{roleQuotas.sous_chef}
-            </span>
-          </div>
-          <div className="rounded-2xl border border-[#E7E5DE] bg-white px-4 py-3.5 flex items-baseline justify-between shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
-            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#71717A]">
-              COCINEROS
-            </span>
-            <span className="font-mono text-xl font-semibold tabular-nums text-[#18181B]">
-              {quotaCounts.cocinero}/{roleQuotas.cocinero}
-            </span>
-          </div>
-          <div className="rounded-2xl border border-[#E7E5DE] bg-white px-4 py-3.5 flex items-baseline justify-between shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
-            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#71717A]">
-              MESEROS
-            </span>
-            <span className="font-mono text-xl font-semibold tabular-nums text-[#18181B]">
-              {quotaCounts.mesero}/{roleQuotas.mesero}
-            </span>
-          </div>
-        </div>
-      </section>
-
-      {/* Control de Cupos por Puesto (solo Admin) */}
-      {canManageQuotas(adminProfile.role) && (
-        <section className="px-3 sm:px-6 pt-4">
-          <div className="rounded-2xl border border-[#E7E5DE] bg-white p-4 shadow-[0_2px_12px_rgba(20,20,20,0.04)] space-y-3">
+        <section className="px-3 sm:px-6">
+          <div className="card-studio p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-xs font-semibold uppercase tracking-wide text-[#18181B]">
-                  Control de Cupos por Puesto
+                <h2 className="label-mono font-bold text-ink">
+                  Cupos por Puesto · Uso Activo y Límites
                 </h2>
-                <p className="text-xs text-[#71717A]">
-                  Ajusta el límite máximo de usuarios activos por rol en tiempo
-                  real.
+                <p className="text-xs text-muted mt-0.5">
+                  Visualiza usuarios activos por rol y ajusta el límite máximo en un solo panel.
                 </p>
               </div>
-              <button
-                type="button"
-                disabled={savingQuotas}
-                onClick={() => void handleSaveQuotas()}
-                className="rounded-xl bg-[#18181B] text-white hover:bg-[#27272A] disabled:opacity-50 px-4 py-2 text-xs font-semibold tracking-wide flex items-center gap-1.5 cursor-pointer transition-all"
-              >
-                <Save className="h-3.5 w-3.5" />
-                <span>{savingQuotas ? "Guardando..." : "GUARDAR CUPOS"}</span>
-              </button>
+              {canManageQuotas(adminProfile.role) && (
+                <button
+                  type="button"
+                  disabled={savingQuotas}
+                  onClick={() => void handleSaveQuotas()}
+                  className="transition-studio min-h-10 rounded-full bg-ink text-white hover:bg-[#27272A] disabled:opacity-50 px-4 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>{savingQuotas ? "Guardando..." : "Guardar Cupos"}</span>
+                </button>
+              )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2.5">
               {ACTIVE_ROLES.map((r) => {
                 const currentLimit = draftQuotas[r];
+                const savedLimit = roleQuotas[r];
                 const minLimit = r === "admin" ? 1 : 0;
+                const activeCount =
+                  r === "admin"
+                    ? quotaCounts.admin
+                    : r === "hostess"
+                      ? quotaCounts.hostess
+                      : r === "gerente_capitan"
+                        ? quotaCounts.gerenteCapitan
+                        : r === "sous_chef"
+                          ? quotaCounts.sousChef
+                          : r === "cocinero"
+                            ? quotaCounts.cocinero
+                            : r === "mesero"
+                              ? quotaCounts.mesero
+                              : profiles.filter((p) => p.role === r).length;
+                const atLimit = savedLimit > 0 && activeCount >= savedLimit;
+
                 return (
                   <div
                     key={r}
-                    className="rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] p-2.5 space-y-1.5"
+                    className={`rounded-xl border p-2.5 space-y-2 ${
+                      r === "admin"
+                        ? "border-ink bg-ink text-white"
+                        : "border-line bg-surface-2 text-ink"
+                    }`}
                   >
-                    <p className="text-xs font-semibold text-[#18181B] truncate">
-                      {ROLE_META[r].label}
-                    </p>
-                    <div className="flex items-center justify-between gap-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDraftQuotas((prev) => ({
-                            ...prev,
-                            [r]: Math.max(minLimit, prev[r] - 1),
-                          }))
-                        }
-                        className="h-7 w-7 rounded-lg border border-[#E7E5DE] bg-white text-[#18181B] hover:bg-[#EFECE4] flex items-center justify-center cursor-pointer"
-                        aria-label={`Reducir cupo de ${ROLE_META[r].label}`}
+                    <div className="flex items-baseline justify-between gap-1">
+                      <p
+                        className={`font-mono text-[10px] uppercase tracking-wider font-semibold truncate ${
+                          r === "admin" ? "text-white/80" : "text-ink-2"
+                        }`}
+                        title={ROLE_META[r].label}
                       >
-                        <Minus className="h-3 w-3" />
-                      </button>
-                      <input
-                        type="number"
-                        min={minLimit}
-                        max={99}
-                        value={currentLimit}
-                        onChange={(e) =>
-                          setDraftQuotas((prev) => ({
-                            ...prev,
-                            [r]: Math.max(
-                              minLimit,
-                              Math.min(99, Number(e.target.value) || 0)
-                            ),
-                          }))
-                        }
-                        className="min-h-11 w-12 rounded-lg border border-[#E7E5DE] bg-white py-1 text-center font-mono text-base font-bold text-[#18181B] tabular-nums focus:outline-none focus:border-[#18181B] sm:text-sm"
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDraftQuotas((prev) => ({
-                            ...prev,
-                            [r]: Math.min(99, prev[r] + 1),
-                          }))
-                        }
-                        className="h-7 w-7 rounded-lg border border-[#E7E5DE] bg-white text-[#18181B] hover:bg-[#EFECE4] flex items-center justify-center cursor-pointer"
-                        aria-label={`Aumentar cupo de ${ROLE_META[r].label}`}
+                        {ROLE_META[r].label}
+                      </p>
+                      <span
+                        className={`font-mono text-xs font-bold tabular-nums shrink-0 ${
+                          r === "admin"
+                            ? "text-white"
+                            : atLimit
+                              ? "text-rose-800"
+                              : "text-ink"
+                        }`}
                       >
-                        <Plus className="h-3 w-3" />
-                      </button>
+                        {activeCount}/{savedLimit}
+                      </span>
                     </div>
+
+                    {canManageQuotas(adminProfile.role) && (
+                      <div className="flex items-center justify-between gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDraftQuotas((prev) => ({
+                              ...prev,
+                              [r]: Math.max(minLimit, prev[r] - 1),
+                            }))
+                          }
+                          className={`h-8 w-8 rounded-lg border flex items-center justify-center cursor-pointer transition-colors ${
+                            r === "admin"
+                              ? "border-white/20 bg-white/10 text-white hover:bg-white/20"
+                              : "border-line bg-white text-ink hover:bg-track"
+                          }`}
+                          aria-label={`Reducir cupo de ${ROLE_META[r].label}`}
+                        >
+                          <Minus className="h-3 w-3" />
+                        </button>
+                        <input
+                          type="number"
+                          min={minLimit}
+                          max={99}
+                          value={currentLimit}
+                          onChange={(e) =>
+                            setDraftQuotas((prev) => ({
+                              ...prev,
+                              [r]: Math.max(
+                                minLimit,
+                                Math.min(99, Number(e.target.value) || 0)
+                              ),
+                            }))
+                          }
+                          className={`h-8 w-11 rounded-lg border py-0.5 text-center font-mono text-sm font-bold tabular-nums focus:outline-none ${
+                            r === "admin"
+                              ? "border-white/25 bg-white/10 text-white focus:border-white"
+                              : "border-line bg-white text-ink focus:border-ink"
+                          }`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDraftQuotas((prev) => ({
+                              ...prev,
+                              [r]: Math.min(99, prev[r] + 1),
+                            }))
+                          }
+                          className={`h-8 w-8 rounded-lg border flex items-center justify-center cursor-pointer transition-colors ${
+                            r === "admin"
+                              ? "border-white/20 bg-white/10 text-white hover:bg-white/20"
+                              : "border-line bg-white text-ink hover:bg-track"
+                          }`}
+                          aria-label={`Aumentar cupo de ${ROLE_META[r].label}`}
+                        >
+                          <Plus className="h-3 w-3" />
+                        </button>
+                      </div>
+                    )}
                   </div>
                 );
               })}
             </div>
           </div>
         </section>
-      )}
-        </>
       )}
 
       {activeAdminTab === "delegacion" && adminProfile.role === "admin" && (

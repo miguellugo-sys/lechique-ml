@@ -122,6 +122,8 @@ export function MenuAlergiasView({
   const [quickCustomAllergy, setQuickCustomAllergy] = useState("");
   const [onlyAffectedByTpl, setOnlyAffectedByTpl] = useState<Record<string, boolean>>({});
   const [showLiveTester, setShowLiveTester] = useState(false);
+  const [showObsConfig, setShowObsConfig] = useState(false);
+  const [showQuickPresets, setShowQuickPresets] = useState(false);
   const [testerInput, setTesterInput] = useState("2 dairy free, 1 shrimp allergy, 1 no come cerdo");
   const [selectedPrintAllergyIds, setSelectedPrintAllergyIds] = useState<string[]>([]);
   const [showPrintAllergyModal, setShowPrintAllergyModal] = useState(false);
@@ -1288,162 +1290,194 @@ export function MenuAlergiasView({
 
       {tab === "menu" ? (
         <div className="space-y-4">
-          {/* Control rapido: Prender / Apagar Alergias e Info en Observaciones de la Comanda */}
-          <div className="rounded-2xl border border-[#E7E5DE] bg-[#FAF9F5] p-4 flex flex-col gap-3 shadow-2xs">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#18181B]">
-                    Observaciones en Comanda Impresa
-                  </span>
-                  <span
-                    className={`rounded-full px-2 py-0.5 font-mono text-[9px] font-bold uppercase ${
-                      ticketLayout.config.obsEnabled !== false
-                        ? "bg-emerald-100 text-emerald-900"
-                        : "bg-zinc-200 text-zinc-700"
-                    }`}
-                  >
-                    {ticketLayout.config.obsEnabled !== false
-                      ? "Habilitado"
-                      : "Deshabilitado"}
-                  </span>
-                </div>
-                <p className="mt-0.5 text-xs text-[#52525B]">
+          {/* Control rapido colapsable: Prender / Apagar Alergias e Info en Observaciones de la Comanda */}
+          <div className="card-studio bg-surface-2 px-4 py-3 flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="min-w-0 flex flex-wrap items-center gap-2">
+                <span className="label-mono font-bold text-ink">
+                  Observaciones en Comanda Impresa
+                </span>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 font-mono text-[9px] font-bold uppercase ${
+                    ticketLayout.config.obsEnabled !== false
+                      ? "chip-ready"
+                      : "bg-track text-ink-2"
+                  }`}
+                >
                   {ticketLayout.config.obsEnabled !== false
-                    ? "Imprime autom\u00e1ticamente alergias, celebraciones e info operativa en el bloque de Observaciones."
-                    : "Cuadro de Observaciones en blanco para escribir a mano (los cambios * por platillo en la tabla se mantienen)."}
-                </p>
+                    ? "Habilitado"
+                    : "Deshabilitado"}
+                </span>
+                {!showObsConfig && ticketLayout.config.obsEnabled !== false && (
+                  <span className="text-xs text-muted truncate">
+                    {[
+                      ticketLayout.config.obsIncludeAllergies !== false ? "Alergias" : null,
+                      ticketLayout.config.obsIncludeCelebrations !== false ? "Celebraciones" : null,
+                      ticketLayout.config.obsIncludeNotes ? "Notas/VIP" : null,
+                      (ticketLayout.config.obsAllergiesPlacement ?? "inside") === "outside"
+                        ? "(Fuera abajo)"
+                        : "(En bloque)",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                )}
               </div>
 
-              <button
-                type="button"
-                role="switch"
-                aria-checked={ticketLayout.config.obsEnabled !== false}
-                disabled={savingObsConfig || !ticketLayout.loaded}
-                onClick={() =>
-                  void handleUpdateTicketObsConfig({
-                    obsEnabled: ticketLayout.config.obsEnabled === false,
-                  })
-                }
-                className={`touch-manipulation inline-flex items-center gap-2.5 rounded-full border px-4 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider transition-all cursor-pointer disabled:opacity-50 ${
-                  ticketLayout.config.obsEnabled !== false
-                    ? "border-[#18181B] bg-[#18181B] text-white shadow-xs"
-                    : "border-[#D6D3C9] bg-white text-[#52525B] hover:border-[#18181B] hover:text-[#18181B]"
-                }`}
-              >
-                <span
-                  className={`h-2.5 w-2.5 rounded-full ${
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={ticketLayout.config.obsEnabled !== false}
+                  disabled={savingObsConfig || !ticketLayout.loaded}
+                  onClick={() =>
+                    void handleUpdateTicketObsConfig({
+                      obsEnabled: ticketLayout.config.obsEnabled === false,
+                    })
+                  }
+                  className={`transition-studio touch-manipulation inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider cursor-pointer disabled:opacity-50 ${
                     ticketLayout.config.obsEnabled !== false
-                      ? "bg-emerald-400"
-                      : "bg-zinc-300"
+                      ? "border-ink bg-ink text-white shadow-2xs"
+                      : "border-line bg-white text-ink-2 hover:border-ink hover:text-ink"
                   }`}
-                />
-                <span>
-                  {ticketLayout.config.obsEnabled !== false
-                    ? "Prendido \u00b7 Deshabilitar"
-                    : "Apagado \u00b7 Habilitar"}
-                </span>
-              </button>
+                >
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      ticketLayout.config.obsEnabled !== false
+                        ? "bg-emerald-400"
+                        : "bg-zinc-300"
+                    }`}
+                  />
+                  <span>
+                    {ticketLayout.config.obsEnabled !== false
+                      ? "Prendido"
+                      : "Apagado"}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  aria-expanded={showObsConfig}
+                  onClick={() => setShowObsConfig((prev) => !prev)}
+                  className="transition-studio inline-flex items-center gap-1 rounded-full border border-line bg-white px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider text-ink-2 hover:bg-track hover:text-ink cursor-pointer"
+                >
+                  <span>{showObsConfig ? "Ocultar" : "Configurar"}</span>
+                  <ChevronDown
+                    className={`h-3 w-3 transition-transform ${
+                      showObsConfig ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+              </div>
             </div>
 
-            {ticketLayout.config.obsEnabled !== false && (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E7E5DE] pt-2.5">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-mono text-[10px] uppercase tracking-wider text-[#71717A] mr-1">
-                    Incluir:
-                  </span>
-                  <button
-                    type="button"
-                    disabled={savingObsConfig}
-                    onClick={() =>
-                      void handleUpdateTicketObsConfig({
-                        obsIncludeAllergies:
-                          ticketLayout.config.obsIncludeAllergies === false,
-                      })
-                    }
-                    className={`rounded-full border px-3 py-1 text-xs font-medium transition cursor-pointer ${
-                      ticketLayout.config.obsIncludeAllergies !== false
-                        ? "border-[#18181B] bg-[#18181B] text-white"
-                        : "border-[#D6D3C9] bg-white text-[#71717A]"
-                    }`}
-                  >
-                    {ticketLayout.config.obsIncludeAllergies !== false ? "\u2713 " : ""}
-                    Alergias
-                  </button>
+            {showObsConfig && (
+              <div className="space-y-2.5 border-t border-line pt-2.5">
+                <p className="text-xs text-ink-2">
+                  {ticketLayout.config.obsEnabled !== false
+                    ? "Imprime automáticamente alergias, celebraciones e info operativa en el bloque de Observaciones."
+                    : "Cuadro de Observaciones en blanco para escribir a mano (los cambios * por platillo en la tabla se mantienen)."}
+                </p>
 
-                  <button
-                    type="button"
-                    disabled={savingObsConfig}
-                    onClick={() =>
-                      void handleUpdateTicketObsConfig({
-                        obsIncludeCelebrations:
-                          ticketLayout.config.obsIncludeCelebrations === false,
-                      })
-                    }
-                    className={`rounded-full border px-3 py-1 text-xs font-medium transition cursor-pointer ${
-                      ticketLayout.config.obsIncludeCelebrations !== false
-                        ? "border-[#18181B] bg-[#18181B] text-white"
-                        : "border-[#D6D3C9] bg-white text-[#71717A]"
-                    }`}
-                  >
-                    {ticketLayout.config.obsIncludeCelebrations !== false ? "\u2713 " : ""}
-                    Celebraciones
-                  </button>
+                {ticketLayout.config.obsEnabled !== false && (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="label-mono mr-1">
+                        Incluir:
+                      </span>
+                      <button
+                        type="button"
+                        disabled={savingObsConfig}
+                        onClick={() =>
+                          void handleUpdateTicketObsConfig({
+                            obsIncludeAllergies:
+                              ticketLayout.config.obsIncludeAllergies === false,
+                          })
+                        }
+                        className={`rounded-full border px-3 py-1 text-xs font-medium transition cursor-pointer ${
+                          ticketLayout.config.obsIncludeAllergies !== false
+                            ? "border-ink bg-ink text-white"
+                            : "border-line bg-white text-muted"
+                        }`}
+                      >
+                        {ticketLayout.config.obsIncludeAllergies !== false ? "✓ " : ""}
+                        Alergias
+                      </button>
 
-                  <button
-                    type="button"
-                    disabled={savingObsConfig}
-                    onClick={() =>
-                      void handleUpdateTicketObsConfig({
-                        obsIncludeNotes: !ticketLayout.config.obsIncludeNotes,
-                      })
-                    }
-                    className={`rounded-full border px-3 py-1 text-xs font-medium transition cursor-pointer ${
-                      ticketLayout.config.obsIncludeNotes
-                        ? "border-[#18181B] bg-[#18181B] text-white"
-                        : "border-[#D6D3C9] bg-white text-[#71717A]"
-                    }`}
-                  >
-                    {ticketLayout.config.obsIncludeNotes ? "\u2713 " : ""}
-                    Info de Comanda (Hab / VIP / Notas)
-                  </button>
-                </div>
+                      <button
+                        type="button"
+                        disabled={savingObsConfig}
+                        onClick={() =>
+                          void handleUpdateTicketObsConfig({
+                            obsIncludeCelebrations:
+                              ticketLayout.config.obsIncludeCelebrations === false,
+                          })
+                        }
+                        className={`rounded-full border px-3 py-1 text-xs font-medium transition cursor-pointer ${
+                          ticketLayout.config.obsIncludeCelebrations !== false
+                            ? "border-ink bg-ink text-white"
+                            : "border-line bg-white text-muted"
+                        }`}
+                      >
+                        {ticketLayout.config.obsIncludeCelebrations !== false ? "✓ " : ""}
+                        Celebraciones
+                      </button>
 
-                {ticketLayout.config.obsIncludeAllergies !== false && (
-                  <div className="inline-flex items-center rounded-full border border-[#E7E5DE] bg-white p-0.5 font-mono text-[10px]">
-                    <button
-                      type="button"
-                      disabled={savingObsConfig}
-                      onClick={() =>
-                        void handleUpdateTicketObsConfig({
-                          obsAllergiesPlacement: "inside",
-                        })
-                      }
-                      className={`rounded-full px-2.5 py-1 uppercase transition cursor-pointer ${
-                        (ticketLayout.config.obsAllergiesPlacement ?? "inside") ===
-                        "inside"
-                          ? "bg-[#18181B] font-semibold text-white"
-                          : "text-[#71717A] hover:text-[#18181B]"
-                      }`}
-                    >
-                      En Observaciones
-                    </button>
-                    <button
-                      type="button"
-                      disabled={savingObsConfig}
-                      onClick={() =>
-                        void handleUpdateTicketObsConfig({
-                          obsAllergiesPlacement: "outside",
-                        })
-                      }
-                      className={`rounded-full px-2.5 py-1 uppercase transition cursor-pointer ${
-                        ticketLayout.config.obsAllergiesPlacement === "outside"
-                          ? "bg-[#18181B] font-semibold text-white"
-                          : "text-[#71717A] hover:text-[#18181B]"
-                      }`}
-                    >
-                      Fuera abajo
-                    </button>
+                      <button
+                        type="button"
+                        disabled={savingObsConfig}
+                        onClick={() =>
+                          void handleUpdateTicketObsConfig({
+                            obsIncludeNotes: !ticketLayout.config.obsIncludeNotes,
+                          })
+                        }
+                        className={`rounded-full border px-3 py-1 text-xs font-medium transition cursor-pointer ${
+                          ticketLayout.config.obsIncludeNotes
+                            ? "border-ink bg-ink text-white"
+                            : "border-line bg-white text-muted"
+                        }`}
+                      >
+                        {ticketLayout.config.obsIncludeNotes ? "✓ " : ""}
+                        Info de Comanda (Hab / VIP / Notas)
+                      </button>
+                    </div>
+
+                    {ticketLayout.config.obsIncludeAllergies !== false && (
+                      <div className="inline-flex items-center rounded-full border border-line bg-white p-0.5 font-mono text-[10px]">
+                        <button
+                          type="button"
+                          disabled={savingObsConfig}
+                          onClick={() =>
+                            void handleUpdateTicketObsConfig({
+                              obsAllergiesPlacement: "inside",
+                            })
+                          }
+                          className={`rounded-full px-2.5 py-1 uppercase transition cursor-pointer ${
+                            (ticketLayout.config.obsAllergiesPlacement ?? "inside") ===
+                            "inside"
+                              ? "bg-ink font-semibold text-white"
+                              : "text-muted hover:text-ink"
+                          }`}
+                        >
+                          En Observaciones
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingObsConfig}
+                          onClick={() =>
+                            void handleUpdateTicketObsConfig({
+                              obsAllergiesPlacement: "outside",
+                            })
+                          }
+                          className={`rounded-full px-2.5 py-1 uppercase transition cursor-pointer ${
+                            ticketLayout.config.obsAllergiesPlacement === "outside"
+                              ? "bg-ink font-semibold text-white"
+                              : "text-muted hover:text-ink"
+                          }`}
+                        >
+                          Fuera abajo
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -1646,6 +1680,27 @@ export function MenuAlergiasView({
               </tbody>
             </table>
           </div>
+
+          {/* Barra sticky de guardado cuando hay cambios sin aplicar en el menú */}
+          {menuDirty && (
+            <div className="sticky bottom-2 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-ink/20 bg-white/95 backdrop-blur-md px-4 py-3 shadow-card">
+              <div className="flex items-center gap-2 text-xs text-ink">
+                <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
+                <span className="font-medium">
+                  Tienes cambios pendientes en el menú degustación.
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSaveMenu()}
+                className="transition-studio min-h-10 rounded-full bg-accent-bright hover:bg-[#BE123C] text-white font-semibold px-5 py-2 font-mono text-[11px] uppercase tracking-wider disabled:opacity-50 shadow-xs inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>{saving ? "Guardando..." : "Aplicar Orden / Guardar Menú"}</span>
+              </button>
+            </div>
+          )}
         </div>
       ) : tab === "alergias" ? (
         <div className="space-y-4">
@@ -1743,33 +1798,27 @@ export function MenuAlergiasView({
               </div>
             </div>
 
-            {/* Selector rapido de alergias con 1 toque */}
-            <div className="border-t border-[#E7E5DE] pt-3 space-y-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {QUICK_ALLERGY_PRESETS.map((preset) => {
-                  const matched = isPresetActiveInDraft(preset);
-                  return (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => handleToggleQuickPreset(preset)}
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition cursor-pointer ${
-                        matched
-                          ? "border-[#18181B] bg-[#18181B] text-white"
-                          : "border-[#D6D3C9] bg-white text-[#52525B] hover:border-[#18181B] hover:text-[#18181B]"
-                      }`}
-                    >
-                      {matched ? (
-                        <Check className="h-3 w-3 text-emerald-400 shrink-0" />
-                      ) : (
-                        <Plus className="h-3 w-3 text-[#71717A] shrink-0" />
-                      )}
-                      <span>{preset}</span>
-                    </button>
-                  );
-                })}
-
-                <div className="inline-flex items-center gap-1 ml-1">
+            {/* Selector rapido de alergias colapsable con 1 toque */}
+            <div className="border-t border-line pt-2.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  aria-expanded={showQuickPresets}
+                  onClick={() => setShowQuickPresets((prev) => !prev)}
+                  className="transition-studio inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-2 hover:border-ink hover:text-ink cursor-pointer"
+                >
+                  <span>
+                    {showQuickPresets
+                      ? "Ocultar selector rápido (25 alergias)"
+                      : `Selector rápido de alergias (${QUICK_ALLERGY_PRESETS.length})`}
+                  </span>
+                  <ChevronDown
+                    className={`h-3 w-3 transition-transform ${
+                      showQuickPresets ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+                <div className="inline-flex items-center gap-1">
                   <input
                     type="text"
                     value={quickCustomAllergy}
@@ -1781,19 +1830,46 @@ export function MenuAlergiasView({
                       }
                     }}
                     placeholder="+ Otra (ej. Kiwi, Apio)..."
-                    className="h-7 w-44 rounded-full border border-[#D6D3C9] bg-white px-3 text-xs text-[#18181B] focus:border-[#18181B] focus:outline-none"
+                    className="h-8 w-44 rounded-full border border-line bg-white px-3 text-xs text-ink focus:border-ink focus:outline-none"
                   />
                   {quickCustomAllergy.trim() && (
                     <button
                       type="button"
                       onClick={handleAddQuickCustomAllergy}
-                      className="h-7 rounded-full bg-[#18181B] px-2.5 font-mono text-[10px] font-semibold uppercase text-white cursor-pointer"
+                      className="h-8 rounded-full bg-ink px-3 font-mono text-[10px] font-semibold uppercase text-white cursor-pointer"
                     >
                       Marcar
                     </button>
                   )}
                 </div>
               </div>
+
+              {showQuickPresets && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  {QUICK_ALLERGY_PRESETS.map((preset) => {
+                    const matched = isPresetActiveInDraft(preset);
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => handleToggleQuickPreset(preset)}
+                        className={`transition-studio inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium cursor-pointer ${
+                          matched
+                            ? "border-ink bg-ink text-white"
+                            : "border-line bg-white text-ink-2 hover:border-ink hover:text-ink"
+                        }`}
+                      >
+                        {matched ? (
+                          <Check className="h-3 w-3 text-emerald-400 shrink-0" />
+                        ) : (
+                          <Plus className="h-3 w-3 text-muted shrink-0" />
+                        )}
+                        <span>{preset}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Probador Inteligente en Vivo */}
