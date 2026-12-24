@@ -2,6 +2,7 @@
 
 import {
   BarChart3 as AnalyticsTabIcon,
+  Calendar as PlannerTabIcon,
   ClipboardList as OrdersTabIcon,
 } from "lucide-react";
 import {
@@ -20,6 +21,7 @@ import {
 } from "react";
 import { Camera, Check, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { WarehouseRequisitionsPanel, type InTransitEntry } from "@/components/ops/warehouse-requisitions-panel";
+import { WarehouseOrderPlanner } from "@/components/ops/warehouse-order-planner";
 import { compressEvidenceImage } from "@/lib/imageCompression";
 import { getSupabaseClient } from "@/lib/supabase";
 import { formatCancunDateTime } from "@/lib/loginLogs";
@@ -204,7 +206,7 @@ function WarehouseOrdersOperationsView({
 }: {
   canEdit: boolean;
   isAdmin: boolean;
-  activeSection: "recepcion" | "solicitudes" | "catalogo";
+  activeSection: "recepcion" | "programar" | "solicitudes" | "catalogo";
 }) {
   const supabase = useMemo(() => getSupabaseClient(), []);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -887,7 +889,15 @@ function WarehouseOrdersOperationsView({
 
   return (
     <section className="space-y-3.5">
-      {activeSection !== "recepcion" ? (
+      {activeSection === "programar" ? (
+        <WarehouseOrderPlanner
+          today={today}
+          canEdit={canEdit}
+          orders={orders}
+          orderItems={items}
+          inTransitEntries={inTransitEntries}
+        />
+      ) : activeSection !== "recepcion" ? (
         <WarehouseRequisitionsPanel
           mode={activeSection}
           today={today}
@@ -1929,7 +1939,7 @@ export function WarehouseOrdersView({
   isAdmin?: boolean;
 }) {
   const [sectionTab, setSectionTab] = useState<
-    "recepcion" | "solicitudes" | "catalogo" | "analitica"
+    "recepcion" | "programar" | "solicitudes" | "catalogo" | "analitica"
   >("recepcion");
   const [alertCount, setAlertCount] = useState(0);
 
@@ -1941,6 +1951,7 @@ export function WarehouseOrdersView({
           {(
             [
               { id: "recepcion" as const, label: "Recepción SAP", icon: OrdersTabIcon },
+              { id: "programar" as const, label: "Programar Pedido", icon: PlannerTabIcon },
               { id: "solicitudes" as const, label: "Solicitudes de Cocina", icon: OrdersTabIcon },
               { id: "catalogo" as const, label: "Catálogo", icon: OrdersTabIcon },
               { id: "analitica" as const, label: "Analítica", icon: AnalyticsTabIcon },
@@ -1973,7 +1984,9 @@ export function WarehouseOrdersView({
         <p className="label-mono hidden lg:block">
           {sectionTab === "analitica"
             ? "Pedido vs. Generado · Presupuesto $1,400/PAX · Radar de Olvidos"
-            : "Captura SAP, punteo de llegada y control activo"}
+            : sectionTab === "programar"
+              ? "Sugerido inteligente por fecha, día de la semana y posibles faltantes"
+              : "Captura SAP, punteo de llegada y control activo"}
         </p>
       </div>
 
