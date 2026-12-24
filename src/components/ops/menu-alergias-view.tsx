@@ -36,7 +36,7 @@ import {
   splitSafeTriggerPills,
 } from "@/lib/allergyStructurer";
 import { getSupabaseClient } from "@/lib/supabase";
-import { computeAdaptivePrintSpec, printAdaptiveBlankTickets } from "@/lib/printTickets";
+import { computeAdaptivePrintSpec, printAdaptiveBlankTickets, printAdaptiveTurnoTickets } from "@/lib/printTickets";
 import { useTicketLayoutConfig, type TicketLayoutConfig } from "@/lib/ticketLayoutConfig";
 import { getTodayInTimeZone } from "@/lib/timezone";
 import type {
@@ -123,6 +123,13 @@ export function MenuAlergiasView({
   const [onlyAffectedByTpl, setOnlyAffectedByTpl] = useState<Record<string, boolean>>({});
   const [showLiveTester, setShowLiveTester] = useState(false);
   const [testerInput, setTesterInput] = useState("2 dairy free, 1 shrimp allergy, 1 no come cerdo");
+  const [selectedPrintAllergyIds, setSelectedPrintAllergyIds] = useState<string[]>([]);
+  const [showPrintAllergyModal, setShowPrintAllergyModal] = useState(false);
+  const [printAllergyGuest, setPrintAllergyGuest] = useState("COMANDA ALERGIA");
+  const [printAllergyTable, setPrintAllergyTable] = useState("");
+  const [printAllergyPax, setPrintAllergyPax] = useState("2");
+  const [printAllergyHour, setPrintAllergyHour] = useState("18:00");
+  const [printAllergyWaiter, setPrintAllergyWaiter] = useState("");
   const [allergyBanner, setAllergyBanner] = useState<{
     type: "success" | "error";
     message: string;
@@ -642,6 +649,104 @@ export function MenuAlergiasView({
       activeForTest
     );
   }, [draftAllergies, draftMenu, showLiveTester, sortedActiveMenu, testerInput]);
+
+  function toggleSelectPrintAllergy(id: string) {
+    setSelectedPrintAllergyIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  }
+
+  function openPrintSingleAllergy(templateId: string) {
+    setSelectedPrintAllergyIds([templateId]);
+    setShowPrintAllergyModal(true);
+  }
+
+  async function handlePrintSelectedAllergies() {
+    const selectedTemplates = draftAllergies.filter((t) =>
+      selectedPrintAllergyIds.includes(t.id)
+    );
+    if (selectedTemplates.length === 0) {
+      onNotify("error", "Selecciona al menos una alergia para imprimir en la comanda.");
+      return;
+    }
+
+    const activeForPrint = sortedActiveMenu.length > 0 ? sortedActiveMenu : draftMenu;
+    if (activeForPrint.length === 0) {
+      onNotify("error", "Agrega al menos un platillo en Men\u00fa de Comandas antes de imprimir.");
+      return;
+    }
+
+    const layout = (await ticketLayout.refresh()) ?? ticketLayout.config;
+    const map = new Map<string, MenuItem[]>();
+    for (const it of activeForPrint) {
+      const sec = (it.seccion.trim() || "DEGUSTACI\u00d3N").toUpperCase();
+      const list = map.get(sec) ?? [];
+      list.push(it);
+      map.set(sec, list);
+    }
+    const groupedSections = Array.from(map.entries());
+
+    const labels = selectedTemplates
+      .map((t) => (t.alergia_limpia || t.keyword.split(",")[0] || "").trim())
+      .filter(Boolean);
+
+    const syntheticComanda = {
+      id: "allergy-preview-ticket",
+      fecha,
+      turno: "cena" as const,
+      folio: "ALERGIA",
+      mesa: printAllergyTable.trim() || "—",
+      huesped: printAllergyGuest.trim() || "COMANDA ALERGIA",
+      hora: printAllergyHour.trim() || "18:00",
+      mesero: printAllergyWaiter.trim() || "",
+      pax: Math.max(1, Number(printAllergyPax) || 1),
+      estado: "pendiente" as const,
+      origen: "manual" as const,
+      pdf_nombre: null,
+      notas: null,
+      created_by: null,
+      updated_by: null,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      alergias_limpias: labels,
+      guest_profiles: labels.map((label, idx) => ({
+        guest_label: `Hu\u00e9sped ${idx + 1}`,
+        allergy: label,
+        changes: [],
+      })),
+    };
+
+    const resolved = resolveDishChangesForReservation(
+      syntheticComanda,
+      selectedTemplates,
+      activeForPrint
+    );
+
+    try {
+      printAdaptiveTurnoTickets({
+        comandas: [syntheticComanda],
+        groupedSections,
+        headerTitle: `Le Chique (${fecha})`,
+        documentTitle: `Comanda_Alergia_${labels.join("_").slice(0, 40)}`,
+        spec: computeAdaptivePrintSpec({
+          mode: layout.orientation,
+          totalCourses: activeForPrint.length,
+          sectionCount: groupedSections.length,
+          ticketCount: 1,
+          maxDishChanges: Object.keys(resolved.byDishId).length,
+          layout,
+        }),
+        getDishChangeLabel: (_c, dish) => resolved.byDishId[dish.id] ?? null,
+        getObservationsText: () => labels,
+      });
+      setShowPrintAllergyModal(false);
+    } catch (err) {
+      onNotify(
+        "error",
+        err instanceof Error ? err.message : "No se pudo abrir la impresi\u00f3n de la comanda."
+      );
+    }
+  }
 
   async function handleDeleteAllergy(id: string) {
     const previous = draftAllergies;
@@ -1593,6 +1698,16 @@ export function MenuAlergiasView({
 
                 <button
                   type="button"
+                  onClick={() => setShowPrintAllergyModal(true)}
+                  className="rounded-full border border-[#18181B] bg-white text-[#18181B] px-3.5 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider hover:bg-[#18181B] hover:text-white transition-all flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  <span>
+                    Imprimir Alergia{selectedPrintAllergyIds.length > 0 ? ` (${selectedPrintAllergyIds.length})` : ""}
+                  </span>
+                </button>
+                <button
+                  type="button"
                   onClick={addAllergyTemplate}
                   className="rounded-full border border-[#E7E5DE] bg-white text-[#18181B] px-3.5 py-2 font-mono text-[11px] uppercase tracking-wider hover:border-[#18181B] transition-all flex items-center gap-1 cursor-pointer"
                 >
@@ -1816,8 +1931,14 @@ export function MenuAlergiasView({
                 >
                   <div className="p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-start text-xs">
                     <div className="md:col-span-3">
-                      <label className="block font-mono text-[9px] uppercase text-[#71717A] mb-1">
-                        #{index + 1} &middot; Etiqueta / Dieta (Visible en Comanda)
+                      <label className="flex items-center gap-1.5 font-mono text-[9px] uppercase text-[#71717A] mb-1 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={selectedPrintAllergyIds.includes(t.id)}
+                          onChange={() => toggleSelectPrintAllergy(t.id)}
+                          className="accent-[#E11D48] h-3.5 w-3.5 cursor-pointer"
+                        />
+                        <span>#{index + 1} &middot; Etiqueta / Dieta (Visible en Comanda)</span>
                       </label>
                       <input
                         type="text"
@@ -1928,6 +2049,15 @@ export function MenuAlergiasView({
                           <ChevronRight className="h-3 w-3" />
                         )}
                         <span>Tiempos ({configuredCount})</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => openPrintSingleAllergy(t.id)}
+                        className="p-1.5 rounded-lg text-[#52525B] hover:text-[#18181B] hover:bg-[#EFECE4] transition-colors cursor-pointer"
+                        title="Imprimir comanda de esta alergia"
+                      >
+                        <Printer className="h-3.5 w-3.5" />
                       </button>
 
                       <button
@@ -2337,6 +2467,130 @@ export function MenuAlergiasView({
                 )}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {showPrintAllergyModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white border border-[#E7E5DE] rounded-3xl shadow-2xl w-full max-w-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-[#E7E5DE] pb-3">
+              <div>
+                <h3 className="font-mono text-xs uppercase tracking-[0.18em] font-bold text-[#18181B]">
+                  Imprimir Comanda con Alergias Seleccionadas
+                </h3>
+                <p className="text-xs text-[#71717A] mt-0.5">
+                  Marca las alergias que quieres combinar en esta comanda para mejor visualizaci&oacute;n en cocina.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPrintAllergyModal(false)}
+                className="p-1.5 rounded-full text-[#71717A] hover:text-[#18181B] hover:bg-[#EFECE4] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+              <div className="col-span-2 space-y-1">
+                <label className="block font-mono text-[9px] uppercase text-[#71717A]">Hu&eacute;sped / T&iacute;tulo</label>
+                <input
+                  type="text"
+                  value={printAllergyGuest}
+                  onChange={(e) => setPrintAllergyGuest(e.target.value)}
+                  placeholder="COMANDA ALERGIA"
+                  className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-2.5 py-1.5 text-xs text-[#18181B]"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block font-mono text-[9px] uppercase text-[#71717A]">Mesa</label>
+                <input
+                  type="text"
+                  value={printAllergyTable}
+                  onChange={(e) => setPrintAllergyTable(e.target.value)}
+                  placeholder="Opcional"
+                  className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-2.5 py-1.5 font-mono text-xs text-[#18181B]"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block font-mono text-[9px] uppercase text-[#71717A]">PAX</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={printAllergyPax}
+                  onChange={(e) => setPrintAllergyPax(e.target.value)}
+                  className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-2.5 py-1.5 font-mono text-xs text-[#18181B]"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block font-mono text-[9px] uppercase text-[#71717A]">Hora</label>
+                <input
+                  type="text"
+                  value={printAllergyHour}
+                  onChange={(e) => setPrintAllergyHour(e.target.value)}
+                  placeholder="18:00"
+                  className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] px-2.5 py-1.5 font-mono text-xs text-[#18181B]"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#52525B]">
+                  Alergias incluidas ({selectedPrintAllergyIds.length})
+                </span>
+                {selectedPrintAllergyIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPrintAllergyIds([])}
+                    className="font-mono text-[10px] uppercase text-[#E11D48] hover:underline cursor-pointer"
+                  >
+                    Limpiar selecci&oacute;n
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1.5 max-h-56 overflow-y-auto rounded-2xl border border-[#E7E5DE] bg-[#FAF9F5] p-3">
+                {draftAllergies.map((t) => {
+                  const active = selectedPrintAllergyIds.includes(t.id);
+                  const display = (t.alergia_limpia || t.keyword.split(",")[0] || "Alergia").trim();
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => toggleSelectPrintAllergy(t.id)}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                        active
+                          ? "border-[#E11D48] bg-[#E11D48] text-white shadow-2xs"
+                          : "border-[#D6D3C9] bg-white text-[#18181B] hover:border-[#18181B]"
+                      }`}
+                    >
+                      {active ? <Check className="h-3 w-3 shrink-0" /> : <Plus className="h-3 w-3 shrink-0 text-[#71717A]" />}
+                      <span>{display}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#E7E5DE]">
+              <button
+                type="button"
+                onClick={() => setShowPrintAllergyModal(false)}
+                className="rounded-full border border-[#E7E5DE] bg-[#EFECE4] text-[#52525B] px-4 py-2 font-mono text-[11px] uppercase cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={selectedPrintAllergyIds.length === 0}
+                onClick={() => void handlePrintSelectedAllergies()}
+                className="rounded-full bg-[#18181B] text-white font-semibold px-5 py-2 font-mono text-[11px] uppercase hover:bg-[#27272A] disabled:opacity-45 flex items-center gap-1.5 cursor-pointer"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                <span>Imprimir Comanda</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
