@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import {
   AlertTriangle,
   Check,
@@ -117,6 +117,7 @@ export function MenuAlergiasView({
     Record<string, boolean>
   >({});
   const [saving, setSaving] = useState(false);
+  const [expandedMenuDesc, setExpandedMenuDesc] = useState<Record<string, boolean>>({});
   const [savingObsConfig, setSavingObsConfig] = useState(false);
   const [structuringAi, setStructuringAi] = useState(false);
   const [quickCustomAllergy, setQuickCustomAllergy] = useState("");
@@ -391,6 +392,20 @@ export function MenuAlergiasView({
       }
 
       setMenuDirty(false);
+      if (allergiesDirty) {
+        const { validTemplates } = validateAllergyTemplatesBeforeSave(draftAllergies);
+        if (validTemplates.length > 0) {
+          const tplSave = await saveAllergyTemplatesToSupabase(
+            supabase,
+            validTemplates,
+            sorted,
+            { pruneRemoved: true }
+          );
+          if (!tplSave.error) {
+            setAllergiesDirty(false);
+          }
+        }
+      }
       await onReloadMenuAndAllergies();
       void onAudit("menu_items.saved", null, { count: sorted.length }).catch(
         () => {}
@@ -629,6 +644,9 @@ export function MenuAlergiasView({
         : "\u2728 Plantillas reorganizadas y formateadas. Pulsa Guardar Plantillas.";
 
       setAllergyBanner({ type: "success", message: msg });
+      if (tab === "menu") {
+        setMenuBanner({ type: "success", message: msg });
+      }
       onNotify("info", msg);
     } catch (err) {
       const msg =
@@ -1502,7 +1520,7 @@ export function MenuAlergiasView({
                 ) : (
                   <Sparkles className="h-3.5 w-3.5 text-[#E11D48]" />
                 )}
-                <span>Auto-detectar Al&eacute;rgenos IA</span>
+                <span>Analizar Sub-recetas &amp; Al&eacute;rgenos IA</span>
               </button>
               <button
                 type="button"
@@ -1555,14 +1573,26 @@ export function MenuAlergiasView({
                 )}
                 <span>{menuBanner.message}</span>
               </div>
-              <button
-                type="button"
-                onClick={() => setMenuBanner(null)}
-                className="p-0.5 hover:opacity-70 cursor-pointer"
-                aria-label="Cerrar mensaje"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
+              <div className="flex items-center gap-2">
+                {(menuDirty || allergiesDirty) && menuBanner.type === "success" && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void handleSaveMenu()}
+                    className="rounded-full bg-emerald-700 px-3 py-1 font-mono text-[10px] font-bold uppercase text-white hover:bg-emerald-800 cursor-pointer"
+                  >
+                    {saving ? "Guardando..." : "Guardar Men\u00fa y Reglas"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setMenuBanner(null)}
+                  className="p-0.5 hover:opacity-70 cursor-pointer"
+                  aria-label="Cerrar mensaje"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
           )}
 
@@ -1581,102 +1611,232 @@ export function MenuAlergiasView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E7E5DE]">
-                {draftMenu.map((item) => (
-                  <tr key={item.id} className="hover:bg-[#FAF9F5] transition-colors">
-                    <td className="p-2">
-                      <input
-                        type="number"
-                        step="0.1"
-                        value={item.orden}
-                        onChange={(e) =>
-                          editDraftMenu((prev) =>
-                            prev.map((m) =>
-                              m.id === item.id
-                                ? { ...m, orden: Number(e.target.value) }
-                                : m
-                            )
-                          )
-                        }
-                        className="w-16 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-2.5 py-1.5 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
-                      />
-                    </td>
-                    <td className="p-2">
-                      <input
-                        type="text"
-                        value={item.seccion}
-                        onChange={(e) =>
-                          editDraftMenu((prev) =>
-                            prev.map((m) =>
-                              m.id === item.id
-                                ? { ...m, seccion: e.target.value }
-                                : m
-                            )
-                          )
-                        }
-                        className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
-                      />
-                    </td>
-                    <td className="p-2">
-                      <input
-                        type="text"
-                        value={item.platillo}
-                        onChange={(e) =>
-                          editDraftMenu((prev) =>
-                            prev.map((m) =>
-                              m.id === item.id
-                                ? { ...m, platillo: e.target.value }
-                                : m
-                            )
-                          )
-                        }
-                        placeholder="Nombre del platillo"
-                        className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] placeholder:text-[#A1A1AA] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
-                      />
-                    </td>
-                    <td className="p-2">
-                      <input
-                        type="text"
-                        value={item.alergenos ?? ""}
-                        onChange={(e) =>
-                          editDraftMenu((prev) =>
-                            prev.map((m) =>
-                              m.id === item.id
-                                ? { ...m, alergenos: e.target.value }
-                                : m
-                            )
-                          )
-                        }
-                        placeholder="mariscos, camaron, cerdo, lacteos..."
-                        className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] placeholder:text-[#A1A1AA] px-2.5 py-1.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
-                      />
-                    </td>
-                    <td className="p-2 text-center">
-                      <input
-                        type="checkbox"
-                        checked={item.activo}
-                        onChange={(e) =>
-                          editDraftMenu((prev) =>
-                            prev.map((m) =>
-                              m.id === item.id
-                                ? { ...m, activo: e.target.checked }
-                                : m
-                            )
-                          )
-                        }
-                        className="accent-[#18181B] h-4 w-4 cursor-pointer"
-                      />
-                    </td>
-                    <td className="p-2 text-right">
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteMenuItem(item.id)}
-                        className="p-1.5 rounded-lg text-[#71717A] hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {draftMenu.map((item) => {
+                  const hasSubrecipe = Boolean(item.descripcion && item.descripcion.trim().length > 0);
+                  const isDescOpen = Boolean(expandedMenuDesc[item.id]);
+
+                  const appendDescHelper = (snippet: string) => {
+                    editDraftMenu((prev) =>
+                      prev.map((m) => {
+                        if (m.id !== item.id) return m;
+                        const cur = (m.descripcion ?? "").trim();
+                        return {
+                          ...m,
+                          descripcion: cur ? `${cur}, ${snippet}` : snippet,
+                        };
+                      })
+                    );
+                  };
+
+                  return (
+                    <Fragment key={item.id}>
+                      <tr className="hover:bg-[#FAF9F5] transition-colors">
+                        <td className="p-2">
+                          <input
+                            type="number"
+                            step="0.1"
+                            value={item.orden}
+                            onChange={(e) =>
+                              editDraftMenu((prev) =>
+                                prev.map((m) =>
+                                  m.id === item.id
+                                    ? { ...m, orden: Number(e.target.value) }
+                                    : m
+                                )
+                              )
+                            }
+                            className="w-16 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-2.5 py-1.5 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
+                          />
+                        </td>
+                        <td className="p-2">
+                          <input
+                            type="text"
+                            value={item.seccion}
+                            onChange={(e) =>
+                              editDraftMenu((prev) =>
+                                prev.map((m) =>
+                                  m.id === item.id
+                                    ? { ...m, seccion: e.target.value }
+                                    : m
+                                )
+                              )
+                            }
+                            className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
+                          />
+                        </td>
+                        <td className="p-2">
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              value={item.platillo}
+                              onChange={(e) =>
+                                editDraftMenu((prev) =>
+                                  prev.map((m) =>
+                                    m.id === item.id
+                                      ? { ...m, platillo: e.target.value }
+                                      : m
+                                  )
+                                )
+                              }
+                              placeholder="Nombre del platillo"
+                              className="min-w-[160px] flex-1 rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] placeholder:text-[#A1A1AA] px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedMenuDesc((prev) => ({
+                                  ...prev,
+                                  [item.id]: !prev[item.id],
+                                }))
+                              }
+                              title="Describir sub-recetas y bases ocultas para detecci\u00f3n inteligente de al\u00e9rgenos"
+                              className={`shrink-0 inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-mono text-[10px] transition-colors cursor-pointer ${
+                                isDescOpen
+                                  ? "border-[#18181B] bg-[#18181B] text-white"
+                                  : hasSubrecipe
+                                    ? "border-emerald-300 bg-emerald-50 font-semibold text-emerald-900 hover:bg-emerald-100"
+                                    : "border-[#E7E5DE] bg-[#FAF9F5] text-[#71717A] hover:border-[#18181B] hover:text-[#18181B]"
+                              }`}
+                            >
+                              {hasSubrecipe && !isDescOpen && (
+                                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                              )}
+                              {isDescOpen ? (
+                                <ChevronDown className="h-3 w-3" />
+                              ) : (
+                                <ChevronRight className="h-3 w-3" />
+                              )}
+                              <span>Sub-receta</span>
+                            </button>
+                          </div>
+                        </td>
+                        <td className="p-2">
+                          <input
+                            type="text"
+                            value={item.alergenos ?? ""}
+                            onChange={(e) =>
+                              editDraftMenu((prev) =>
+                                prev.map((m) =>
+                                  m.id === item.id
+                                    ? { ...m, alergenos: e.target.value }
+                                    : m
+                                )
+                              )
+                            }
+                            placeholder="mariscos, camaron, cerdo, lacteos..."
+                            className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] placeholder:text-[#A1A1AA] px-2.5 py-1.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
+                          />
+                        </td>
+                        <td className="p-2 text-center">
+                          <input
+                            type="checkbox"
+                            checked={item.activo}
+                            onChange={(e) =>
+                              editDraftMenu((prev) =>
+                                prev.map((m) =>
+                                  m.id === item.id
+                                    ? { ...m, activo: e.target.checked }
+                                    : m
+                                )
+                              )
+                            }
+                            className="accent-[#18181B] h-4 w-4 cursor-pointer"
+                          />
+                        </td>
+                        <td className="p-2 text-right">
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteMenuItem(item.id)}
+                            className="p-1.5 rounded-lg text-[#71717A] hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+
+                      {isDescOpen && (
+                        <tr className="bg-[#FAF9F5]/90">
+                          <td colSpan={6} className="px-4 py-3">
+                            <div className="rounded-xl border border-[#E7E5DE] bg-white p-3 space-y-2">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#18181B]">
+                                    Anatom&iacute;a / Sub-recetas ocultas de &ldquo;{item.platillo || `Tiempo #${item.orden}`}&rdquo;
+                                  </span>
+                                  <span className="rounded-full bg-[#F6F5F0] border border-[#E7E5DE] px-2 py-0.5 font-mono text-[9px] text-[#71717A]">
+                                    Uso interno IA &middot; No se imprime en comanda
+                                  </span>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => appendDescHelper("mole (almendra, cacahuate, ajonjol\u00ed, pan)")}
+                                    className="rounded-full border border-[#E7E5DE] bg-[#FAF9F5] px-2.5 py-0.5 font-mono text-[10px] text-[#52525B] hover:border-[#18181B] hover:text-[#18181B] cursor-pointer"
+                                  >
+                                    + Mole
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => appendDescHelper("fondo dashi (bonito/pescado, soya)")}
+                                    className="rounded-full border border-[#E7E5DE] bg-[#FAF9F5] px-2.5 py-0.5 font-mono text-[10px] text-[#52525B] hover:border-[#18181B] hover:text-[#18181B] cursor-pointer"
+                                  >
+                                    + Dashi
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => appendDescHelper("aderezo (yema/huevo, anchoa, parmesano)")}
+                                    className="rounded-full border border-[#E7E5DE] bg-[#FAF9F5] px-2.5 py-0.5 font-mono text-[10px] text-[#52525B] hover:border-[#18181B] hover:text-[#18181B] cursor-pointer"
+                                  >
+                                    + Aderezo
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => appendDescHelper("crout\u00f3n al pase (trigo/gluten)")}
+                                    className="rounded-full border border-[#E7E5DE] bg-[#FAF9F5] px-2.5 py-0.5 font-mono text-[10px] text-[#52525B] hover:border-[#18181B] hover:text-[#18181B] cursor-pointer"
+                                  >
+                                    + Crout&oacute;n al pase
+                                  </button>
+                                </div>
+                              </div>
+
+                              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                                <input
+                                  type="text"
+                                  value={item.descripcion ?? ""}
+                                  onChange={(e) =>
+                                    editDraftMenu((prev) =>
+                                      prev.map((m) =>
+                                        m.id === item.id
+                                          ? { ...m, descripcion: e.target.value }
+                                          : m
+                                      )
+                                    )
+                                  }
+                                  placeholder="Ej. Tortilla ma\u00edz, pato, mole madre (almendra, cacahuate, ajonjol\u00ed, pan), polvo de pistache al pase..."
+                                  className="flex-1 rounded-xl border border-[#D6D3C9] bg-[#FAF9F5] px-3 py-2 text-xs text-[#18181B] placeholder:text-[#A1A1AA] focus:border-[#18181B] focus:bg-white focus:outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={structuringAi}
+                                  onClick={() => void handleSmartStructureAllergies(false)}
+                                  className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#18181B] px-3.5 py-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-white hover:bg-[#27272A] disabled:opacity-50 cursor-pointer"
+                                >
+                                  {structuringAi ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : (
+                                    <Sparkles className="h-3 w-3 text-[#E11D48]" />
+                                  )}
+                                  <span>Detectar y crear reglas</span>
+                                </button>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </div>
