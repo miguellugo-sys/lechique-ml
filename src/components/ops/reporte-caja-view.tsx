@@ -1255,13 +1255,22 @@ export function ReporteCajaView({
         </div>
       )}
 
-      {/* Cabecera compacta (pantalla) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E7E5DE] bg-white p-3.5 shadow-xs print:hidden">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="inline-flex items-center gap-2 rounded-full border border-[#E7E5DE] bg-[#F6F5F0] text-[#18181B] px-3.5 py-1.5 font-mono text-xs font-semibold tracking-wide">
-            <Radio className="h-3.5 w-3.5 text-emerald-600 animate-pulse" />
+      {/* Cabecera compacta unificada (pantalla) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 card-studio p-3.5 print:hidden">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="inline-flex items-center gap-2 rounded-full border border-line bg-surface-2 text-ink px-3.5 py-1.5 font-mono text-xs font-semibold tracking-wide">
+            <Radio className="h-3.5 w-3.5 text-emerald-700 animate-pulse" />
             <span>CAJA · {TURNO_LABELS[turno].toUpperCase()}</span>
           </div>
+
+          {saveState !== "idle" && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-2.5 py-1 font-mono text-[10px] text-muted">
+              <Cloud className="h-3 w-3 text-emerald-700" />
+              <span>
+                {saveState === "saving" ? "Guardando..." : "Guardado en nube"}
+              </span>
+            </span>
+          )}
 
           {isAdmin && (
             <div className="relative">
@@ -1270,13 +1279,13 @@ export function ReporteCajaView({
                 onClick={() => setShowMoveDate((prev) => !prev)}
                 aria-expanded={showMoveDate}
                 title="Reasignar este reporte guardado a otra fecha (no cambia la fecha que estás viendo)"
-                className="rounded-xl border border-[#D4AF37] bg-[#FAF9F5] text-[#18181B] px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider hover:bg-[#F6F5F0] cursor-pointer transition-all"
+                className="transition-studio rounded-full border border-[#D4AF37]/70 bg-surface-2 text-ink px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider hover:bg-track cursor-pointer"
               >
                 Mover fecha del reporte
               </button>
               {showMoveDate && (
-                <div className="absolute left-0 top-full z-30 mt-2 w-64 space-y-2 rounded-2xl border border-[#E7E5DE] bg-white p-3 shadow-[0_1px_3px_rgba(24,24,27,0.04),0_6px_16px_rgba(24,24,27,0.03)]">
-                  <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[#71717A]">
+                <div className="absolute left-0 top-full z-30 mt-2 w-64 space-y-2 rounded-2xl border border-line bg-white p-3 shadow-card">
+                  <label className="block label-mono">
                     Nueva fecha del reporte
                   </label>
                   <input
@@ -1286,9 +1295,9 @@ export function ReporteCajaView({
                       void handleAdminMoveReportDate(e.target.value);
                       setShowMoveDate(false);
                     }}
-                    className="w-full rounded-xl border border-[#D4AF37] bg-[#FAF9F5] text-[#18181B] px-2.5 py-1.5 font-mono text-xs"
+                    className="w-full rounded-xl border border-[#D4AF37] bg-surface-2 text-ink px-2.5 py-1.5 font-mono text-xs"
                   />
-                  <p className="text-[11px] leading-snug text-[#71717A]">
+                  <p className="text-[11px] leading-snug text-muted">
                     Mueve el reporte ya guardado a otro día. Para navegar entre fechas usa el selector superior.
                   </p>
                 </div>
@@ -1300,21 +1309,13 @@ export function ReporteCajaView({
               type="button"
               disabled={deletingReport}
               onClick={() => void handleAdminDeleteReport()}
-              className="rounded-xl border border-red-200 bg-red-50 text-red-700 px-2.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider hover:bg-red-100 disabled:opacity-50 inline-flex items-center gap-1 cursor-pointer"
+              className="transition-studio rounded-full border border-rose-200 bg-rose-50 text-rose-800 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider hover:bg-rose-100 disabled:opacity-50 inline-flex items-center gap-1 cursor-pointer"
               title="Eliminar reporte guardado (Admin)"
             >
               <Trash2 className="h-3.5 w-3.5" />
               <span>{deletingReport ? "Eliminando..." : "Eliminar"}</span>
             </button>
           )}
-
-          <span className="font-mono text-xs text-[#71717A]">
-            {saveState === "saving"
-              ? "Guardando..."
-              : saveState === "saved"
-                ? "Guardado en nube"
-                : ""}
-          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -1323,17 +1324,17 @@ export function ReporteCajaView({
               type="button"
               disabled={uploadingPdf}
               onClick={() => pdfInputRef.current?.click()}
-              className="rounded-xl bg-[#18181B] text-white hover:bg-[#27272A] disabled:opacity-60 px-4 py-2 text-xs font-semibold tracking-wide flex items-center gap-2 cursor-pointer shadow-xs transition-all"
+              className="transition-studio min-h-10 rounded-full bg-accent-bright text-white hover:bg-[#BE123C] disabled:opacity-60 px-4 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider flex items-center gap-2 cursor-pointer shadow-xs"
             >
               {uploadingPdf ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
-                <FileUp className="h-4 w-4" />
+                <FileUp className="h-3.5 w-3.5" />
               )}
               <span>
                 {uploadingPdf
                   ? "Analizando PDF..."
-                  : "SUBIR PDF OPENTABLE DE CIERRE"}
+                  : "Subir PDF Cierre"}
               </span>
             </button>
           )}
@@ -1341,10 +1342,10 @@ export function ReporteCajaView({
           <button
             type="button"
             onClick={() => setShowRatesBar((prev) => !prev)}
-            className={`rounded-xl border px-3 py-2 text-xs font-semibold tracking-wide flex items-center gap-1.5 cursor-pointer transition-colors ${
+            className={`transition-studio min-h-10 rounded-full border px-3.5 py-2 text-xs font-semibold tracking-wide flex items-center gap-1.5 cursor-pointer ${
               showRatesBar
-                ? "border-[#18181B] bg-[#18181B] text-white"
-                : "border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] hover:bg-[#EFECE4]"
+                ? "border-ink bg-ink text-white"
+                : "border-line bg-surface-2 text-ink hover:bg-track"
             }`}
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
@@ -1354,7 +1355,7 @@ export function ReporteCajaView({
           <button
             type="button"
             onClick={handlePreloadFromComandas}
-            className="rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] hover:bg-[#EFECE4] px-3 py-2 text-xs font-semibold tracking-wide flex items-center gap-1.5 cursor-pointer"
+            className="transition-studio min-h-10 rounded-full border border-line bg-surface-2 text-ink hover:bg-track px-3.5 py-2 text-xs font-semibold tracking-wide flex items-center gap-1.5 cursor-pointer"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             <span>Sincronizar mesas</span>
@@ -1363,10 +1364,10 @@ export function ReporteCajaView({
           <button
             type="button"
             onClick={addMesaRow}
-            className="rounded-xl border border-[#E7E5DE] bg-white text-[#18181B] hover:bg-[#F6F5F0] px-3 py-2 text-xs font-semibold tracking-wide flex items-center gap-1.5 cursor-pointer"
+            className="transition-studio min-h-10 rounded-full border border-line bg-white text-ink hover:bg-surface-2 px-3.5 py-2 text-xs font-semibold tracking-wide flex items-center gap-1.5 cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" />
-            <span>+ Agregar Fila</span>
+            <span>Fila</span>
           </button>
         </div>
       </div>
@@ -1415,33 +1416,33 @@ export function ReporteCajaView({
       </div>
 
       {/* Tabla Principal Editable estilo Excel */}
-      <section className="rounded-2xl border border-[#E7E5DE] bg-white shadow-xs overflow-hidden print:border-black print:rounded-none print:shadow-none">
+      <section className="card-studio overflow-hidden print:border-black print:rounded-none print:shadow-none">
         <div className="no-scrollbar overflow-x-auto">
           <table className="w-full min-w-[720px] text-left border-collapse">
             <thead>
-              <tr className="bg-[#F6F5F0] border-b border-[#E7E5DE] text-xs font-semibold tracking-wide text-slate-600 uppercase print:bg-neutral-100 print:border-black">
-                <th className="sticky left-0 z-20 bg-[#F6F5F0] py-2.5 px-2.5 w-[150px]">Categoría</th>
-                <th className="sticky left-[150px] z-20 bg-[#F6F5F0] py-2.5 px-2.5 min-w-[160px]">Nombre Huésped</th>
-                <th className="py-2.5 px-2 w-[72px]">Hab</th>
-                <th className="py-2.5 px-2 w-[72px]">Mesa</th>
-                <th className="py-2.5 px-2 w-[64px] text-center">PAX</th>
-                <th className="py-2.5 px-2 w-[72px] text-center">Desc %</th>
-                <th className="py-2.5 px-2 w-[112px] text-right">
+              <tr className="bg-surface-2 border-b border-line label-mono font-semibold print:bg-neutral-100 print:border-black">
+                <th className="sticky left-0 z-20 bg-surface-2 py-3 px-2.5 w-[150px]">Categoría</th>
+                <th className="sticky left-[150px] z-20 bg-surface-2 py-3 px-2.5 min-w-[160px]">Nombre Huésped</th>
+                <th className="py-3 px-2 w-[72px]">Hab</th>
+                <th className="py-3 px-2 w-[72px]">Mesa</th>
+                <th className="py-3 px-2 w-[64px] text-center">PAX</th>
+                <th className="py-3 px-2 w-[72px] text-center">Desc %</th>
+                <th className="py-3 px-2 w-[112px] text-right">
                   Alimentos ($)
                 </th>
-                <th className="py-2.5 px-2 w-[112px] text-right">
+                <th className="py-3 px-2 w-[112px] text-right">
                   Bebidas ($)
                 </th>
-                <th className="py-2.5 px-2.5 min-w-[170px]">
+                <th className="py-3 px-2.5 min-w-[170px]">
                   Concepto Bebida
                 </th>
-                <th className="py-2.5 px-2 w-[115px]">Mesero</th>
-                <th className="py-2.5 px-2 w-[48px] text-center print:hidden">
+                <th className="py-3 px-2 w-[115px]">Mesero</th>
+                <th className="py-3 px-2 w-[48px] text-center print:hidden">
                   Acción
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#E7E5DE] text-sm font-medium text-slate-900">
+            <tbody className="divide-y divide-line text-sm font-medium text-ink">
               {report.mesas_data.length === 0 ? (
                 <tr>
                   <td
@@ -1710,7 +1711,7 @@ export function ReporteCajaView({
                           })
                         }
                         placeholder="Huésped / Mesa"
-                        className="col-span-4 rounded-lg border border-[#E7E5DE] bg-[#FAF9F5] px-2.5 py-1.5 text-sm font-medium text-slate-900 focus:outline-none focus:border-[#18181B]"
+                        className="col-span-4 rounded-lg border border-line bg-surface-2 px-2.5 py-1.5 text-sm font-medium text-ink focus:outline-none focus:border-ink"
                       />
                       <input
                         type="text"
@@ -1721,7 +1722,7 @@ export function ReporteCajaView({
                           })
                         }
                         placeholder="Concepto"
-                        className="col-span-5 rounded-lg border border-[#E7E5DE] bg-[#FAF9F5] px-2.5 py-1.5 text-sm text-slate-900 focus:outline-none focus:border-[#18181B]"
+                        className="col-span-5 rounded-lg border border-line bg-surface-2 px-2.5 py-1.5 text-sm text-ink focus:outline-none focus:border-ink"
                       />
                       <input
                         type="number"
@@ -1733,13 +1734,13 @@ export function ReporteCajaView({
                             monto: Number(e.target.value) || 0,
                           })
                         }
-                        className="col-span-2 rounded-lg border border-[#E7E5DE] bg-white px-2 py-1.5 text-right font-mono text-sm font-semibold text-slate-900 tabular-nums focus:outline-none focus:border-[#18181B]"
+                        className="col-span-2 rounded-lg border border-line bg-white px-2 py-1.5 text-right font-mono text-sm font-semibold text-ink tabular-nums focus:outline-none focus:border-ink"
                       />
                       <button
                         type="button"
                         onClick={() => removeExtraItem(block.key, item.id)}
                         aria-label="Eliminar registro"
-                        className="col-span-1 flex justify-center text-slate-400 hover:text-rose-600 cursor-pointer print:hidden"
+                        className="col-span-1 flex justify-center text-muted hover:text-rose-700 cursor-pointer print:hidden"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>

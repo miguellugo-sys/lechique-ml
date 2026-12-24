@@ -1365,28 +1365,25 @@ export function CapturaCierreView({
   }
 
   return (
-    <div className="space-y-6">
-      {timerState.fecha === closure.fecha && !timerState.error
-        ? <TableTimingsSummaryView summary={liveTimings} showDetails={false} />
-        : <p role="alert" className="text-sm text-red-700">{timerState.error || "Selecciona la fecha del cierre para consultar los tiempos."}</p>}
-      {/* Banner superior + subida PDF */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E7E5DE] pb-4 print:hidden">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46] px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-wider">
+    <div className="space-y-4">
+      {/* Barra superior de acciones del Cierre */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3.5 print:hidden">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded-full chip-ready px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider">
             <CheckCircle2 className="h-3.5 w-3.5" />
             <span>OpenTable listo: {comandas.length} mesas</span>
           </span>
 
-          <label className="rounded-full border border-[#E7E5DE] bg-[#18181B] text-white px-4 py-1.5 font-mono text-xs font-semibold uppercase tracking-wide hover:bg-[#27272A] transition-all inline-flex items-center gap-2 cursor-pointer">
+          <label className="transition-studio min-h-9 rounded-full border border-line bg-surface-2 text-ink px-3.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider hover:bg-track inline-flex items-center gap-2 cursor-pointer">
             {uploadingPdf ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
-              <FileUp className="h-3.5 w-3.5" />
+              <FileUp className="h-3.5 w-3.5 text-accent" />
             )}
             <span>
               {uploadingPdf
                 ? "Analizando cierre..."
-                : "Subir PDF Hostess/Caja (Autocompletar)"}
+                : "Autocompletar PDF"}
             </span>
             <input
               type="file"
@@ -1403,16 +1400,16 @@ export function CapturaCierreView({
           <button
             type="button"
             onClick={() => void handleSyncComandas()}
-            className="rounded-full border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-4 py-1.5 font-mono text-xs font-semibold uppercase tracking-wide hover:bg-[#EFECE4] transition-all inline-flex items-center gap-2 cursor-pointer"
+            className="transition-studio min-h-9 rounded-full border border-line bg-white text-ink px-3.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider hover:bg-surface-2 inline-flex items-center gap-1.5 cursor-pointer"
           >
             <RefreshCw className="h-3.5 w-3.5" />
-            <span>Sincronizar mesas</span>
+            <span>Sincronizar</span>
           </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {evidenceList.length > 0 && (
-            <label className="inline-flex items-center gap-1.5 rounded-full border border-[#E7E5DE] bg-[#FAF9F5] px-3 py-1.5 font-mono text-[10px] text-[#52525B] cursor-pointer">
+            <label className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-2 px-3 py-1.5 font-mono text-[10px] text-ink-2 cursor-pointer">
               <input
                 type="checkbox"
                 checked={includePhotosInPdf}
@@ -1427,7 +1424,7 @@ export function CapturaCierreView({
             type="button"
             disabled={preparingPrint}
             onClick={() => void handlePrintOfficialReport()}
-            className="rounded-full border border-[#E7E5DE] bg-white text-[#18181B] font-semibold px-4 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-[#F6F5F0] disabled:opacity-50 transition-all flex items-center gap-1.5 cursor-pointer"
+            className="transition-studio min-h-10 rounded-full border border-line bg-white text-ink font-semibold px-4 py-2 font-mono text-[10px] uppercase tracking-wider hover:bg-surface-2 disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
           >
             {preparingPrint ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1437,7 +1434,7 @@ export function CapturaCierreView({
             <span>
               {preparingPrint
                 ? "Preparando PDF..."
-                : "DESCARGAR / IMPRIMIR REPORTE PDF"}
+                : "Imprimir PDF Oficial"}
             </span>
           </button>
 
@@ -1446,10 +1443,10 @@ export function CapturaCierreView({
               type="button"
               disabled={deleting || saving}
               onClick={() => void handleDeleteCurrentClosure()}
-              className="rounded-full border border-red-200 bg-red-50 text-red-700 font-semibold px-3.5 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-red-100 disabled:opacity-50 transition-all flex items-center gap-1.5 cursor-pointer"
+              className="transition-studio min-h-10 rounded-full border border-rose-200 bg-rose-50 text-rose-800 font-semibold px-3.5 py-2 font-mono text-[10px] uppercase tracking-wider hover:bg-rose-100 disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
             >
               <Trash2 className="h-3.5 w-3.5" />
-              <span>{deleting ? "Eliminando..." : "Eliminar este cierre"}</span>
+              <span>{deleting ? "Eliminando..." : "Eliminar"}</span>
             </button>
           )}
 
@@ -1457,7 +1454,7 @@ export function CapturaCierreView({
             type="button"
             disabled={saving}
             onClick={() => void handleSaveClosure()}
-            className="rounded-full bg-[#18181B] text-white font-semibold px-5 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-[#27272A] disabled:opacity-50 transition-all shadow-lg shadow-sm flex items-center gap-1.5 cursor-pointer"
+            className="transition-studio min-h-10 rounded-full bg-accent-bright text-white font-semibold px-5 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-[#BE123C] disabled:opacity-50 shadow-xs flex items-center gap-1.5 cursor-pointer"
           >
             <Save className="h-3.5 w-3.5" />
             <span>{saving ? "Guardando..." : "Guardar Cierre Diario"}</span>
@@ -1646,24 +1643,31 @@ export function CapturaCierreView({
         </div>
       </div>
 
-      <div className="rounded-2xl border border-[#E7E5DE] bg-white p-4 text-sm print:hidden">
-        <h3 className="font-semibold">Costo real de almacén</h3>
-        {warehouseRealtimeError && <p role="alert" className="text-red-700">{warehouseRealtimeError}</p>}
-        {warehouseCost?.date !== closure.fecha ? <p>Cargando costo de pedidos...</p>
-          : warehouseCost.error ? <p role="alert" className="text-red-700">{warehouseCost.error}</p>
-          : warehouseCost.value && (() => {
-            const cost = warehouseCost.value;
-            const budget = warehouseCostBudget(cost, Number(closure.comensales_pax) || 0);
-            return <>
-              <p>Recibido prorrateado: {cost.amount === null ? "Pendiente" : formatMoney(cost.amount)} · Presupuesto: {formatMoney(budget.budget)} ($1,400 × PAX)</p>
-              <p>Saldo: {budget.balance === null ? "Pendiente" : formatMoney(budget.balance)} · {cost.orderCount} pedido(s) con cobertura</p>
-              {cost.incompleteCount > 0 && <p className="text-amber-800">{cost.incompleteCount} pedido(s) tienen importes recibidos pendientes.</p>}
-            </>;
-          })()}
-      </div>
+      {/* Layout de 2 columnas en escritorio: Izquierda KPIs + Brigada | Derecha Tiempos + Bitácora + Galería */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start print:hidden">
+        {/* Columna Izquierda (7 cols): KPIs financieros/operativos + Brigada */}
+        <div className="xl:col-span-7 space-y-4">
+          {/* Costo real de almacén */}
+          <div className="card-studio p-4 text-xs space-y-1">
+            <h3 className="label-mono font-semibold text-ink">Costo real de almacén</h3>
+            {warehouseRealtimeError && <p role="alert" className="text-rose-800">{warehouseRealtimeError}</p>}
+            {warehouseCost?.date !== closure.fecha ? <p className="text-muted">Cargando costo de pedidos...</p>
+              : warehouseCost.error ? <p role="alert" className="text-rose-800">{warehouseCost.error}</p>
+              : warehouseCost.value && (() => {
+                const cost = warehouseCost.value;
+                const budget = warehouseCostBudget(cost, Number(closure.comensales_pax) || 0);
+                return (
+                  <div className="space-y-0.5 text-ink-2 font-mono tabular-nums">
+                    <p>Recibido prorrateado: <strong className="text-ink">{cost.amount === null ? "Pendiente" : formatMoney(cost.amount)}</strong> · Presupuesto: <strong className="text-ink">{formatMoney(budget.budget)}</strong> ($1,400 × PAX)</p>
+                    <p>Saldo: <strong className="text-ink">{budget.balance === null ? "Pendiente" : formatMoney(budget.balance)}</strong> · {cost.orderCount} pedido(s) con cobertura</p>
+                    {cost.incompleteCount > 0 && <p className="text-amber-900 font-sans font-medium">{cost.incompleteCount} pedido(s) tienen importes recibidos pendientes.</p>}
+                  </div>
+                );
+              })()}
+          </div>
 
-      {/* Campos numéricos con controles - / + */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 rounded-2xl border border-[#E7E5DE] bg-white p-5 shadow-[0_2px_12px_rgba(20,20,20,0.04)] print:hidden">
+          {/* Campos numéricos con controles - / + y Brigada */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 card-studio p-5">
         <div className="space-y-1.5">
           <label className="block font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
             Fecha del Cierre
@@ -1858,107 +1862,117 @@ export function CapturaCierreView({
           />
         </div>
       </div>
-
-      {/* Bitácora + Evidencia Fotográfica */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 print:hidden">
-        <div className="lg:col-span-8 rounded-2xl border border-[#E7E5DE] bg-white p-5 shadow-[0_2px_12px_rgba(20,20,20,0.04)] space-y-2">
-          <label className="block font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
-            Bitácora de Turno
-          </label>
-          <textarea
-            rows={4}
-            value={closure.bitacora}
-            onChange={(e) =>
-              setClosure((prev) => ({ ...prev, bitacora: e.target.value }))
-            }
-            placeholder="Incidencias, VIPs, comentarios de cocina o sala..."
-            className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] placeholder:text-[#A1A1AA] p-3 text-xs focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
-          />
         </div>
 
-        <div className="lg:col-span-4 rounded-2xl border border-[#E7E5DE] bg-white p-5 shadow-[0_2px_12px_rgba(20,20,20,0.04)] flex flex-col justify-between gap-3">
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <p className="font-mono text-xs uppercase tracking-wide font-semibold text-[#18181B]">
-                Evidencia Fotográfica
-              </p>
-              <span className="rounded-full bg-[#F6F5F0] border border-[#E7E5DE] px-2.5 py-0.5 font-mono text-xs font-semibold text-[#18181B]">
-                {evidenceList.length} foto{evidenceList.length === 1 ? "" : "s"} cargada{evidenceList.length === 1 ? "" : "s"}
-              </span>
-            </div>
-            <p className="text-xs text-[#71717A]">
-              Selecciona múltiples fotos (10+) en el bucket{" "}
-              <code className="font-mono text-[#18181B]">comandas-pdfs</code>.
+        {/* Columna Derecha (5 cols): Resumen de tiempos + Bitácora + Galería compacta */}
+        <div className="xl:col-span-5 space-y-4">
+          {timerState.fecha === closure.fecha && !timerState.error ? (
+            <TableTimingsSummaryView summary={liveTimings} showDetails={false} />
+          ) : (
+            <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
+              {timerState.error || "Selecciona la fecha del cierre para consultar los tiempos."}
             </p>
+          )}
 
-            {evidenceList.length > 0 && (
-              <div className="grid grid-cols-4 gap-2 pt-1 max-h-44 overflow-y-auto pr-1">
-                {evidenceList.map((path, idx) => {
-                  const thumbUrl = signedPhotoUrls[path];
-                  return (
-                    <div
-                      key={`${path}-${idx}`}
-                      className="relative group aspect-square rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] overflow-hidden"
-                    >
-                      {thumbUrl ? (
-                        <button
-                          type="button"
-                          onClick={() => setEnlargedPhotoUrl(thumbUrl)}
-                          className="w-full h-full cursor-pointer"
-                          title="Ampliar foto"
-                        >
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={thumbUrl}
-                            alt={`Evidencia ${idx + 1}`}
-                            className="w-full h-full object-cover"
-                          />
-                        </button>
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center text-[10px] font-mono text-[#71717A]">
-                          #{idx + 1}
-                        </div>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveEvidencePhoto(path)}
-                        aria-label="Eliminar foto"
-                        className="absolute top-1 right-1 h-5 w-5 rounded-full bg-black/70 text-white flex items-center justify-center opacity-85 hover:opacity-100 cursor-pointer"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+          <div className="card-studio p-4 space-y-2">
+            <label className="block label-mono font-semibold text-ink">
+              Bitácora de Turno
+            </label>
+            <textarea
+              rows={5}
+              value={closure.bitacora}
+              onChange={(e) =>
+                setClosure((prev) => ({ ...prev, bitacora: e.target.value }))
+              }
+              placeholder="Incidencias, VIPs, comentarios de cocina o sala..."
+              className="w-full rounded-xl border border-line bg-surface-2 text-ink placeholder:text-muted p-3 text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-ink/15"
+            />
           </div>
 
-          <label className="rounded-full border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-4 py-2 font-mono text-xs uppercase tracking-wide hover:bg-[#18181B] hover:text-white transition-colors flex items-center justify-center gap-2 cursor-pointer">
-            {uploadingPhoto ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Camera className="h-3.5 w-3.5" />
-            )}
-            <span>
-              {uploadingPhoto && photoProgress
-                ? `Subiendo ${photoProgress.done} de ${photoProgress.total} fotos...`
-                : "Subir Evidencia Fotográfica"}
-            </span>
-            <input
-              type="file"
-              accept="image/*"
-              multiple
-              disabled={uploadingPhoto}
-              className="hidden"
-              onChange={(e) => {
-                const files = e.target.files;
-                void handleUploadEvidencia(files).then(() => {
-                  e.target.value = "";
-                });
-              }}
-            />
-          </label>
+          <div className="card-studio p-4 flex flex-col justify-between gap-3">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="label-mono font-semibold text-ink">
+                  Evidencia Fotográfica
+                </p>
+                <span className="rounded-full bg-surface-2 border border-line px-2.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-ink">
+                  {evidenceList.length} foto{evidenceList.length === 1 ? "" : "s"}
+                </span>
+              </div>
+              <p className="text-xs text-muted">
+                Selecciona múltiples fotos (10+) en el bucket{" "}
+                <code className="font-mono text-ink">comandas-pdfs</code>.
+              </p>
+
+              {evidenceList.length > 0 && (
+                <div className="grid grid-cols-4 gap-2 pt-1 max-h-48 overflow-y-auto pr-1">
+                  {evidenceList.map((path, idx) => {
+                    const thumbUrl = signedPhotoUrls[path];
+                    return (
+                      <div
+                        key={`${path}-${idx}`}
+                        className="relative group aspect-square rounded-xl border border-line bg-surface-2 overflow-hidden"
+                      >
+                        {thumbUrl ? (
+                          <button
+                            type="button"
+                            onClick={() => setEnlargedPhotoUrl(thumbUrl)}
+                            className="w-full h-full cursor-pointer"
+                            title="Ampliar foto"
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={thumbUrl}
+                              alt={`Evidencia ${idx + 1}`}
+                              className="w-full h-full object-cover"
+                            />
+                          </button>
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-[10px] font-mono text-muted">
+                            #{idx + 1}
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveEvidencePhoto(path)}
+                          aria-label="Eliminar foto"
+                          className="absolute top-1 right-1 h-5 w-5 rounded-full bg-black/70 text-white flex items-center justify-center opacity-85 hover:opacity-100 cursor-pointer"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <label className="transition-studio min-h-10 rounded-full border border-line bg-surface-2 text-ink px-4 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider hover:bg-ink hover:text-white flex items-center justify-center gap-2 cursor-pointer">
+              {uploadingPhoto ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Camera className="h-3.5 w-3.5" />
+              )}
+              <span>
+                {uploadingPhoto && photoProgress
+                  ? `Subiendo ${photoProgress.done} de ${photoProgress.total} fotos...`
+                  : "Subir Evidencia Fotográfica"}
+              </span>
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                disabled={uploadingPhoto}
+                className="hidden"
+                onChange={(e) => {
+                  const files = e.target.files;
+                  void handleUploadEvidencia(files).then(() => {
+                    e.target.value = "";
+                  });
+                }}
+              />
+            </label>
+          </div>
         </div>
       </div>
 

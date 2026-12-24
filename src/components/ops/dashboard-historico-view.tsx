@@ -679,42 +679,42 @@ export function DashboardHistoricoView({
         </details>)}
       </section>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="rounded-2xl border border-[#E7E5DE] bg-white p-4 shadow-[0_2px_12px_rgba(20,20,20,0.04)] print:border-neutral-300 print:bg-white print:shadow-none">
-          <p className="font-mono text-[10px] uppercase tracking-wider text-[#71717A] print:text-neutral-600">
+        <div className="card-studio p-4 print:border-neutral-300 print:bg-white print:shadow-none">
+          <p className="label-mono print:text-neutral-600">
             Comensales PAX
           </p>
-          <p className="font-mono text-xl font-semibold tabular-nums mt-1.5 text-[#18181B] print:text-black">
+          <p className="font-mono text-2xl font-semibold tabular-nums mt-1.5 text-ink print:text-black">
             {summary.pax}
           </p>
         </div>
-        <div className="rounded-2xl border border-[#E7E5DE] bg-gradient-to-br from-[#FAF9F5] to-white p-4 shadow-[0_2px_12px_rgba(20,20,20,0.04)] print:border-black print:bg-white print:shadow-none">
-          <p className="font-mono text-[10px] uppercase tracking-wider text-[#18181B] print:text-neutral-600">
+        <div className="card-studio bg-gradient-to-br from-surface-2 to-white p-4 print:border-black print:bg-white print:shadow-none">
+          <p className="label-mono font-semibold text-ink print:text-neutral-600">
             Ingreso Total
           </p>
-          <p className="font-mono text-xl font-semibold tabular-nums mt-1.5 text-[#18181B] print:text-black">
+          <p className="font-mono text-2xl font-semibold tabular-nums mt-1.5 text-ink print:text-black">
             ${summary.total.toLocaleString("es-MX")}
           </p>
         </div>
-        <div className="rounded-2xl border border-[#E7E5DE] bg-white p-4 shadow-[0_2px_12px_rgba(20,20,20,0.04)] print:border-neutral-300 print:bg-white print:shadow-none">
-          <p className="font-mono text-[10px] uppercase tracking-wider text-[#71717A] print:text-neutral-600">
+        <div className="card-studio p-4 print:border-neutral-300 print:bg-white print:shadow-none">
+          <p className="label-mono print:text-neutral-600">
             Ticket Promedio
           </p>
-          <p className="font-mono text-xl font-semibold tabular-nums mt-1.5 text-[#18181B] print:text-black">
+          <p className="font-mono text-2xl font-semibold tabular-nums mt-1.5 text-ink print:text-black">
             ${summary.ticket.toFixed(2)}
           </p>
         </div>
-        <div className="rounded-2xl border border-[#E7E5DE] bg-white p-4 shadow-[0_2px_12px_rgba(20,20,20,0.04)] print:border-neutral-300 print:bg-white print:shadow-none">
-          <p className="font-mono text-[10px] uppercase tracking-wider text-[#71717A] print:text-neutral-600">
+        <div className="card-studio p-4 print:border-neutral-300 print:bg-white print:shadow-none">
+          <p className="label-mono print:text-neutral-600">
             Ocupación Promedio
           </p>
-          <p className="font-mono text-xl font-semibold tabular-nums mt-1.5 text-[#18181B] print:text-black">
+          <p className="font-mono text-2xl font-semibold tabular-nums mt-1.5 text-ink print:text-black">
             {summary.ocupacion.toFixed(1)}%
           </p>
         </div>
       </div>
 
       {/* Gráfica de barras */}
-      {!executive && <section className="rounded-2xl border border-[#E7E5DE] bg-white p-5 space-y-3 shadow-[0_2px_12px_rgba(20,20,20,0.04)] print:border-neutral-300 print:bg-white print:shadow-none">
+      {!executive && <section className="card-studio p-5 space-y-3 print:border-neutral-300 print:bg-white print:shadow-none">
         <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-[0.16em] font-semibold text-[#18181B] print:text-black">
           <BarChart3 className="h-4 w-4 text-[#D4AF37] print:text-black" />
           <span>Tendencia de Ventas Diarias</span>
