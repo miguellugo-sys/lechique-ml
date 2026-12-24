@@ -407,6 +407,14 @@ function WarehouseOrdersOperationsView({
       });
     }, 15000);
 
+    let debouncedOrderRefresh: number | null = null;
+    const queueSafeRefresh = () => {
+      if (!active) return;
+      if (debouncedOrderRefresh !== null) window.clearTimeout(debouncedOrderRefresh);
+      debouncedOrderRefresh = window.setTimeout(() => {
+        if (active) void safeRefresh();
+      }, 700);
+    };
     const channel = supabase
       .channel("warehouse-archive-changes")
       .on("broadcast", { event: "warehouse_archive_changed" }, () => {
@@ -422,9 +430,7 @@ function WarehouseOrdersOperationsView({
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "warehouse_order_items" },
-        () => {
-          if (active) void safeRefresh();
-        }
+        queueSafeRefresh
       )
       .subscribe((status) => {
         if (!active) return;

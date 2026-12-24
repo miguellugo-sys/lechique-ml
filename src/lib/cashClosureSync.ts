@@ -186,7 +186,8 @@ export async function fetchDailyCashSummary(
   const { data, error } = await supabase
     .from("daily_cash_reports")
     .select("*")
-    .limit(200);
+    .eq("fecha", targetDate)
+    .limit(10);
 
   if (error) {
     throw new Error(error.message);
@@ -203,7 +204,7 @@ export async function fetchDailyCashSummary(
     .from("shift_comandas")
     .select("*")
     .or(`fecha.eq.${targetDate},service_date.eq.${targetDate}`)
-    .limit(500);
+    .limit(10);
 
   const comandas = unpackShiftComandasRows(
     (shiftRows ?? []) as Array<Record<string, unknown>>,

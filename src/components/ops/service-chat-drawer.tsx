@@ -430,7 +430,7 @@ export function ServiceChatDrawer({
       }
     };
     const onForce = () => void fetchMessages(true);
-    const pollId = window.setInterval(onWake, 8000);
+    const pollId = window.setInterval(onWake, 60000);
 
     document.addEventListener("visibilitychange", onWake);
     window.addEventListener("online", onForce);

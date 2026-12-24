@@ -123,7 +123,8 @@ function writeLocalWatchConfig(cfg: WarehouseWatchConfig): void {
 function useWarehouseIntelligenceData(
   fromDate: string,
   toDate: string,
-  showAllDates: boolean
+  showAllDates: boolean,
+  includeFinancials = true
 ) {
   const supabase = useMemo(() => getSupabaseClient(), []);
   const [today, setToday] = useState(() => getTodayInTimeZone());
@@ -239,35 +240,41 @@ function useWarehouseIntelligenceData(
 
       const [closuresRes, cashRes, shiftRes, watchRes] =
         await Promise.allSettled([
-          collectHistoryPages<Record<string, unknown>>(
-            async (offset, pageSize) => {
-              const r = await supabase
-                .from("daily_closures")
-                .select("*")
-                .order("fecha")
-                .order("id")
-                .range(offset, offset + pageSize - 1);
-              if (r.error) return [];
-              return (r.data as Array<Record<string, unknown>>) ?? [];
-            }
-          ),
-          collectHistoryPages<Record<string, unknown>>(
-            async (offset, pageSize) => {
-              const r = await supabase
-                .from("daily_cash_reports")
-                .select("*")
-                .order("fecha")
-                .order("id")
-                .range(offset, offset + pageSize - 1);
-              if (r.error) return [];
-              return (r.data as Array<Record<string, unknown>>) ?? [];
-            }
-          ),
-          supabase
-            .from("shift_comandas")
-            .select("*")
-            .order("updated_at", { ascending: false })
-            .limit(90),
+          includeFinancials
+            ? collectHistoryPages<Record<string, unknown>>(
+                async (offset, pageSize) => {
+                  const r = await supabase
+                    .from("daily_closures")
+                    .select("id, fecha, comensales_pax, venta_alimentos, venta_bebidas, updated_at")
+                    .order("fecha")
+                    .order("id")
+                    .range(offset, offset + pageSize - 1);
+                  if (r.error) return [];
+                  return (r.data as Array<Record<string, unknown>>) ?? [];
+                }
+              )
+            : Promise.resolve([] as Array<Record<string, unknown>>),
+          includeFinancials
+            ? collectHistoryPages<Record<string, unknown>>(
+                async (offset, pageSize) => {
+                  const r = await supabase
+                    .from("daily_cash_reports")
+                    .select("id, fecha, turno, pax_total, total_alimentos, total_bebidas, total_general, updated_at")
+                    .order("fecha")
+                    .order("id")
+                    .range(offset, offset + pageSize - 1);
+                  if (r.error) return [];
+                  return (r.data as Array<Record<string, unknown>>) ?? [];
+                }
+              )
+            : Promise.resolve([] as Array<Record<string, unknown>>),
+          includeFinancials
+            ? supabase
+                .from("shift_comandas")
+                .select("id, fecha, service_date, pax, comandas, updated_at")
+                .order("updated_at", { ascending: false })
+                .limit(35)
+            : Promise.resolve({ data: [] as Array<Record<string, unknown>>, error: null }),
           supabase
             .from("app_settings")
             .select("value")
@@ -351,35 +358,31 @@ function useWarehouseIntelligenceData(
         setLoading(false);
       }
     }
-  }, [supabase]);
+  }, [includeFinancials, supabase]);
 
   useEffect(() => {
     let active = true;
+    let debounceTimer: number | null = null;
+    const scheduleReload = () => {
+      if (!active) return;
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => {
+        if (active) void loadAll();
+      }, 900);
+    };
+
     const channel = supabase
       .channel(`warehouse-intelligence:${Math.random().toString(36).slice(2, 8)}`)
-      .on("broadcast", { event: "warehouse_watch_changed" }, () => {
-        if (active) void loadAll();
-      })
+      .on("broadcast", { event: "warehouse_watch_changed" }, scheduleReload)
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "warehouse_orders" },
-        () => {
-          if (active) void loadAll();
-        }
+        scheduleReload
       )
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "warehouse_order_items" },
-        () => {
-          if (active) void loadAll();
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "daily_closures" },
-        () => {
-          if (active) void loadAll();
-        }
+        scheduleReload
       )
       .subscribe();
 
@@ -390,6 +393,7 @@ function useWarehouseIntelligenceData(
     return () => {
       active = false;
       reqRef.current += 1;
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
       void supabase.removeChannel(channel);
     };
   }, [loadAll, supabase]);
@@ -483,6 +487,7 @@ export function WarehouseSmartAlertStrip({
   const { today, report, persistWatchConfig } = useWarehouseIntelligenceData(
     shiftISODate(anchorToday, -13),
     anchorToday,
+    false,
     false
   );
 
