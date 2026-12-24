@@ -1670,6 +1670,8 @@ export function CapturaCierreView({
           </label>
           <input
             type="date"
+            disabled={!isAdmin}
+            title={isAdmin ? "Cambiar la fecha de este cierre (Admin)" : "La fecha activa se cambia desde el selector superior"}
             value={closure.fecha}
             onChange={(e) => {
               const nextDate = e.target.value;
@@ -1681,7 +1683,7 @@ export function CapturaCierreView({
                 onFechaChange?.(nextDate);
               }
             }}
-            className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-3 py-2 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
+            className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-3 py-2 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#18181B]/15 disabled:cursor-not-allowed disabled:text-[#52525B]"
           />
           {isAdmin && loadedClosureId && loadedClosureDate && loadedClosureDate !== closure.fecha && (
             <p className="text-[10px] font-mono text-amber-700">
@@ -1807,7 +1809,7 @@ export function CapturaCierreView({
               setPrivadoExtra(Math.max(0, Number(e.target.value) || 0));
               setTotalGeneralOverride(null);
             }}
-            className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-3 py-2 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
+            className="w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-3 py-2 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#18181B]/15 disabled:cursor-not-allowed disabled:text-[#52525B]"
           />
         </div>
 

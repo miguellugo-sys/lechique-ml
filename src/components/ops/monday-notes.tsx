@@ -27,7 +27,16 @@ function nextMonday(): string {
 const fieldClass = "w-full rounded-xl border border-[#E7E5DE] bg-white px-3 py-2 text-base";
 const buttonClass = "min-h-11 rounded-xl px-4 py-2 font-semibold touch-manipulation";
 
-export function MondayNotes({ profile, canEdit }: { profile: UserProfile; canEdit: boolean }) {
+export function MondayNotes({
+  profile,
+  canEdit,
+  placement = "floating",
+}: {
+  profile: UserProfile;
+  canEdit: boolean;
+  /** `inline` integra el acceso en el topbar (escritorio); `floating` conserva el botón fijo (móvil). */
+  placement?: "floating" | "inline";
+}) {
   const supabase = useMemo(() => getSupabaseClient(), []);
   const [open, setOpen] = useState(false);
   const [meetingDate, setMeetingDate] = useState("");
@@ -155,8 +164,13 @@ export function MondayNotes({ profile, canEdit }: { profile: UserProfile; canEdi
   return (
     <>
       <button type="button" onClick={() => { setMeetingDate((current) => current || nextMonday()); setOpen(true); }}
-        className="fixed bottom-20 right-4 z-40 min-h-11 rounded-full bg-[#E11D48] px-4 text-sm font-semibold text-white shadow-lg md:bottom-5">
-        📝 Notas Lunes
+        title="Notas de la junta de los lunes"
+        className={
+          placement === "inline"
+            ? "transition-studio flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-line bg-white px-3.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-ink hover:bg-surface-2 print:hidden"
+            : "fixed bottom-20 right-4 z-40 min-h-11 rounded-full bg-[#E11D48] px-4 text-sm font-semibold text-white shadow-lg md:bottom-5"
+        }>
+        {placement === "inline" ? "📝 Notas" : "📝 Notas Lunes"}
       </button>
       {open && (
         <div className="fixed inset-0 z-[100] flex justify-end bg-black/50" role="dialog" aria-modal="true" aria-label="Notas Lunes">

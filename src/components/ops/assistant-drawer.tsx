@@ -12,6 +12,8 @@ import {
 import { ChevronDown, ChevronUp, Grip, Lock, Minus, Send, Sparkles, X } from "lucide-react";
 import { useBrandLogos } from "@/lib/brandLogos";
 import { clampWidgetPosition, type WidgetPosition } from "@/lib/floatingWidget";
+/** Altura reservada del topbar de escritorio para que el widget nunca tape sus botones. */
+const HEADER_SAFE_TOP = 64;
 import { getSupabaseClient } from "@/lib/supabase";
 import { getTodayInTimeZone } from "@/lib/timezone";
 import type { ActiveRole, MenuItem, ShiftComanda } from "@/types/ops";
@@ -175,7 +177,7 @@ export function AssistantDrawer({
       next = clampWidgetPosition(next ?? {
         x: window.innerWidth - rect.width - 16,
         y: window.innerHeight - rect.height - (window.innerWidth < 768 ? 84 : 24),
-      }, { width: window.innerWidth, height: window.innerHeight }, rect);
+      }, { width: window.innerWidth, height: window.innerHeight }, rect, 12, window.innerWidth >= 768 ? HEADER_SAFE_TOP : 0);
       positionRef.current = next;
       setPosition(next);
     }
@@ -198,7 +200,9 @@ export function AssistantDrawer({
     const next = clampWidgetPosition(
       { x: current.origin.x + dx, y: current.origin.y + dy },
       { width: window.innerWidth, height: window.innerHeight },
-      widget.getBoundingClientRect()
+      widget.getBoundingClientRect(),
+      12,
+      window.innerWidth >= 768 ? HEADER_SAFE_TOP : 0
     );
     positionRef.current = next;
     setPosition(next);

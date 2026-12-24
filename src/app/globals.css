@@ -6,6 +6,13 @@
   --muted: #71717a;
   --surface: #ffffff;
   --border: #e7e5de;
+  --surface-2: #faf9f5;
+  --track: #efece4;
+  --ink-2: #52525b;
+  --accent: #c41e3a;
+  --accent-bright: #e11d48;
+  --studio-shadow: 0 1px 3px rgba(24, 24, 27, 0.04), 0 6px 16px rgba(24, 24, 27, 0.03);
+  --studio-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --font-sans-stack: "Plus Jakarta Sans", "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono-stack: "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
 }
@@ -13,6 +20,17 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-track: var(--track);
+  --color-line: var(--border);
+  --color-ink: var(--foreground);
+  --color-ink-2: var(--ink-2);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-bright: var(--accent-bright);
+  --shadow-card: var(--studio-shadow);
+  --ease-studio: var(--studio-ease);
   --font-sans: var(--font-sans-stack);
   --font-mono: var(--font-mono-stack);
 }
@@ -30,6 +48,62 @@ body,
 #__next {
   max-width: 100%;
   overflow-x: hidden;
+}
+
+/* ===== Le Chique Studio · Editorial Hospitality (utilidades de pantalla) ===== */
+@utility label-mono {
+  font-family: var(--font-mono-stack);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--muted);
+}
+
+@utility card-studio {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  box-shadow: var(--studio-shadow);
+}
+
+@utility transition-studio {
+  transition-property: color, background-color, border-color, box-shadow, opacity, transform;
+  transition-duration: 200ms;
+  transition-timing-function: var(--studio-ease);
+}
+
+@utility touch-target {
+  min-height: 2.5rem;
+}
+
+@media (max-width: 1023px) {
+  .touch-target {
+    min-height: 2.75rem;
+  }
+}
+
+@utility chip-allergy {
+  background: #fff1f2;
+  border: 1px solid rgb(254 205 211 / 0.8);
+  color: #881337;
+}
+
+@utility chip-vip {
+  background: rgb(255 251 235 / 0.8);
+  border: 1px solid #fde68a;
+  color: #78350f;
+}
+
+@utility chip-prep {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #78350f;
+}
+
+@utility chip-ready {
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #064e3b;
 }
 
 .no-scrollbar {

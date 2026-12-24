@@ -32,7 +32,7 @@ import { useWaiterRotation } from "@/components/ops/use-waiter-rotation";
 import { WaiterSelect } from "@/components/ops/waiter-select";
 import { TURNO_LABELS } from "@/lib/roles";
 import { getSupabaseClient } from "@/lib/supabase";
-import { DEFAULT_TIMEZONE, formatSafeDateEs } from "@/lib/timezone";
+import { DEFAULT_TIMEZONE } from "@/lib/timezone";
 import type {
   DessertBoardDish,
   DessertBoardState,
@@ -641,12 +641,12 @@ export function PostresView({
               <CakeSlice className="h-5 w-5" />
             </span>
             <div>
-              <h2 className="text-base font-semibold tracking-tight text-[#18181B]">
-                Comandero Virtual de Repostería · Postres
-              </h2>
-              <p className="text-xs text-[#71717A]">
-                {formatSafeDateEs(fecha)} · Alimentado en tiempo real desde OpenTable
-                ({counts.todas} mesas en turno)
+              {/* Fecha y turno se navegan únicamente desde el topbar del shell */}
+              <p className="text-sm font-semibold tracking-tight text-[#18181B]">
+                <span className="font-mono tabular-nums">{counts.todas}</span> mesas en turno
+              </p>
+              <p className="label-mono normal-case tracking-normal">
+                Alimentado en tiempo real desde OpenTable
               </p>
             </div>
           </div>

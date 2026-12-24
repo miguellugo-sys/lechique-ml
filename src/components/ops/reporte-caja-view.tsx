@@ -45,7 +45,6 @@ import {
 import { syncWaitersToShiftComandas } from "@/lib/waiterSync";
 import { hasFullComandasAccess, TURNO_LABELS } from "@/lib/roles";
 import {
-  TURNOS,
   type CashCategoria,
   type CashExtraItem,
   type CancelledComanda,
@@ -60,6 +59,8 @@ interface ReporteCajaViewProps {
   profile: UserProfile;
   canEditModule?: boolean;
   fecha: string;
+  /** Turno activo del topbar. 	odos no existe en daily_cash_reports, así que Caja opera sobre cena. */
+  turno?: Turno | "todos";
   comandas: ShiftComanda[];
   onFechaChange?: (nextFecha: string) => void;
   onNotify: (type: "info" | "error", message: string) => void;
@@ -191,6 +192,7 @@ export function ReporteCajaView({
   profile,
   canEditModule,
   fecha,
+  turno: topbarTurno,
   comandas,
   onFechaChange,
   onNotify,
@@ -198,7 +200,8 @@ export function ReporteCajaView({
 }: ReporteCajaViewProps) {
   const supabase = useMemo(() => getSupabaseClient(), []);
   const canUploadClosingPdf = canEditModule ?? hasFullComandasAccess(profile.role);
-  const [turno, setTurno] = useState<Turno>("cena");
+  const turno: Turno = topbarTurno && topbarTurno !== "todos" ? topbarTurno : "cena";
+  const [showMoveDate, setShowMoveDate] = useState(false);
   const [report, setReport] = useState<DailyCashReport>(() =>
     emptyReport(fecha, "cena")
   );
@@ -1257,19 +1260,41 @@ export function ReporteCajaView({
         <div className="flex flex-wrap items-center gap-3">
           <div className="inline-flex items-center gap-2 rounded-full border border-[#E7E5DE] bg-[#F6F5F0] text-[#18181B] px-3.5 py-1.5 font-mono text-xs font-semibold tracking-wide">
             <Radio className="h-3.5 w-3.5 text-emerald-600 animate-pulse" />
-            <span>LE CHIQUE · {report.fecha || fecha}</span>
+            <span>CAJA · {TURNO_LABELS[turno].toUpperCase()}</span>
           </div>
 
           {isAdmin && (
-            <input
-              type="date"
-              value={report.fecha || fecha}
-              onChange={(e) => void handleAdminMoveReportDate(e.target.value)}
-              title="Cambiar / mover fecha del reporte (Admin)"
-              className="rounded-xl border border-[#D4AF37] bg-[#FAF9F5] text-[#18181B] px-2.5 py-1 font-mono text-xs"
-            />
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowMoveDate((prev) => !prev)}
+                aria-expanded={showMoveDate}
+                title="Reasignar este reporte guardado a otra fecha (no cambia la fecha que estás viendo)"
+                className="rounded-xl border border-[#D4AF37] bg-[#FAF9F5] text-[#18181B] px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider hover:bg-[#F6F5F0] cursor-pointer transition-all"
+              >
+                Mover fecha del reporte
+              </button>
+              {showMoveDate && (
+                <div className="absolute left-0 top-full z-30 mt-2 w-64 space-y-2 rounded-2xl border border-[#E7E5DE] bg-white p-3 shadow-[0_1px_3px_rgba(24,24,27,0.04),0_6px_16px_rgba(24,24,27,0.03)]">
+                  <label className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[#71717A]">
+                    Nueva fecha del reporte
+                  </label>
+                  <input
+                    type="date"
+                    value={report.fecha || fecha}
+                    onChange={(e) => {
+                      void handleAdminMoveReportDate(e.target.value);
+                      setShowMoveDate(false);
+                    }}
+                    className="w-full rounded-xl border border-[#D4AF37] bg-[#FAF9F5] text-[#18181B] px-2.5 py-1.5 font-mono text-xs"
+                  />
+                  <p className="text-[11px] leading-snug text-[#71717A]">
+                    Mueve el reporte ya guardado a otro día. Para navegar entre fechas usa el selector superior.
+                  </p>
+                </div>
+              )}
+            </div>
           )}
-
           {isAdmin && loadedReportId && (
             <button
               type="button"
@@ -1282,23 +1307,6 @@ export function ReporteCajaView({
               <span>{deletingReport ? "Eliminando..." : "Eliminar"}</span>
             </button>
           )}
-
-          <div className="flex items-center rounded-full bg-[#EFECE4] p-1 border border-[#E7E5DE]">
-            {TURNOS.map((t) => (
-              <button
-                key={t}
-                type="button"
-                onClick={() => setTurno(t)}
-                className={`px-3 py-1 rounded-full text-xs font-semibold tracking-wide transition-all cursor-pointer ${
-                  turno === t
-                    ? "bg-[#18181B] text-white shadow-xs"
-                    : "text-[#52525B] hover:text-[#18181B]"
-                }`}
-              >
-                {TURNO_LABELS[t]}
-              </button>
-            ))}
-          </div>
 
           <span className="font-mono text-xs text-[#71717A]">
             {saveState === "saving"

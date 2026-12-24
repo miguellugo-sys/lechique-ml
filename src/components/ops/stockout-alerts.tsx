@@ -71,8 +71,11 @@ function writeLocalClarifiedFallbacks(map: Record<string, string>): void {
 
 export function StockoutAlerts({
   canClarify = true,
+  placement = "floating",
 }: {
   canClarify?: boolean;
+  /** `inline` integra la campana en el topbar (escritorio); `floating` conserva el anclaje fijo (móvil). */
+  placement?: "floating" | "inline";
 }) {
   const supabase = useMemo(() => getSupabaseClient(), []);
   const [alerts, setAlerts] = useState<ActiveStockoutAlert[]>([]);
@@ -435,7 +438,11 @@ export function StockoutAlerts({
   return (
     <div
       ref={containerRef}
-      className="fixed right-3.5 top-3 z-[70] print:hidden"
+      className={
+        placement === "inline"
+          ? "relative z-40 print:hidden"
+          : "fixed right-3.5 top-3 z-[70] print:hidden"
+      }
     >
       <div className="flex items-center gap-1.5">
         <button
@@ -443,11 +450,11 @@ export function StockoutAlerts({
           aria-label={`Faltantes de almacén: ${alerts.length}`}
           aria-expanded={open}
           onClick={() => setOpen((curr) => !curr)}
-          className={`relative flex h-10 w-10 items-center justify-center rounded-full border shadow-sm transition-all cursor-pointer ${
+          className={`relative flex h-10 w-10 items-center justify-center rounded-full border transition-studio cursor-pointer ${
             alerts.length > 0
               ? "border-yellow-400 bg-yellow-50 text-slate-950 ring-2 ring-yellow-300/60 hover:bg-yellow-100"
-              : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-          }`}
+              : "border-line bg-white text-ink-2 hover:bg-surface-2"
+          } ${placement === "inline" ? "" : "shadow-sm"}`}
         >
           <Bell className="h-4.5 w-4.5" />
           {(alerts.length > 0 || error) && (
