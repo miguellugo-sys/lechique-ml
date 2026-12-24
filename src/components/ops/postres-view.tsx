@@ -633,43 +633,16 @@ export function PostresView({
           Postres está en modo de solo lectura. Solicita permiso de edición para cambiar los estados.
         </p>
       )}
-      {/* Encabezado y botón de PDF OpenTable */}
-      <div className="rounded-3xl border border-[#E7E5DE] bg-white p-5 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-rose-50 text-rose-600 border border-rose-200">
-              <CakeSlice className="h-5 w-5" />
-            </span>
-            <div>
-              {/* Fecha y turno se navegan únicamente desde el topbar del shell */}
-              <p className="text-sm font-semibold tracking-tight text-[#18181B]">
-                <span className="font-mono tabular-nums">{counts.todas}</span> mesas en turno
-              </p>
-              <p className="label-mono normal-case tracking-normal">
-                Alimentado en tiempo real desde OpenTable
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={onOpenPdfUpload}
-            className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-[#18181B] px-4 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider text-white transition hover:bg-[#27272A]"
-          >
-            <FileUp className="h-3.5 w-3.5" />
-            <span>Subir PDF OpenTable</span>
-          </button>
-        </div>
-
-        {/* Filtros rápidos */}
-        <div className="no-scrollbar mt-4 flex gap-2 overflow-x-auto border-t border-[#E7E5DE] pt-4 whitespace-nowrap">
+      {/* Barra compacta de filtros con conteo en vivo y acción secundaria de PDF */}
+      <div className="card-studio px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="no-scrollbar flex flex-1 min-w-0 items-center gap-1.5 overflow-x-auto whitespace-nowrap">
           {(
             [
-              { id: "todas", label: `Todas (${counts.todas})` },
-              { id: "alergias", label: `Con Alergias (${counts.alergias})` },
-              { id: "celebraciones", label: `Celebraciones (${counts.celebraciones})` },
-              { id: "pendientes", label: `Pendientes de salir (${counts.pendientes})` },
-              { id: "servidos", label: `Servidos (${counts.servidos})` },
+              { id: "todas", label: "Todas", count: counts.todas },
+              { id: "alergias", label: "Con Alergias", count: counts.alergias },
+              { id: "celebraciones", label: "Celebraciones", count: counts.celebraciones },
+              { id: "pendientes", label: "Pendientes", count: counts.pendientes },
+              { id: "servidos", label: "Servidos", count: counts.servidos },
             ] as const
           ).map((f) => {
             const active = filter === f.id;
@@ -678,17 +651,33 @@ export function PostresView({
                 key={f.id}
                 type="button"
                 onClick={() => setFilter(f.id)}
-                className={`cursor-pointer rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
+                className={`transition-studio min-h-9 cursor-pointer inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium ${
                   active
-                    ? "border-[#E11D48] bg-[#E11D48] text-white shadow-xs"
-                    : "border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] hover:border-[#18181B]/30"
+                    ? "border-ink bg-ink text-white shadow-2xs"
+                    : "border-line bg-surface-2 text-ink-2 hover:border-ink/30 hover:text-ink"
                 }`}
               >
-                {f.label}
+                <span>{f.label}</span>
+                <span
+                  className={`font-mono text-[10px] tabular-nums rounded-full px-1.5 py-0.2 ${
+                    active ? "bg-white/20 text-white" : "bg-white text-muted"
+                  }`}
+                >
+                  {f.count}
+                </span>
               </button>
             );
           })}
         </div>
+
+        <button
+          type="button"
+          onClick={onOpenPdfUpload}
+          className="transition-studio shrink-0 min-h-9 inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-ink hover:bg-surface-2"
+        >
+          <FileUp className="h-3.5 w-3.5 text-accent" />
+          <span>Subir PDF OpenTable</span>
+        </button>
       </div>
 
       {/* Estado vacío si aún no se sube PDF */}
@@ -764,8 +753,8 @@ export function PostresView({
                           key={keyword}
                           className={`max-w-[74px] truncate rounded-full px-1.5 py-1 text-[9px] font-bold ${
                             allergyAnalysis.sweetAffected
-                              ? "border border-rose-200 bg-rose-50 text-rose-700"
-                              : "border border-slate-200 bg-slate-100 text-slate-600"
+                              ? "chip-allergy"
+                              : "border border-line bg-surface-2 text-ink-2"
                           }`}
                         >
                           {keyword}
@@ -844,7 +833,15 @@ export function PostresView({
               );
             })}
           </div>
-          <div className="hidden xl:block rounded-2xl border border-[#E7E5DE] bg-white">
+          <div className="hidden xl:block card-studio overflow-hidden">
+            {/* Encabezados sutiles alineados a la matriz */}
+            <div className="grid grid-cols-[minmax(160px,1.1fr)_122px_minmax(110px,0.9fr)_108px_minmax(0,2.2fr)] items-center gap-3 border-b border-line bg-surface-2 px-4 py-2.5 label-mono">
+              <span>Huésped / Mesero / Cronómetro</span>
+              <span>Mesa &amp; PAX</span>
+              <span>Restricciones</span>
+              <span>Celebración</span>
+              <span>Secuencia de Postres</span>
+            </div>
             <div>
               {scopedComandas.map((comanda) => {
                 const board = boards[comanda.id];
@@ -882,21 +879,21 @@ export function PostresView({
                 return (
                   <div
                     key={comanda.id}
-                    className={`grid grid-cols-[minmax(130px,1fr)_112px_minmax(75px,0.8fr)_100px_minmax(0,2fr)] items-center gap-2 border-b border-[#E7E5DE] px-3 py-2.5 last:border-b-0 ${
+                    className={`transition-studio grid grid-cols-[minmax(160px,1.1fr)_122px_minmax(110px,0.9fr)_108px_minmax(0,2.2fr)] items-center gap-3 border-b border-line px-4 py-3 last:border-b-0 ${
                       allServed
-                        ? "bg-emerald-50/40"
+                        ? "bg-emerald-50/35"
                         : anyWorking
                           ? "bg-amber-50/30"
-                          : "bg-white"
+                          : "bg-white hover:bg-surface-2/50"
                     }`}
                   >
-                    <div className="min-w-0">
+                    <div className="min-w-0 space-y-1">
                       <div className="flex items-baseline gap-2">
-                        <span className="truncate text-sm font-bold text-[#18181B]">
+                        <span className="truncate text-sm font-bold text-ink">
                           {shortName}
                         </span>
                         {comanda.hora && (
-                          <span className="font-mono text-[10px] text-[#71717A]">
+                          <span className="font-mono text-[10px] tabular-nums text-muted">
                             {comanda.hora}
                           </span>
                         )}
@@ -915,7 +912,7 @@ export function PostresView({
                             mesa: event.target.value.trim(),
                           })
                         }
-                        className="min-h-11 w-[68px] rounded-md border border-[#D6D3C9] bg-white px-2 font-mono text-base font-bold text-[#18181B] focus:border-[#18181B] focus:outline-none"
+                        className="min-h-10 w-[68px] rounded-lg border border-line bg-white px-2 font-mono text-sm font-bold tabular-nums text-ink focus:border-ink focus:outline-none"
                       />
                       <input
                         key={`p-xl-${comanda.id}-${comanda.pax || 1}`} aria-label={`PAX de ${shortName}`}
@@ -928,7 +925,7 @@ export function PostresView({
                             pax: Math.max(1, Number(event.target.value) || 1),
                           })
                         }
-                        className="pax-input min-h-11 w-10 rounded-md border border-[#D6D3C9] bg-white px-1.5 font-mono text-base font-bold text-[#18181B] focus:border-[#18181B] focus:outline-none"
+                        className="pax-input min-h-10 w-11 rounded-lg border border-line bg-white px-1.5 font-mono text-sm font-bold tabular-nums text-ink focus:border-ink focus:outline-none"
                       />
                     </div>
 
@@ -938,10 +935,10 @@ export function PostresView({
                           {allergyAnalysis.keywords.slice(0, 2).map((keyword) => (
                             <span
                               key={keyword}
-                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                                 allergyAnalysis.sweetAffected
-                                  ? "border border-rose-200 bg-rose-50 text-rose-700"
-                                  : "border border-slate-200 bg-slate-100 text-slate-600"
+                                  ? "chip-allergy"
+                                  : "border border-line bg-surface-2 text-ink-2"
                               }`}
                             >
                               {allergyAnalysis.sweetAffected
@@ -951,7 +948,7 @@ export function PostresView({
                           ))}
                         </div>
                       ) : (
-                        <span className="text-xs text-[#A1A1AA]">—</span>
+                        <span className="text-xs text-muted">—</span>
                       )}
                     </div>
 
@@ -968,10 +965,10 @@ export function PostresView({
                           });
                         }
                       }}
-                      className={`h-7 w-fit rounded-full px-2 text-[10px] font-semibold ${
+                      className={`transition-studio min-h-8 w-fit rounded-full px-2.5 text-[10px] font-semibold cursor-pointer ${
                         celebrationShort
-                          ? "border border-amber-300 bg-amber-50 text-amber-900"
-                          : "border border-dashed border-[#D6D3C9] text-[#71717A] hover:border-[#18181B]"
+                          ? "chip-vip"
+                          : "border border-dashed border-line text-muted hover:border-ink hover:text-ink"
                       }`}
                     >
                       {celebrationShort
@@ -986,8 +983,8 @@ export function PostresView({
                     </button>
 
                     {dishes.length === 0 ? (
-                      <p className="text-xs text-[#52525B]">{menuReady ? "No hay postres configurados en el menú activo o no tienes acceso al menú." : "Cargando menú activo..."}</p>
-                    ) : <div role="region" aria-label={`Postres de ${shortName}`} className="flex min-w-0 flex-wrap items-start gap-2">
+                      <p className="text-xs text-ink-2">{menuReady ? "No hay postres configurados en el menú activo o no tienes acceso al menú." : "Cargando menú activo..."}</p>
+                    ) : <div role="region" aria-label={`Postres de ${shortName}`} className="flex min-w-0 flex-wrap items-start gap-2.5">
                       {dishes.map((dish) => {
                         const working = dish.estado === "en_preparacion";
                         const ready = dish.estado === "listo";
@@ -1001,27 +998,37 @@ export function PostresView({
                             isOfficialDessertCourse(dish.nombre) &&
                             !isBombonesCourse(dish.nombre));
                         return (
-                          <span key={dish.id} className="flex w-max max-w-44 shrink-0 flex-col items-center gap-1">
+                          <span key={dish.id} className="flex w-max max-w-48 shrink-0 flex-col items-center gap-1">
                             <button
                               type="button"
                               title={dish.nombre}
                               disabled={Boolean(busyButtons[`${comanda.id}:${dish.id}`])}
                               onClick={() => cycleDishStatus(comanda.id, dish.id)}
-                              className={`touch-manipulation relative min-h-11 w-full rounded-lg border px-2 py-1.5 text-xs font-semibold whitespace-normal leading-tight [overflow-wrap:anywhere] transition disabled:opacity-100 disabled:[-webkit-text-fill-color:currentColor] ${
+                              className={`touch-manipulation transition-studio relative min-h-11 w-full rounded-xl border px-3 py-2 text-xs font-semibold whitespace-normal leading-snug [overflow-wrap:anywhere] cursor-pointer disabled:opacity-100 disabled:[-webkit-text-fill-color:currentColor] ${
                                 ready
-                                  ? "border-emerald-700 bg-emerald-700 text-white"
+                                  ? "border-emerald-700 bg-emerald-700 text-white shadow-2xs"
                                   : working
-                                    ? "border-amber-400 bg-amber-100 text-amber-900"
+                                    ? "chip-prep shadow-2xs"
                                     : needsAdjustment
-                                    ? "border-rose-300 bg-rose-50 text-rose-700"
-                                    : "border-[#D6D3C9] bg-[#F6F5F0] text-[#18181B]"
+                                    ? "chip-allergy"
+                                    : "border-line bg-surface-2 text-ink hover:border-ink/30"
                               }`}
                             >
                               {ready ? "✓ " : ""}
                               {dish.nombre}
-                              {note && <span className="mt-1 block text-[11px] font-semibold">{note}</span>}
+                              {note && (
+                                <span
+                                  className={`mt-1 block rounded-md px-1.5 py-0.5 text-[10px] font-semibold leading-tight ${
+                                    ready
+                                      ? "bg-white/15 text-white"
+                                      : "bg-white/75 text-rose-900"
+                                  }`}
+                                >
+                                  {note}
+                                </span>
+                              )}
                               {needsAdjustment && !ready && (
-                                <span className="absolute right-0 top-0 h-1.5 w-1.5 -translate-y-1/4 translate-x-1/4 rounded-full bg-rose-600" />
+                                <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-accent-bright" />
                               )}
                             </button>
                             <DessertWorkIndicator reservationId={comanda.id} dishId={dish.id} working={working} />

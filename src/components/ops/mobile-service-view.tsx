@@ -148,6 +148,7 @@ export function MobileServiceView({
 
   const [tab, setTab] = useState<MobileTab>("servicio");
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [actionsOpen, setActionsOpen] = useState(false);
   const drawerRef = useRef<HTMLElement>(null);
   const [filter, setFilter] = useState<MobileFilter>("todas");
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -252,16 +253,17 @@ export function MobileServiceView({
 
   return (
     <div className="flex flex-col min-h-screen max-w-full overflow-x-hidden bg-[#F6F5F0] text-[#18181B] md:hidden pb-[calc(68px+env(safe-area-inset-bottom))]">
-      {/* Cabecera móvil compacta */}
+      {/* Cabecera móvil compacta en 2 filas (~96px) */}
       <header
-        className="sticky top-0 z-30 bg-[#FAF9F5]/95 backdrop-blur-xl border-b border-[#E7E5DE]"
+        className="sticky top-0 z-30 bg-[#FAF9F5]/95 backdrop-blur-xl border-b border-line"
         style={{ paddingTop: "env(safe-area-inset-top)" }}
       >
-        <div className="flex items-center justify-between gap-1.5 px-2.5 pr-14 py-2">
+        {/* Fila 1: Menú, Logo compacto, Chat, Sync, Estado */}
+        <div className="flex items-center justify-between gap-1.5 px-2.5 pr-14 py-1.5">
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
-            className="touch-manipulation flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#E7E5DE] bg-white"
+            className="touch-manipulation flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-line bg-white"
             aria-label="Abrir menú"
             aria-expanded={drawerOpen}
             aria-controls="mobile-navigation"
@@ -278,12 +280,12 @@ export function MobileServiceView({
                 onClick={onOpenChat}
                 aria-label="Abrir chat de servicio"
                 title="Chat de servicio en vivo"
-                className="touch-manipulation relative inline-flex h-9 shrink-0 items-center gap-1 rounded-full border border-[#18181B]/15 bg-white px-2.5 text-xs font-semibold text-[#18181B] shadow-2xs"
+                className="touch-manipulation relative inline-flex h-9 shrink-0 items-center gap-1 rounded-full border border-line bg-white px-2.5 text-xs font-semibold text-ink shadow-2xs"
               >
-                <MessageSquare className="h-3.5 w-3.5 text-[#E11D48]" />
+                <MessageSquare className="h-3.5 w-3.5 text-accent" />
                 <span>Chat</span>
                 {chatUnreadCount > 0 && (
-                  <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#E11D48] px-1 font-mono text-[9px] font-bold text-white">
+                  <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent-bright px-1 font-mono text-[9px] font-bold text-white">
                     {chatUnreadCount > 9 ? "9+" : chatUnreadCount}
                   </span>
                 )}
@@ -296,61 +298,148 @@ export function MobileServiceView({
                 disabled={syncing}
                 aria-label="Sincronizar ahora"
                 title="Sincronizar ahora"
-                className="touch-manipulation flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#E7E5DE] bg-white text-[#18181B] disabled:opacity-60"
+                className="touch-manipulation flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-line bg-white text-ink disabled:opacity-60"
               >
-                <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin text-[#E11D48]" : ""}`} />
+                <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin text-accent-bright" : ""}`} />
               </button>
             )}
             <OperationalRealtimeBadge state={realtimeState} compact />
           </div>
         </div>
 
-        <div className="space-y-2 px-3 pb-2">
-          {onOpenSunday && <button type="button" onClick={onOpenSunday}
-            className="min-h-11 rounded-full border border-[#E11D48]/30 bg-white px-3 text-xs font-semibold text-[#E11D48] touch-manipulation">🎲 Modo Domingo</button>}
-          <div className="grid grid-cols-[44px_minmax(0,1fr)_44px] items-center gap-1.5">
+        {/* Fila 2: Fecha < Hoy > + Turno compacto + Botón (+) Bottom Sheet */}
+        <div className="flex items-center gap-1.5 px-2.5 pb-2">
+          <div className="flex min-w-0 flex-1 items-center gap-1">
             <button
               type="button"
               onClick={() => onFechaChange(addDays(fecha, -1))}
               disabled={restrictedPax && fecha <= initialDate}
-              className="touch-manipulation flex h-10 items-center justify-center rounded-xl border border-[#E7E5DE] bg-white"
+              className="touch-manipulation flex h-10 w-9 shrink-0 items-center justify-center rounded-xl border border-line bg-white text-ink disabled:opacity-35"
               aria-label="Día anterior"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
-            <OpenTableDatePicker fecha={fecha} minDate={restrictedPax ? initialDate : undefined} onChange={onFechaChange} compact />
+            <div className="min-w-0 flex-1">
+              <OpenTableDatePicker fecha={fecha} minDate={restrictedPax ? initialDate : undefined} onChange={onFechaChange} compact />
+            </div>
             <button
               type="button"
               onClick={() => onFechaChange(addDays(fecha, 1))}
-              className="touch-manipulation flex h-10 items-center justify-center rounded-xl border border-[#E7E5DE] bg-white"
+              className="touch-manipulation flex h-10 w-9 shrink-0 items-center justify-center rounded-xl border border-line bg-white text-ink"
               aria-label="Día siguiente"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
           </div>
-          <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
-            {(["todos", "comida", "cena", "evento_privado"] as const).map((item) => (
-              <button
-                key={item}
-                type="button"
-                onClick={() => onTurnoChange(item)}
-                className={`touch-manipulation h-9 shrink-0 rounded-full border px-3 font-mono text-[10px] uppercase ${
-                  turno === item
-                    ? "border-[#18181B] bg-[#18181B] text-white"
-                    : "border-[#E7E5DE] bg-white text-[#52525B]"
-                }`}
-              >
-                {item === "todos" ? "TODOS" : item === "evento_privado" ? "EVENTO" : item.toUpperCase()}
-              </button>
-            ))}
-          </div>
-          <div className="no-scrollbar flex gap-2 overflow-x-auto">
-            <button type="button" onClick={onOpenPdfModal} className="touch-manipulation h-9 shrink-0 rounded-full bg-[#18181B] px-3 text-[11px] font-semibold text-white">SUBIR PDF</button>
-            <button type="button" onClick={onOpenNewModal} className="touch-manipulation h-9 shrink-0 rounded-full border border-[#E7E5DE] bg-white px-3 text-[11px] font-semibold">+ RESERVA</button>
-            <button type="button" onClick={onOpenAssistant} className="touch-manipulation h-9 shrink-0 rounded-full border border-[#E7E5DE] bg-white px-3 text-[11px] font-semibold">BOT · ASISTENTE</button>
-          </div>
+
+          <select
+            aria-label="Turno activo"
+            value={turno}
+            onChange={(e) => onTurnoChange(e.target.value as Turno | "todos")}
+            className="touch-manipulation h-10 shrink-0 rounded-xl border border-line bg-white px-2 font-mono text-[11px] font-semibold uppercase text-ink"
+          >
+            <option value="todos">Todos</option>
+            <option value="comida">Comida</option>
+            <option value="cena">Cena</option>
+            <option value="evento_privado">Evento</option>
+          </select>
+
+          <button
+            type="button"
+            onClick={() => setActionsOpen(true)}
+            aria-label="Acciones rápidas"
+            aria-expanded={actionsOpen}
+            className="touch-manipulation flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-ink text-white shadow-xs"
+          >
+            <Plus className="h-4.5 w-4.5" />
+          </button>
         </div>
       </header>
+
+      {/* Bottom Sheet de acciones rápidas (+): Subir PDF, + Reserva, Asistente, Modo Domingo */}
+      {actionsOpen && (
+        <div
+          className="fixed inset-0 z-50 md:hidden flex items-end bg-black/40 backdrop-blur-[1px]"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Acciones rápidas"
+          onClick={() => setActionsOpen(false)}
+        >
+          <div
+            className="w-full rounded-t-3xl border-t border-line bg-[#FAF9F5] p-4 space-y-2.5 shadow-2xl"
+            style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 16px)" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mx-auto h-1 w-10 rounded-full bg-line" />
+            <div className="flex items-center justify-between pb-1">
+              <p className="label-mono font-semibold">Acciones rápidas</p>
+              <button
+                type="button"
+                onClick={() => setActionsOpen(false)}
+                aria-label="Cerrar acciones"
+                className="touch-manipulation flex h-9 w-9 items-center justify-center rounded-full border border-line bg-white text-ink-2"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setActionsOpen(false);
+                onOpenPdfModal();
+              }}
+              className="touch-manipulation flex min-h-12 w-full items-center justify-between rounded-2xl bg-accent-bright px-4 text-xs font-semibold uppercase tracking-wider text-white font-mono shadow-xs"
+            >
+              <span className="inline-flex items-center gap-2.5">
+                <FileUp className="h-4 w-4" />
+                <span>Subir PDF OpenTable</span>
+              </span>
+              <ChevronRight className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActionsOpen(false);
+                onOpenNewModal();
+              }}
+              className="touch-manipulation flex min-h-12 w-full items-center justify-between rounded-2xl border border-line bg-white px-4 text-xs font-semibold uppercase tracking-wider text-ink font-mono"
+            >
+              <span className="inline-flex items-center gap-2.5">
+                <Plus className="h-4 w-4" />
+                <span>Nueva Reserva Manual</span>
+              </span>
+              <ChevronRight className="h-4 w-4 text-muted" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActionsOpen(false);
+                onOpenAssistant();
+              }}
+              className="touch-manipulation flex min-h-12 w-full items-center justify-between rounded-2xl border border-line bg-white px-4 text-xs font-semibold uppercase tracking-wider text-ink font-mono"
+            >
+              <span className="inline-flex items-center gap-2.5">
+                <MessageSquare className="h-4 w-4 text-accent" />
+                <span>Bot · Asistente IA</span>
+              </span>
+              <ChevronRight className="h-4 w-4 text-muted" />
+            </button>
+            {onOpenSunday && (
+              <button
+                type="button"
+                onClick={() => {
+                  setActionsOpen(false);
+                  onOpenSunday();
+                }}
+                className="touch-manipulation flex min-h-12 w-full items-center justify-between rounded-2xl border border-accent-bright/30 bg-rose-50 px-4 text-xs font-semibold text-rose-900"
+              >
+                <span>🎲 Modo Domingo</span>
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
         <div aria-hidden={!drawerOpen} inert={!drawerOpen}
           className={`fixed inset-0 z-50 md:hidden ${drawerOpen ? "" : "pointer-events-none"}`}>
@@ -458,6 +547,7 @@ export function MobileServiceView({
               profile={profile}
               canEditModule={moduleAccess.caja === "edit"}
               fecha={fecha}
+              turno={turno}
               comandas={comandas}
               onFechaChange={onFechaChange}
               onNotify={onNotify}
@@ -502,19 +592,19 @@ export function MobileServiceView({
                   {kpis.pax}
                 </p>
               </div>
-              <div className="rounded-2xl bg-white border border-[#E7E5DE] p-4 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
-                <p className="font-mono text-[9px] uppercase tracking-widest text-amber-300">
+              <div className="card-studio p-3.5">
+                <p className="label-mono font-semibold text-rose-800">
                   ALERGIAS / DIETAS
                 </p>
-                <p className="font-mono text-2xl font-bold tabular-nums mt-1 text-[#18181B]">
+                <p className="font-mono text-2xl font-bold tabular-nums mt-1 text-ink">
                   {kpis.alergias}
                 </p>
               </div>
-              <div className="rounded-2xl bg-white border border-[#E7E5DE] p-4 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
-                <p className="font-mono text-[9px] uppercase tracking-widest text-emerald-300">
+              <div className="card-studio p-3.5">
+                <p className="label-mono font-semibold text-amber-900">
                   CELEBRACIONES
                 </p>
-                <p className="font-mono text-2xl font-bold tabular-nums mt-1 text-[#18181B]">
+                <p className="font-mono text-2xl font-bold tabular-nums mt-1 text-ink">
                   {kpis.celebraciones}
                 </p>
               </div>
@@ -640,7 +730,7 @@ export function MobileServiceView({
                                 guestProfiles.some(
                                   (g) => sanitizeAllergyText(g.allergy).length > 0
                                 )) && (
-                                <span className="rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/25 px-2 py-0.5 inline-flex items-center gap-1">
+                                <span className="rounded-full chip-allergy px-2 py-0.5 font-semibold inline-flex items-center gap-1">
                                   <AlertTriangle className="h-2.5 w-2.5" />
                                   <span>
                                     {sanitizeAllergyList(
@@ -688,9 +778,9 @@ export function MobileServiceView({
                           {guestProfiles.map((gp, idx) => (
                             <div
                               key={idx}
-                              className="rounded-xl bg-white border border-amber-400/25 p-3 space-y-1.5"
+                              className="rounded-xl bg-white border border-rose-200/80 p-3 space-y-1.5"
                             >
-                              <p className="font-mono text-[11px] font-bold uppercase text-amber-300 border-b border-[#E7E5DE] pb-1.5">
+                              <p className="font-mono text-[11px] font-bold uppercase text-rose-900 border-b border-line pb-1.5">
                                 {gp.guest_label} · {gp.allergy}
                               </p>
                               {activeMenu.map((dish) => {
@@ -705,7 +795,7 @@ export function MobileServiceView({
                                 return (
                                   <div
                                     key={dish.id}
-                                    className="text-[11px] bg-amber-500/10 rounded-lg p-2"
+                                    className="text-[11px] bg-rose-50/70 border border-rose-100 rounded-lg p-2"
                                   >
                                     <span className="font-mono text-[10px] text-[#71717A] mr-1">
                                       #{dish.orden}
@@ -873,9 +963,10 @@ export function MobileServiceView({
         )}
       </main>
 
-      {/* Bottom Tab Bar fija tipo cápsula en móvil */}
+      {/* Bottom Tab Bar fija con indicador activo claro */}
       <nav
-        className="fixed bottom-0 inset-x-0 z-40 flex border-t border-[#E7E5DE] bg-white/95 px-1 backdrop-blur-xl"
+        aria-label="Navegación inferior"
+        className="fixed bottom-0 inset-x-0 z-40 flex border-t border-line bg-white/95 px-1.5 pt-1 backdrop-blur-xl"
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       >
         {[
@@ -892,12 +983,18 @@ export function MobileServiceView({
             <button
               key={item.id}
               type="button"
+              aria-current={active ? "page" : undefined}
               onClick={() => setTab(item.id)}
-              className={`touch-manipulation flex h-[58px] min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl font-mono text-[9px] uppercase ${
-                active ? "font-semibold text-[#18181B]" : "text-[#71717A]"
+              className={`transition-studio touch-manipulation relative flex h-[54px] min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl font-mono text-[9px] uppercase ${
+                active
+                  ? "bg-track font-bold text-ink"
+                  : "text-muted hover:text-ink-2"
               }`}
             >
-              <Icon className="h-4 w-4" />
+              {active && (
+                <span className="absolute top-0.5 h-0.5 w-6 rounded-full bg-accent" />
+              )}
+              <Icon className={`h-4 w-4 ${active ? "text-ink" : ""}`} />
               <span className="truncate">{item.label}</span>
             </button>
           );

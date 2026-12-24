@@ -542,6 +542,28 @@ export function ComandasDiaView({
     };
   }, [comandas]);
 
+  const filterCounts = useMemo(() => {
+    let alergias = 0;
+    let celebraciones = 0;
+    let pendientes = 0;
+    for (const c of comandas) {
+      const hasAllergy =
+        sanitizeAllergyList(c.alergias_limpias).length > 0 ||
+        (c.guest_profiles ?? []).some(
+          (gp) => sanitizeAllergyText(gp.allergy).length > 0
+        );
+      if (hasAllergy) alergias += 1;
+      if (c.celebraciones?.trim()) celebraciones += 1;
+      if (c.estado === "pendiente") pendientes += 1;
+    }
+    return {
+      todas: comandas.length,
+      alergias,
+      celebraciones,
+      pendientes,
+    };
+  }, [comandas]);
+
   const filteredComandas = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return comandas.filter((c) => {
@@ -900,14 +922,33 @@ export function ComandasDiaView({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between print:hidden">
-        <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-slate-500 font-semibold">
-          Pulso Operativo del Turno
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="label-mono font-semibold">Pulso Operativo del Turno</p>
+          {!showKpis && (
+            <span className="inline-flex flex-wrap items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1 font-mono text-[11px] text-ink tabular-nums shadow-2xs">
+              <strong className="font-semibold">{totalPaxSelected} PAX</strong>
+              <span className="text-muted">·</span>
+              <span>{comandas.length} mesas</span>
+              <span className="text-muted">·</span>
+              <span className={bentoStats.allergyTables > 0 ? "font-semibold text-rose-800" : "text-muted"}>
+                {bentoStats.allergyTables} alergias
+              </span>
+              {bentoStats.celebrationTables > 0 && (
+                <>
+                  <span className="text-muted">·</span>
+                  <span className="font-semibold text-amber-900">
+                    {bentoStats.celebrationTables} celebraciones
+                  </span>
+                </>
+              )}
+            </span>
+          )}
+        </div>
         <button
           type="button"
           onClick={() => setShowKpis((prev) => !prev)}
-          className="rounded-full border border-slate-200 bg-white px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition-colors inline-flex items-center gap-1 cursor-pointer"
+          className="transition-studio rounded-full border border-line bg-white px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider text-ink-2 hover:bg-surface-2 hover:text-ink inline-flex items-center gap-1 cursor-pointer"
         >
           {showKpis ? (
             <>
@@ -924,22 +965,22 @@ export function ComandasDiaView({
       </div>
 
       {showKpis && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 print:hidden">
-          <div className="rounded-2xl bg-white border border-slate-200 border-t-4 border-t-blue-600 p-4 shadow-xs flex flex-col justify-between gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 print:hidden">
+          <div className="card-studio p-4 flex flex-col justify-between gap-2.5">
             <div className="flex items-center justify-between">
-              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-500 font-semibold">
+              <span className="label-mono font-semibold">
                 Ocupación del Turno
               </span>
-              <span className="h-7 w-7 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center">
+              <span className="h-7 w-7 rounded-full bg-surface-2 border border-line text-ink flex items-center justify-center">
                 <Users className="h-3.5 w-3.5" />
               </span>
             </div>
             <div className="flex items-baseline justify-between gap-2">
-              <p className="text-2xl font-bold tracking-tight text-slate-900 font-mono tabular-nums">
+              <p className="text-2xl font-bold tracking-tight text-ink font-mono tabular-nums">
                 {totalPaxSelected}{" "}
-                <span className="text-xs font-normal text-slate-500">PAX</span>
+                <span className="text-xs font-normal text-muted">PAX</span>
               </p>
-              <span className="rounded-full bg-blue-50 text-blue-700 px-2.5 py-0.5 font-mono text-[10px] font-semibold">
+              <span className="rounded-full bg-track text-ink px-2.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums">
                 {comandas.length} mesas
               </span>
             </div>
@@ -947,7 +988,7 @@ export function ComandasDiaView({
               {bentoStats.waves.map(([wave, pax]) => (
                 <span
                   key={wave}
-                  className="rounded-full bg-slate-50 border border-slate-200 px-2 py-0.5 font-mono text-[10px] text-slate-600"
+                  className="rounded-full bg-surface-2 border border-line px-2 py-0.5 font-mono text-[10px] text-ink-2 tabular-nums"
                 >
                   {wave} · {pax}
                 </span>
@@ -955,29 +996,29 @@ export function ComandasDiaView({
             </div>
           </div>
 
-          <div className="rounded-2xl bg-white border border-slate-200 border-t-4 border-t-[#E11D48] p-4 shadow-xs flex flex-col justify-between gap-2.5">
+          <div className="card-studio p-4 flex flex-col justify-between gap-2.5">
             <div className="flex items-center justify-between">
-              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-500 font-semibold">
+              <span className="label-mono font-semibold">
                 Radar de Alergias
               </span>
-              <span className="h-7 w-7 rounded-full bg-rose-50 text-[#E11D48] flex items-center justify-center">
+              <span className="h-7 w-7 rounded-full chip-allergy flex items-center justify-center">
                 <AlertTriangle className="h-3.5 w-3.5" />
               </span>
             </div>
-            <p className="text-2xl font-bold tracking-tight text-slate-900 font-mono tabular-nums">
+            <p className="text-2xl font-bold tracking-tight text-ink font-mono tabular-nums">
               {bentoStats.allergyTables}{" "}
-              <span className="text-xs font-normal text-slate-500">mesas</span>
+              <span className="text-xs font-normal text-muted">mesas</span>
             </p>
             <div className="flex flex-wrap gap-1">
               {bentoStats.allergyChips.length === 0 ? (
-                <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 font-mono text-[10px]">
+                <span className="rounded-full chip-ready px-2.5 py-0.5 font-mono text-[10px]">
                   Sin restricciones hoy
                 </span>
               ) : (
                 bentoStats.allergyChips.map((chip) => (
                   <span
                     key={chip}
-                    className="rounded-full bg-rose-50 text-rose-700 border border-rose-200 px-2.5 py-0.5 font-mono text-[10px] font-medium truncate max-w-[160px]"
+                    className="rounded-full chip-allergy px-2.5 py-0.5 font-mono text-[10px] font-medium truncate max-w-[160px]"
                   >
                     {chip}
                   </span>
@@ -986,42 +1027,42 @@ export function ComandasDiaView({
             </div>
           </div>
 
-          <div className="rounded-2xl bg-white border border-slate-200 border-t-4 border-t-amber-500 p-4 shadow-xs flex flex-col justify-between gap-2.5">
+          <div className="card-studio p-4 flex flex-col justify-between gap-2.5">
             <div className="flex items-center justify-between">
-              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-500 font-semibold">
+              <span className="label-mono font-semibold">
                 Hospitalidad &amp; VIP
               </span>
-              <span className="h-7 w-7 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center">
+              <span className="h-7 w-7 rounded-full chip-vip flex items-center justify-center">
                 <Sparkles className="h-3.5 w-3.5" />
               </span>
             </div>
-            <p className="text-2xl font-bold tracking-tight text-slate-900 font-mono tabular-nums">
+            <p className="text-2xl font-bold tracking-tight text-ink font-mono tabular-nums">
               {bentoStats.celebrationTables}{" "}
-              <span className="text-xs font-normal text-slate-500">
+              <span className="text-xs font-normal text-muted">
                 celebraciones
               </span>
             </p>
-            <span className="self-start rounded-full bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 font-mono text-[10px] font-medium">
+            <span className="self-start rounded-full chip-vip px-2.5 py-0.5 font-mono text-[10px] font-medium">
               Aniversarios · Cumpleaños · VIP
             </span>
           </div>
 
-          <div className="rounded-2xl bg-white border border-slate-200 border-t-4 border-t-emerald-500 p-4 shadow-xs flex flex-col justify-between gap-2.5">
+          <div className="card-studio p-4 flex flex-col justify-between gap-2.5">
             <div className="flex items-center justify-between">
-              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-500 font-semibold">
+              <span className="label-mono font-semibold">
                 Menú Activo
               </span>
-              <span className="h-7 w-7 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center">
+              <span className="h-7 w-7 rounded-full chip-ready flex items-center justify-center">
                 <Utensils className="h-3.5 w-3.5" />
               </span>
             </div>
             <div>
-              <p className="text-sm font-bold text-slate-900 leading-snug">
+              <p className="text-sm font-semibold text-ink leading-snug">
                 {activeEventMenu && useEventMenu
                   ? activeEventMenu.event_name
                   : "Degustación Le Chique"}
               </p>
-              <p className="font-mono text-[11px] text-slate-500 mt-0.5">
+              <p className="font-mono text-[11px] text-muted mt-0.5 tabular-nums">
                 {activeMenu.length} tiempos configurados
               </p>
             </div>
@@ -1029,12 +1070,12 @@ export function ComandasDiaView({
               <button
                 type="button"
                 onClick={onToggleEventMenu}
-                className="self-start rounded-full bg-emerald-600 text-white px-3 py-1 font-mono text-[10px] uppercase tracking-wider hover:bg-emerald-700 transition-colors cursor-pointer"
+                className="transition-studio self-start rounded-full bg-ink text-white px-3 py-1 font-mono text-[10px] uppercase tracking-wider hover:bg-[#27272A] cursor-pointer"
               >
                 {useEventMenu ? "Cambiar a Menú Base" : "Usar Menú Evento"}
               </button>
             ) : (
-              <span className="self-start rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 font-mono text-[10px] font-semibold">
+              <span className="self-start rounded-full chip-ready px-2.5 py-0.5 font-mono text-[10px] font-semibold">
                 Servicio Oficial
               </span>
             )}
@@ -1042,38 +1083,48 @@ export function ComandasDiaView({
         </div>
       )}
 
-      <div className="sticky top-0 z-20 bg-[#F3F4F8]/95 backdrop-blur-md py-2.5 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-3 print:hidden">
+      <div className="sticky top-0 z-20 bg-[#F6F5F0]/95 backdrop-blur-md py-2.5 border-b border-line flex flex-wrap items-center justify-between gap-2.5 print:hidden">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
-            <Search className="h-3.5 w-3.5 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            <Search className="h-3.5 w-3.5 absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar huésped, mesa o alergia..."
-              className="w-64 rounded-full bg-white border border-slate-200 pl-9 pr-4 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#E11D48]/25 focus:border-[#E11D48]"
+              className="transition-studio w-64 min-h-10 rounded-full bg-white border border-line pl-9 pr-4 py-1.5 text-xs text-ink placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-ink/15 focus:border-ink"
             />
           </div>
 
-          <div className="flex flex-wrap items-center rounded-full bg-white p-1 border border-slate-200 gap-0.5">
+          <div className="flex flex-wrap items-center rounded-full bg-track p-1 border border-line gap-0.5">
             {(
               [
-                { key: "todas", label: "Todas" },
-                { key: "alergias", label: "Con Alergias" },
-                { key: "celebraciones", label: "Celebraciones" },
-                { key: "pendientes", label: "Pendientes" },
+                { key: "todas", label: "Todas", count: filterCounts.todas },
+                { key: "alergias", label: "Con Alergias", count: filterCounts.alergias },
+                { key: "celebraciones", label: "Celebraciones", count: filterCounts.celebraciones },
+                { key: "pendientes", label: "Pendientes", count: filterCounts.pendientes },
               ] as const
             ).map((f) => (
               <button
                 key={f.key}
                 type="button"
                 onClick={() => setFilterTab(f.key)}
-                className={`rounded-full px-3 py-1 font-mono text-[10px] uppercase tracking-wider transition-all cursor-pointer ${filterTab === f.key
-                  ? "bg-[#11131A] text-white font-semibold"
-                  : "text-slate-600 hover:text-slate-900"
-                  }`}
+                className={`transition-studio min-h-8 rounded-full px-3 py-1 font-mono text-[10px] uppercase tracking-wider cursor-pointer inline-flex items-center gap-1.5 ${
+                  filterTab === f.key
+                    ? "bg-ink text-white font-semibold shadow-2xs"
+                    : "text-ink-2 hover:text-ink"
+                }`}
               >
-                {f.label}
+                <span>{f.label}</span>
+                <span
+                  className={`tabular-nums rounded-full px-1.5 py-0.2 text-[9px] ${
+                    filterTab === f.key
+                      ? "bg-white/20 text-white"
+                      : "bg-white text-muted"
+                  }`}
+                >
+                  {f.count}
+                </span>
               </button>
             ))}
           </div>
@@ -1083,33 +1134,35 @@ export function ComandasDiaView({
               type="button"
               disabled={recalculating}
               onClick={() => void handleRecalculate()}
-              className="rounded-full border border-slate-200 bg-white px-3.5 py-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-800 hover:bg-slate-50 disabled:opacity-40 transition-all flex items-center gap-1.5 cursor-pointer"
+              className="transition-studio min-h-10 rounded-full border border-line bg-white px-3.5 py-1.5 font-mono text-[10px] uppercase tracking-wider text-ink hover:bg-surface-2 disabled:opacity-40 flex items-center gap-1.5 cursor-pointer"
             >
-              <Sparkles className="h-3 w-3 text-[#E11D48]" />
+              <Sparkles className="h-3 w-3 text-accent" />
               <span>{recalculating ? "Re-analizando..." : "Re-analizar IA"}</span>
             </button>
           )}
         </div>
 
-        <div className="flex items-center rounded-full bg-white p-1 border border-slate-200">
+        <div className="flex items-center rounded-full bg-track p-1 border border-line">
           <button
             type="button"
             onClick={() => setViewMode("cards")}
-            className={`rounded-full px-3 py-1 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-all ${viewMode === "cards"
-              ? "bg-[#11131A] text-white font-semibold"
-              : "text-slate-600 hover:text-slate-900"
-              }`}
+            className={`transition-studio min-h-8 rounded-full px-3 py-1 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer ${
+              viewMode === "cards"
+                ? "bg-ink text-white font-semibold shadow-2xs"
+                : "text-ink-2 hover:text-ink"
+            }`}
           >
             <LayoutGrid className="h-3 w-3" />
-            <span>Acordeón</span>
+            <span>Tarjetas</span>
           </button>
           <button
             type="button"
             onClick={() => setViewMode("table")}
-            className={`rounded-full px-3 py-1 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-all ${viewMode === "table"
-              ? "bg-[#11131A] text-white font-semibold"
-              : "text-slate-600 hover:text-slate-900"
-              }`}
+            className={`transition-studio min-h-8 rounded-full px-3 py-1 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer ${
+              viewMode === "table"
+                ? "bg-ink text-white font-semibold shadow-2xs"
+                : "text-ink-2 hover:text-ink"
+            }`}
           >
             <List className="h-3 w-3" />
             <span>Tabla</span>
@@ -1118,20 +1171,20 @@ export function ComandasDiaView({
       </div>
 
       {filteredComandas.length === 0 ? (
-        <div className="rounded-2xl bg-white border border-slate-200 p-12 text-center shadow-xs print:hidden">
-          <p className="text-sm font-semibold text-slate-900">
+        <div className="card-studio p-12 text-center print:hidden">
+          <p className="text-sm font-semibold text-ink">
             Sin reservaciones para este filtro en {fecha}
           </p>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-muted mt-1">
             Sube el reporte OpenTable PDF o agrega una reserva manual desde la
             barra superior.
           </p>
         </div>
       ) : viewMode === "table" ? (
-        <div className="rounded-2xl bg-white border border-slate-200 shadow-xs overflow-x-auto print:hidden">
+        <div className="card-studio overflow-x-auto print:hidden">
           <table className="w-full text-left border-collapse text-sm">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 font-mono text-xs font-semibold uppercase tracking-wide text-slate-600">
+              <tr className="border-b border-line bg-surface-2 label-mono">
                 <th className="py-2.5 px-3.5">Hora</th>
                 <th className="py-2.5 px-3.5">Mesa</th>
                 <th className="py-2.5 px-3.5">Huésped</th>
@@ -1141,7 +1194,7 @@ export function ComandasDiaView({
                 <th className="py-2.5 px-3.5">Tiempo</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200">
+            <tbody className="divide-y divide-line">
               {filteredComandas.map((c) => {
                 const allergyText = sanitizeAllergyList(c.alergias_limpias).join(
                   ", "
@@ -1162,33 +1215,33 @@ export function ComandasDiaView({
                       setExpandedComandas((prev) => ({ ...prev, [c.id]: true }));
                       onSelectComanda?.(c.id);
                     }}
-                    className="hover:bg-slate-50 cursor-pointer transition-colors"
+                    className="transition-studio hover:bg-surface-2 cursor-pointer"
                   >
-                    <td className="py-3 px-4 font-mono font-semibold">
+                    <td className="py-3 px-4 font-mono font-semibold tabular-nums text-ink">
                       {c.hora || "20:00"}
                     </td>
-                    <td className="py-3 px-4 font-mono">Mesa {c.mesa}</td>
-                    <td className="py-3 px-4 font-semibold text-slate-900">
+                    <td className="py-3 px-4 font-mono tabular-nums text-ink">Mesa {c.mesa}</td>
+                    <td className="py-3 px-4 font-semibold text-ink">
                       {c.huesped}
                     </td>
-                    <td className="py-3 px-4 font-mono">{c.pax}</td>
+                    <td className="py-3 px-4 font-mono tabular-nums text-ink">{c.pax}</td>
                     <td className="py-3 px-4">
                       <div className="flex flex-wrap gap-1.5">
                         {allergyText && (
-                          <span className="rounded-full bg-rose-100 text-rose-800 px-2.5 py-0.5 font-mono text-[10px] font-semibold inline-flex items-center gap-1">
+                          <span className="rounded-full chip-allergy px-2.5 py-0.5 font-mono text-[10px] font-semibold inline-flex items-center gap-1">
                             <AlertTriangle className="h-3 w-3" />
                             <span>{allergyText}</span>
                           </span>
                         )}
                         {c.celebraciones && (
-                          <span className="rounded-full bg-amber-100 text-amber-800 px-2.5 py-0.5 font-mono text-[10px] font-semibold inline-flex items-center gap-1">
+                          <span className="rounded-full chip-vip px-2.5 py-0.5 font-mono text-[10px] font-semibold inline-flex items-center gap-1">
                             <Sparkles className="h-3 w-3" />
                             <span>{c.celebraciones}</span>
                           </span>
                         )}
                       </div>
                     </td>
-                    <td className="py-3 px-4 font-mono text-[11px] text-slate-600">
+                    <td className="py-3 px-4 font-mono text-[11px] text-ink-2">
                       {modCount > 0
                         ? `${modCount} cambios en menú`
                         : "Sin cambios"}
@@ -1218,17 +1271,18 @@ export function ComandasDiaView({
                   }
                   className="w-full flex items-center gap-3 group cursor-pointer"
                 >
-                  <span className="rounded-full bg-[#11131A] text-white px-3 py-1 font-mono text-[11px] font-semibold inline-flex items-center gap-1.5">
-                    <Clock className="h-3 w-3 text-[#E11D48]" />
+                  <span className="rounded-full bg-ink text-white px-3 py-1 font-mono text-[11px] font-semibold tabular-nums inline-flex items-center gap-1.5">
+                    <Clock className="h-3 w-3 text-accent-bright" />
                     <span>{wave}</span>
                   </span>
-                  <span className="font-mono text-[11px] text-slate-600 font-medium">
+                  <span className="font-mono text-[11px] text-ink-2 font-medium tabular-nums">
                     {list.length} mesas · {wavePax} PAX
                   </span>
-                  <div className="flex-1 h-px bg-slate-200 group-hover:bg-slate-300 transition-colors" />
+                  <div className="flex-1 h-px bg-line group-hover:bg-ink/25 transition-colors" />
                   <ChevronDown
-                    className={`h-4 w-4 text-slate-400 transition-transform ${isWaveCollapsed ? "-rotate-90" : ""
-                      }`}
+                    className={`h-4 w-4 text-muted transition-transform ${
+                      isWaveCollapsed ? "-rotate-90" : ""
+                    }`}
                   />
                 </button>
 
@@ -1255,15 +1309,22 @@ export function ComandasDiaView({
                         }))
                         .filter((item) => item.val.length > 0);
                       const showFullMenu = Boolean(showMenuEditorFor[c.id]);
+                      const subtitleParts = [
+                        c.categoria || "HUÉSPED XCARET",
+                        c.habitacion ? `HAB ${c.habitacion}` : null,
+                        c.mesero ? `Mesero: ${c.mesero}` : null,
+                      ].filter(Boolean);
 
                       return (
                         <div
                           key={c.id}
-                          className={`rounded-2xl bg-white border transition-all overflow-hidden ${isExpanded
-                            ? "border-slate-300 shadow-md"
-                            : "border-slate-200 shadow-xs hover:border-slate-300"
-                            }`}
+                          className={`card-studio transition-studio overflow-hidden ${
+                            isExpanded
+                              ? "border-ink/30 shadow-md"
+                              : "hover:border-ink/20"
+                          }`}
                         >
+                          {/* Cabecera de tarjeta en 3 columnas visuales limpias */}
                           <button
                             type="button"
                             onClick={() => {
@@ -1273,246 +1334,266 @@ export function ComandasDiaView({
                               }));
                               onSelectComanda?.(isExpanded ? null : c.id);
                             }}
-                            className="w-full min-h-[56px] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-left cursor-pointer hover:bg-slate-50/70 transition-colors"
+                            className="transition-studio w-full min-h-[58px] px-4 py-2.5 grid grid-cols-1 md:grid-cols-[188px_minmax(0,1fr)_auto] items-center gap-2.5 text-left cursor-pointer hover:bg-surface-2/80"
                           >
-                            <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-                              <span className="rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-slate-800">
+                            {/* Columna 1: Mesa destacada + Hora + PAX */}
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="rounded-xl bg-ink text-white px-2.5 py-1 font-mono text-xs font-bold tabular-nums">
+                                Mesa {c.mesa || "S/M"}
+                              </span>
+                              <span className="rounded-full bg-surface-2 border border-line px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-ink">
                                 {c.hora || "20:00"}
                               </span>
-                              <span className="rounded-full bg-[#11131A] text-white px-2.5 py-0.5 font-mono text-[11px] font-semibold">
+                              <span className="rounded-full bg-track px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-ink">
                                 {c.pax} PAX
-                              </span>
-                              <span className="rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 px-2.5 py-0.5 font-mono text-[11px] font-semibold">
-                                Mesa {c.mesa}
-                              </span>
-                              <span className="text-sm font-bold text-slate-900 truncate">
-                                {c.huesped}
-                              </span>
-                              <span className="hidden sm:inline font-mono text-[10px] uppercase text-slate-500">
-                                {c.categoria || "HUÉSPED XCARET"}
-                                {c.habitacion ? ` · HAB ${c.habitacion}` : ""}
                               </span>
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            {/* Columna 2: Nombre del Huésped + Subtítulo limpio */}
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-ink truncate">
+                                {c.huesped}
+                              </p>
+                              <p className="font-mono text-[10px] uppercase tracking-wider text-muted truncate">
+                                {subtitleParts.join(" · ")}
+                              </p>
+                            </div>
+
+                            {/* Columna 3: Chips semánticos concisos + Chevron */}
+                            <div className="flex flex-wrap items-center gap-1.5 shrink-0 md:justify-end">
                               {allergyText && (
-                                <span className="rounded-full bg-rose-100 text-rose-800 px-2.5 py-0.5 font-mono text-[10px] font-semibold inline-flex items-center gap-1">
-                                  <AlertTriangle className="h-3 w-3" />
-                                  <span>{allergyText}</span>
+                                <span className="rounded-full chip-allergy px-2.5 py-0.5 font-mono text-[10px] font-semibold inline-flex items-center gap-1 max-w-[220px] truncate">
+                                  <AlertTriangle className="h-3 w-3 shrink-0" />
+                                  <span className="truncate">{allergyText}</span>
                                 </span>
                               )}
                               {celeb && (
-                                <span className="rounded-full bg-amber-100 text-amber-800 px-2.5 py-0.5 font-mono text-[10px] font-semibold inline-flex items-center gap-1">
-                                  <Sparkles className="h-3 w-3" />
-                                  <span>{celeb}</span>
+                                <span className="rounded-full chip-vip px-2.5 py-0.5 font-mono text-[10px] font-semibold inline-flex items-center gap-1 max-w-[180px] truncate">
+                                  <Sparkles className="h-3 w-3 shrink-0" />
+                                  <span className="truncate">{celeb}</span>
                                 </span>
                               )}
                               <span
-                                className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold ${activeMods.length > 0
-                                  ? "bg-emerald-100 text-emerald-800"
-                                  : "bg-slate-100 text-slate-500"
-                                  }`}
+                                className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
+                                  activeMods.length > 0
+                                    ? "chip-ready"
+                                    : "bg-surface-2 border border-line text-muted"
+                                }`}
                               >
                                 {activeMods.length > 0
-                                  ? `${activeMods.length} cambios en menú`
-                                  : "Sin cambios"}
+                                  ? `${activeMods.length} cambios`
+                                  : "Estándar"}
                               </span>
                               <ChevronDown
-                                className={`h-4 w-4 text-slate-400 transition-transform duration-200 ${isExpanded ? "rotate-180 text-slate-900" : ""
-                                  }`}
+                                className={`h-4 w-4 text-muted transition-transform duration-200 ${
+                                  isExpanded ? "rotate-180 text-ink" : ""
+                                }`}
                               />
                             </div>
                           </button>
 
-                          <div className="px-4 pb-2"><TableTimerControls reservationId={c.id} readOnly={!fullAccess} /><MenuProgress reservationId={c.id} menuItems={activeMenu} readOnly={!fullAccess} /></div>
+                          {/* Línea compacta única para cronómetro y avance en vivo */}
+                          <div className="border-t border-line/60 bg-surface-2/60 px-4 py-1.5 flex flex-wrap items-center justify-between gap-2">
+                            <TableTimerControls reservationId={c.id} readOnly={!fullAccess} />
+                            <MenuProgress reservationId={c.id} menuItems={activeMenu} readOnly={!fullAccess} />
+                          </div>
 
                           {isExpanded && (
-                            <div className="border-t border-slate-200 bg-slate-50/70 p-4 space-y-4">
-                              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5 text-xs">
-                                <div className="space-y-1">
-                                  <label className="block font-mono text-xs font-semibold uppercase text-slate-500">
-                                    Mesa
-                                  </label>
-                                  <input
-                                    type="text"
-                                    value={draft.mesa}
-                                    onChange={(e) =>
-                                      updateDraft(c.id, { mesa: e.target.value })
-                                    }
-                                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-mono text-slate-900"
-                                  />
-                                </div>
-                                <div className="space-y-1">
-                                  <label className="block font-mono text-xs font-semibold uppercase text-slate-500">
-                                    PAX
-                                  </label>
-                                  <input
-                                    type="number"
-                                    inputMode="numeric"
-                                    min={1}
-                                    max={30}
-                                    value={draft.pax}
-                                    onChange={(e) =>
-                                      updateDraft(c.id, {
-                                        pax: Math.max(
-                                          1,
-                                          Math.min(30, Number(e.target.value) || 1)
-                                        ),
-                                      })
-                                    }
-                                    className="pax-input w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-mono font-semibold text-slate-900 tabular-nums"
-                                  />
-                                </div>
-                                <div className="space-y-1">
-                                  <label className="block font-mono text-[9px] uppercase text-slate-500">
-                                    Hora
-                                  </label>
-                                  <input
-                                    type="text"
-                                    value={draft.hora ?? ""}
-                                    onChange={(e) =>
-                                      updateDraft(c.id, { hora: e.target.value })
-                                    }
-                                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono"
-                                  />
-                                </div>
-                                <div className="space-y-1">
-                                  <label className="block font-mono text-[9px] uppercase text-slate-500">
-                                    Categoría
-                                  </label>
-                                  <select
-                                    value={draft.categoria ?? "HUÉSPED XCARET"}
-                                    onChange={(e) =>
-                                      updateDraft(c.id, {
-                                        categoria: e.target.value,
-                                      })
-                                    }
-                                    className="w-full rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs"
-                                  >
-                                    <option value="HUÉSPED XCARET">
-                                      HUÉSPED XCARET
-                                    </option>
-                                    <option value="PREFERENTE">
-                                      PREFERENTE
-                                    </option>
-                                  </select>
-                                </div>
-                                <div className="space-y-1">
-                                  <label className="block font-mono text-[9px] uppercase text-slate-500">
-                                    Habitación
-                                  </label>
-                                  <input
-                                    type="text"
-                                    value={draft.habitacion ?? ""}
-                                    onChange={(e) =>
-                                      updateDraft(c.id, {
-                                        habitacion: e.target.value,
-                                      })
-                                    }
-                                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono"
-                                  />
-                                </div>
-                                <div className="space-y-1">
-                                  <label className="block font-mono text-[9px] uppercase text-slate-500">
-                                    Mesero
-                                  </label>
-                                  <WaiterSelect fecha={fecha} reservationId={c.id} guest={c.huesped} name={c.mesero ?? ""}
-                                    waiters={rotation.waiters} loaded={rotation.loaded} error={rotation.error}
-                                    onAssigned={() => updateDraft(c.id, {})} />
-                                </div>
-                                <div className="space-y-1 col-span-2 sm:col-span-1">
-                                  <div className="flex items-center justify-between gap-1">
-                                    <label className="block font-mono text-[9px] uppercase text-slate-500">
-                                      Alergias
+                            <div className="border-t border-line bg-surface-2 p-4 space-y-4">
+                              {/* Zona 1 — Datos de Reserva y Servicio */}
+                              <div className="rounded-xl bg-white border border-line p-3.5 space-y-3">
+                                <p className="label-mono font-semibold">
+                                  Datos de Reserva y Servicio
+                                </p>
+                                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
+                                  <div className="space-y-1">
+                                    <label className="block label-mono">
+                                      Mesa
                                     </label>
-                                    {onResolveOneWithAI && (
-                                      <button
-                                        type="button"
-                                        disabled={resolvingOne}
-                                        onClick={async () => {
-                                          const alText = (
-                                            draft.alergias_limpias ?? []
-                                          )
-                                            .filter(Boolean)
-                                            .join(", ");
-                                          if (!alText) return;
-                                          setResolvingOne(true);
-                                          try {
-                                            const resolved =
-                                              await onResolveOneWithAI(c, alText);
-                                            if (resolved) {
-                                              updateDraft(c.id, {
-                                                sustituciones:
-                                                  resolved.sustituciones,
-                                                guest_profiles:
-                                                  resolved.guest_profiles,
-                                                cambios_aplicados:
-                                                  resolved.cambios_aplicados,
-                                              });
-                                            }
-                                          } finally {
-                                            setResolvingOne(false);
-                                          }
-                                        }}
-                                        className="font-mono text-[9px] font-semibold text-[#E11D48] hover:underline cursor-pointer"
-                                      >
-                                        {resolvingOne ? "IA..." : "Resolver IA"}
-                                      </button>
-                                    )}
+                                    <input
+                                      type="text"
+                                      value={draft.mesa}
+                                      onChange={(e) =>
+                                        updateDraft(c.id, { mesa: e.target.value })
+                                      }
+                                      className="w-full min-h-9 rounded-xl border border-line bg-surface-2/50 px-2.5 py-1.5 text-sm font-mono text-ink focus:bg-white focus:outline-none focus:ring-2 focus:ring-ink/15"
+                                    />
                                   </div>
-                                  <input
-                                    type="text"
-                                    value={
-                                      rawAllergyInputs[c.id] ??
-                                      (draft.alergias_limpias ?? []).join(", ")
-                                    }
-                                    onChange={(e) => {
-                                      const rawText = e.target.value;
-                                      setRawAllergyInputs((prev) => ({
-                                        ...prev,
-                                        [c.id]: rawText,
-                                      }));
-                                      updateDraft(c.id, {
-                                        alergias_limpias: rawText
-                                          .split(",")
-                                          .map((s) => s.trim())
-                                          .filter(Boolean),
-                                      });
-                                    }}
-                                    onBlur={() =>
-                                      setRawAllergyInputs((prev) => {
-                                        const copy = { ...prev };
-                                        delete copy[c.id];
-                                        return copy;
-                                      })
-                                    }
-                                    placeholder="Ej. 1 no cerdo, 1 sin aguacate"
-                                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
-                                  />
+                                  <div className="space-y-1">
+                                    <label className="block label-mono">
+                                      PAX
+                                    </label>
+                                    <input
+                                      type="number"
+                                      inputMode="numeric"
+                                      min={1}
+                                      max={30}
+                                      value={draft.pax}
+                                      onChange={(e) =>
+                                        updateDraft(c.id, {
+                                          pax: Math.max(
+                                            1,
+                                            Math.min(30, Number(e.target.value) || 1)
+                                          ),
+                                        })
+                                      }
+                                      className="pax-input w-full min-h-9 rounded-xl border border-line bg-surface-2/50 px-2.5 py-1.5 text-sm font-mono font-semibold text-ink tabular-nums focus:bg-white focus:outline-none focus:ring-2 focus:ring-ink/15"
+                                    />
+                                  </div>
+                                  <div className="space-y-1">
+                                    <label className="block label-mono">
+                                      Hora
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={draft.hora ?? ""}
+                                      onChange={(e) =>
+                                        updateDraft(c.id, { hora: e.target.value })
+                                      }
+                                      className="w-full min-h-9 rounded-xl border border-line bg-surface-2/50 px-2.5 py-1.5 text-xs font-mono text-ink focus:bg-white focus:outline-none focus:ring-2 focus:ring-ink/15"
+                                    />
+                                  </div>
+                                  <div className="space-y-1">
+                                    <label className="block label-mono">
+                                      Categoría
+                                    </label>
+                                    <select
+                                      value={draft.categoria ?? "HUÉSPED XCARET"}
+                                      onChange={(e) =>
+                                        updateDraft(c.id, {
+                                          categoria: e.target.value,
+                                        })
+                                      }
+                                      className="w-full min-h-9 rounded-xl border border-line bg-surface-2/50 px-2 py-1.5 text-xs text-ink focus:bg-white focus:outline-none focus:ring-2 focus:ring-ink/15"
+                                    >
+                                      <option value="HUÉSPED XCARET">
+                                        HUÉSPED XCARET
+                                      </option>
+                                      <option value="PREFERENTE">
+                                        PREFERENTE
+                                      </option>
+                                    </select>
+                                  </div>
+                                  <div className="space-y-1">
+                                    <label className="block label-mono">
+                                      Habitación
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={draft.habitacion ?? ""}
+                                      onChange={(e) =>
+                                        updateDraft(c.id, {
+                                          habitacion: e.target.value,
+                                        })
+                                      }
+                                      className="w-full min-h-9 rounded-xl border border-line bg-surface-2/50 px-2.5 py-1.5 text-xs font-mono text-ink focus:bg-white focus:outline-none focus:ring-2 focus:ring-ink/15"
+                                    />
+                                  </div>
+                                  <div className="space-y-1">
+                                    <label className="block label-mono">
+                                      Mesero
+                                    </label>
+                                    <WaiterSelect fecha={fecha} reservationId={c.id} guest={c.huesped} name={c.mesero ?? ""}
+                                      waiters={rotation.waiters} loaded={rotation.loaded} error={rotation.error}
+                                      onAssigned={() => updateDraft(c.id, {})} />
+                                  </div>
                                 </div>
-                                <div className="space-y-1">
-                                  <label className="block font-mono text-[9px] uppercase text-slate-500">
-                                    Celebración
-                                  </label>
-                                  <input
-                                    type="text"
-                                    value={draft.celebraciones ?? ""}
-                                    onChange={(e) =>
-                                      updateDraft(c.id, {
-                                        celebraciones: e.target.value,
-                                      })
-                                    }
-                                    placeholder="Cumpleaños..."
-                                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
-                                  />
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs pt-1">
+                                  <div className="space-y-1">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <label className="block label-mono">
+                                        Alergias / Restricciones
+                                      </label>
+                                      {onResolveOneWithAI && (
+                                        <button
+                                          type="button"
+                                          disabled={resolvingOne}
+                                          onClick={async () => {
+                                            const alText = (
+                                              draft.alergias_limpias ?? []
+                                            )
+                                              .filter(Boolean)
+                                              .join(", ");
+                                            if (!alText) return;
+                                            setResolvingOne(true);
+                                            try {
+                                              const resolved =
+                                                await onResolveOneWithAI(c, alText);
+                                              if (resolved) {
+                                                updateDraft(c.id, {
+                                                  sustituciones:
+                                                    resolved.sustituciones,
+                                                  guest_profiles:
+                                                    resolved.guest_profiles,
+                                                  cambios_aplicados:
+                                                    resolved.cambios_aplicados,
+                                                });
+                                              }
+                                            } finally {
+                                              setResolvingOne(false);
+                                            }
+                                          }}
+                                          className="font-mono text-[10px] font-semibold text-accent hover:underline cursor-pointer"
+                                        >
+                                          {resolvingOne ? "IA..." : "Resolver IA"}
+                                        </button>
+                                      )}
+                                    </div>
+                                    <input
+                                      type="text"
+                                      value={
+                                        rawAllergyInputs[c.id] ??
+                                        (draft.alergias_limpias ?? []).join(", ")
+                                      }
+                                      onChange={(e) => {
+                                        const rawText = e.target.value;
+                                        setRawAllergyInputs((prev) => ({
+                                          ...prev,
+                                          [c.id]: rawText,
+                                        }));
+                                        updateDraft(c.id, {
+                                          alergias_limpias: rawText
+                                            .split(",")
+                                            .map((s) => s.trim())
+                                            .filter(Boolean),
+                                        });
+                                      }}
+                                      onBlur={() =>
+                                        setRawAllergyInputs((prev) => {
+                                          const copy = { ...prev };
+                                          delete copy[c.id];
+                                          return copy;
+                                        })
+                                      }
+                                      placeholder="Ej. 1 no cerdo, 1 sin aguacate"
+                                      className="w-full min-h-9 rounded-xl border border-line bg-surface-2/50 px-2.5 py-1.5 text-xs text-ink focus:bg-white focus:outline-none focus:ring-2 focus:ring-ink/15"
+                                    />
+                                  </div>
+                                  <div className="space-y-1">
+                                    <label className="block label-mono">
+                                      Celebración / Ocasión
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={draft.celebraciones ?? ""}
+                                      onChange={(e) =>
+                                        updateDraft(c.id, {
+                                          celebraciones: e.target.value,
+                                        })
+                                      }
+                                      placeholder="Cumpleaños, Aniversario..."
+                                      className="w-full min-h-9 rounded-xl border border-line bg-surface-2/50 px-2.5 py-1.5 text-xs text-ink focus:bg-white focus:outline-none focus:ring-2 focus:ring-ink/15"
+                                    />
+                                  </div>
                                 </div>
                               </div>
 
+                              {/* Zona 2 — Plantillas Rápidas y Modificaciones de Cocina */}
                               {allergyTemplates.filter(
                                 (t) => t.activo && t.keyword.trim()
                               ).length > 0 && (
-                                  <div className="rounded-xl bg-white border border-slate-200 p-3 space-y-2">
-                                    <p className="font-mono text-[9px] uppercase tracking-wider font-semibold text-slate-500">
+                                  <div className="rounded-xl bg-white border border-line p-3.5 space-y-2">
+                                    <p className="label-mono font-semibold">
                                       Plantillas Rápidas (1 Clic)
                                     </p>
                                     <div className="flex flex-wrap gap-1.5">
@@ -1541,10 +1622,11 @@ export function ComandasDiaView({
                                               onClick={() =>
                                                 toggleTemplateChip(c, tpl)
                                               }
-                                              className={`rounded-full px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider border transition-all cursor-pointer ${isChipActive
-                                                ? "bg-[#E11D48] text-white border-[#E11D48] font-semibold"
-                                                : "bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-400"
-                                                }`}
+                                              className={`transition-studio rounded-full px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider border cursor-pointer ${
+                                                isChipActive
+                                                  ? "bg-accent-bright text-white border-accent-bright font-semibold"
+                                                  : "bg-surface-2 text-ink-2 border-line hover:border-ink/40 hover:text-ink"
+                                              }`}
                                             >
                                               {isChipActive
                                                 ? `✓ ${label}`
@@ -1556,11 +1638,11 @@ export function ComandasDiaView({
                                   </div>
                                 )}
 
-                              <div className="rounded-xl bg-white border border-slate-200 p-3 space-y-2.5">
+                              <div className="rounded-xl bg-white border border-line p-3.5 space-y-2.5">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                   <div className="flex items-center gap-2">
-                                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                                    <span className="font-mono text-[10px] uppercase tracking-wider font-semibold text-slate-800">
+                                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" />
+                                    <span className="label-mono font-semibold text-ink">
                                       Tiempos Modificados ({activeMods.length})
                                     </span>
                                   </div>
@@ -1572,7 +1654,7 @@ export function ComandasDiaView({
                                         [c.id]: !showFullMenu,
                                       }))
                                     }
-                                    className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-slate-700 hover:bg-slate-100 cursor-pointer"
+                                    className="transition-studio rounded-full border border-line bg-surface-2 px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-ink-2 hover:bg-track hover:text-ink cursor-pointer"
                                   >
                                     {showFullMenu
                                       ? "Ocultar los 26 tiempos"
@@ -1581,7 +1663,7 @@ export function ComandasDiaView({
                                 </div>
 
                                 {activeMods.length === 0 ? (
-                                  <p className="text-xs text-slate-500">
+                                  <p className="text-xs text-muted">
                                     Menú estándar · Sin cambios en cocina.
                                   </p>
                                 ) : (
@@ -1589,12 +1671,12 @@ export function ComandasDiaView({
                                     {activeMods.map(({ dish, val }) => (
                                       <div
                                         key={dish.id}
-                                        className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-1.5 flex items-center justify-between gap-2 text-xs"
+                                        className="rounded-lg chip-allergy px-3 py-1.5 flex items-center justify-between gap-2 text-xs"
                                       >
-                                        <span className="font-medium text-slate-800 truncate">
+                                        <span className="font-medium text-ink truncate">
                                           #{dish.orden} {dish.platillo}
                                         </span>
-                                        <span className="font-mono font-semibold text-rose-800 shrink-0">
+                                        <span className="font-mono font-semibold text-rose-900 shrink-0">
                                           {val}
                                         </span>
                                       </div>
@@ -1603,7 +1685,7 @@ export function ComandasDiaView({
                                 )}
 
                                 {showFullMenu && (
-                                  <div className="pt-2 border-t border-slate-200 space-y-2 max-h-96 overflow-y-auto">
+                                  <div className="pt-2 border-t border-line space-y-2 max-h-96 overflow-y-auto">
                                     {groupedMenuSections.map(
                                       ([sectionName, dishes]) => {
                                         const isOpenSec =
@@ -1612,7 +1694,7 @@ export function ComandasDiaView({
                                         return (
                                           <div
                                             key={sectionName}
-                                            className="rounded-xl border border-slate-200 overflow-hidden"
+                                            className="rounded-xl border border-line overflow-hidden"
                                           >
                                             <button
                                               type="button"
@@ -1624,16 +1706,17 @@ export function ComandasDiaView({
                                                   })
                                                 )
                                               }
-                                              className="w-full px-3 py-1.5 bg-slate-50 flex items-center justify-between text-left cursor-pointer font-mono text-[10px] font-bold uppercase text-slate-700"
+                                              className="w-full px-3 py-1.5 bg-surface-2 flex items-center justify-between text-left cursor-pointer label-mono font-bold text-ink-2"
                                             >
                                               <span>{sectionName}</span>
                                               <ChevronDown
-                                                className={`h-3.5 w-3.5 transition-transform ${isOpenSec ? "rotate-180" : ""
-                                                  }`}
+                                                className={`h-3.5 w-3.5 transition-transform ${
+                                                  isOpenSec ? "rotate-180" : ""
+                                                }`}
                                               />
                                             </button>
                                             {isOpenSec && (
-                                              <div className="divide-y divide-slate-100">
+                                              <div className="divide-y divide-line/60">
                                                 {dishes.map((item) => {
                                                   const subVal =
                                                     (draft.sustituciones ?? {})[
@@ -1644,13 +1727,12 @@ export function ComandasDiaView({
                                                   return (
                                                     <div
                                                       key={item.id}
-                                                      className={`px-3 py-1.5 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center text-xs ${hasMod
-                                                        ? "bg-rose-50/70"
-                                                        : ""
-                                                        }`}
+                                                      className={`px-3 py-1.5 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center text-xs ${
+                                                        hasMod ? "bg-rose-50/70" : ""
+                                                      }`}
                                                     >
-                                                      <div className="sm:col-span-5 font-medium text-slate-800">
-                                                        <span className="font-mono text-[10px] text-slate-400 mr-1.5">
+                                                      <div className="sm:col-span-5 font-medium text-ink">
+                                                        <span className="font-mono text-[10px] text-muted mr-1.5 tabular-nums">
                                                           #{item.orden}
                                                         </span>
                                                         {item.platillo}
@@ -1671,10 +1753,11 @@ export function ComandasDiaView({
                                                             })
                                                           }
                                                           placeholder="Ej. * sin castacan..."
-                                                          className={`w-full rounded-lg border px-2.5 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-[#E11D48]/25 ${hasMod
-                                                            ? "border-rose-300 bg-white text-rose-800 font-semibold"
-                                                            : "border-slate-200 bg-slate-50 text-slate-800"
-                                                            }`}
+                                                          className={`w-full rounded-lg border px-2.5 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-ink/15 ${
+                                                            hasMod
+                                                              ? "border-rose-300 bg-white text-rose-900 font-semibold"
+                                                              : "border-line bg-surface-2 text-ink"
+                                                          }`}
                                                         />
                                                       </div>
                                                     </div>
@@ -1690,38 +1773,47 @@ export function ComandasDiaView({
                                 )}
                               </div>
 
+                              {/* Pie de tarjeta: Guardar y Ver PDF a la izquierda; Eliminar separado a la derecha */}
                               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                                <div className="flex items-center gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleSaveCard(c)}
+                                    disabled={savingCards[c.id]}
+                                    className={`transition-studio min-h-10 rounded-full text-white px-5 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider disabled:opacity-60 cursor-pointer shadow-xs ${
+                                      appliedCards[c.id]
+                                        ? "bg-emerald-700"
+                                        : "bg-ink hover:bg-[#27272A]"
+                                    }`}
+                                  >
+                                    {savingCards[c.id]
+                                      ? "Guardando..."
+                                      : appliedCards[c.id]
+                                        ? "✓ Guardado"
+                                        : "Guardar cambios"}
+                                  </button>
                                   {(c.pdf_url || c.pdf_path) && (
                                     <button
                                       type="button"
                                       onClick={() => void onOpenPdf(c)}
-                                      className="rounded-full border border-slate-200 bg-white px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-700 hover:bg-slate-100 inline-flex items-center gap-1 cursor-pointer"
+                                      className="transition-studio min-h-10 rounded-full border border-line bg-white px-3.5 py-1.5 font-mono text-[10px] uppercase tracking-wider text-ink-2 hover:bg-surface-2 hover:text-ink inline-flex items-center gap-1.5 cursor-pointer"
                                     >
                                       <FileText className="h-3 w-3" />
-                                      <span>Ver PDF</span>
-                                    </button>
-                                  )}
-                                  {allowDelete && (
-                                    <button
-                                      type="button"
-                                      onClick={() => void onDeleteComanda(c)}
-                                      className="rounded-full border border-rose-200 bg-rose-50 px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider text-rose-700 hover:bg-rose-100 inline-flex items-center gap-1 cursor-pointer"
-                                    >
-                                      <Trash2 className="h-3 w-3" />
-                                      <span>Eliminar</span>
+                                      <span>Ver PDF origen</span>
                                     </button>
                                   )}
                                 </div>
 
-                                <button
-                                  type="button"
-                                  onClick={() => void handleSaveCard(c)}
-                                  disabled={savingCards[c.id]}
-                                  className={`rounded-full text-white px-5 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider transition-colors duration-300 disabled:opacity-60 cursor-pointer shadow-xs ${appliedCards[c.id] ? "bg-emerald-600" : "bg-[#11131A] hover:bg-slate-800"}`}
-                                >
-                                  {savingCards[c.id] ? "Guardando..." : appliedCards[c.id] ? "✓ Aplicado" : "Guardar"}
-                                </button>
+                                {allowDelete && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void onDeleteComanda(c)}
+                                    className="transition-studio min-h-10 rounded-full border border-rose-200 bg-rose-50 px-3.5 py-1.5 font-mono text-[10px] uppercase tracking-wider text-rose-800 hover:bg-rose-100 inline-flex items-center gap-1.5 cursor-pointer"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                    <span>Eliminar</span>
+                                  </button>
+                                )}
                               </div>
                             </div>
                           )}
