@@ -7,6 +7,9 @@ import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
+  Clock,
+  Lock,
+  Unlock,
   ImagePlus,
   LogOut,
   Minus,
@@ -62,6 +65,7 @@ const ASSIGNABLE_ROLES: readonly AppRole[] = [
   "pendiente",
 ] as const;
 
+type RegistrationGateMode = "open" | "approval" | "closed";
 type AdminFilter = "todos" | "pendiente" | (typeof ACTIVE_ROLES)[number];
 type AdminTab = "cuentas" | "delegacion" | "auditoria" | "meseros" | "comanda";
 
@@ -89,6 +93,8 @@ export default function AdminPage() {
   const [roleQuotas, setRoleQuotas] = useState<RoleQuotas>(DEFAULT_ROLE_QUOTAS);
   const [draftQuotas, setDraftQuotas] = useState<RoleQuotas>(DEFAULT_ROLE_QUOTAS);
   const [savingQuotas, setSavingQuotas] = useState(false);
+  const [registrationMode, setRegistrationMode] = useState<RegistrationGateMode>("approval");
+  const [savingGate, setSavingGate] = useState(false);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [filter, setFilter] = useState<AdminFilter>("todos");
   const [refreshing, setRefreshing] = useState(false);
@@ -165,6 +171,27 @@ export default function AdminPage() {
     setLoginLogs((data as LoginLogRow[]) ?? []);
   }, [supabase]);
 
+  const fetchRegistrationGate = useCallback(async () => {
+    if (!supabase) return;
+    const rpcRes = await supabase.rpc("get_registration_gate");
+    if (!rpcRes.error && rpcRes.data && typeof rpcRes.data === "object") {
+      const m = (rpcRes.data as { mode?: string }).mode;
+      if (m === "open" || m === "approval" || m === "closed") {
+        setRegistrationMode(m);
+        return;
+      }
+    }
+    const { data } = await supabase
+      .from("app_settings")
+      .select("value")
+      .eq("key", "registration_gate")
+      .maybeSingle();
+    const fallback = (data?.value as { mode?: string } | null)?.mode;
+    if (fallback === "open" || fallback === "approval" || fallback === "closed") {
+      setRegistrationMode(fallback);
+    }
+  }, [supabase]);
+
   const fetchQuotas = useCallback(async () => {
     if (!supabase) return;
     const { data, error } = await supabase
@@ -238,9 +265,10 @@ export default function AdminPage() {
         role: "admin",
       });
 
-      const [, , , loadedLogos] = await Promise.all([
+      const [, , , , loadedLogos] = await Promise.all([
         fetchProfiles(),
         fetchQuotas(),
+        fetchRegistrationGate(),
         fetchLoginLogs(),
         fetchBrandLogosFromSupabase(supabase),
       ]);
@@ -255,7 +283,7 @@ export default function AdminPage() {
     return () => {
       active = false;
     };
-  }, [fetchLoginLogs, fetchProfiles, fetchQuotas, router, supabase]);
+  }, [fetchLoginLogs, fetchProfiles, fetchQuotas, fetchRegistrationGate, router, supabase]);
 
   useEffect(() => {
     if (!supabase || !adminProfile) return;
@@ -274,12 +302,17 @@ export default function AdminPage() {
         { event: "*", schema: "public", table: "app_settings", filter: "key=eq.role_quotas" },
         () => { void fetchQuotas(); }
       )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "app_settings", filter: "key=eq.registration_gate" },
+        () => { void fetchRegistrationGate(); }
+      )
       .subscribe();
 
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [adminProfile, fetchProfiles, fetchQuotas, supabase]);
+  }, [adminProfile, fetchProfiles, fetchQuotas, fetchRegistrationGate, supabase]);
 
   const filteredProfiles = useMemo(() => {
     if (filter === "todos") return profiles;
@@ -381,6 +414,59 @@ export default function AdminPage() {
     return { admin, hostess, gerenteCapitan, sousChef, cocinero, mesero };
   }, [profiles]);
 
+  async function handleChangeRegistrationGate(nextMode: RegistrationGateMode) {
+    if (!supabase || !adminProfile || savingGate) return;
+    setSavingGate(true);
+    setFeedback(null);
+    try {
+      const rpcRes = await supabase.rpc("set_registration_gate", {
+        p_mode: nextMode,
+      });
+      if (rpcRes.error) {
+        const { error: fallbackErr } = await safeSupabaseWrite(supabase, {
+          table: "app_settings",
+          operation: "upsert",
+          onConflict: "key",
+          payload: {
+            key: "registration_gate",
+            value: {
+              mode: nextMode,
+              updated_by: adminProfile.id,
+              updated_at: new Date().toISOString(),
+            },
+            updated_by: adminProfile.id,
+            updated_at: new Date().toISOString(),
+          },
+        });
+        if (fallbackErr) {
+          setFeedback({ type: "error", message: fallbackErr });
+          return;
+        }
+      }
+
+      setRegistrationMode(nextMode);
+      await supabase.from("audit_logs").insert({
+        actor_id: adminProfile.id,
+        actor_email: adminProfile.email,
+        actor_role: "admin",
+        action: "app_settings.registration_gate_updated",
+        entity: "app_settings",
+        entity_id: "registration_gate",
+        details: { mode: nextMode },
+      });
+
+      const msg =
+        nextMode === "closed"
+          ? "Registro bloqueado: ya nadie nuevo puede registrarse."
+          : nextMode === "approval"
+            ? "Modo con autorizaci\u00f3n activo: todo nuevo registro quedar\u00e1 pendiente hasta que lo autorices."
+            : "Registro abierto: las cuentas nuevas entran seg\u00fan los cupos disponibles.";
+      setFeedback({ type: "info", message: msg });
+    } finally {
+      setSavingGate(false);
+    }
+  }
+
   async function handleSaveQuotas() {
     if (!supabase || !adminProfile || !canManageQuotas(adminProfile.role)) return;
     setSavingQuotas(true);
@@ -431,10 +517,10 @@ export default function AdminPage() {
     }
   }
 
-  async function handleSaveRole(target: ProfileRow) {
+  async function handleSaveRole(target: ProfileRow, overrideRole?: AppRole) {
     if (!supabase || !adminProfile) return;
     if (target.role === "admin") return;
-    const nextRole = draftRoles[target.id] ?? target.role;
+    const nextRole = overrideRole ?? draftRoles[target.id] ?? target.role;
     if (!ASSIGNABLE_ROLES.includes(nextRole)) {
       setFeedback({ type: "error", message: "El rol seleccionado no es válido." });
       return;
@@ -722,6 +808,171 @@ export default function AdminPage() {
         tabIndex={0}
         className="flex-1 min-w-0 space-y-4 py-4 sm:py-6"
       >
+            {activeAdminTab === "cuentas" && (
+        <section className="px-3 sm:px-6">
+          <div className="rounded-3xl border border-[#E7E5DE] bg-white p-4 sm:p-5 shadow-[0_2px_12px_rgba(20,20,20,0.04)] space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-mono text-xs uppercase tracking-[0.16em] font-bold text-[#18181B]">
+                    Candado de Registro &amp; Autorizaci&oacute;n de Acceso
+                  </h2>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase ${
+                      registrationMode === "closed"
+                        ? "bg-rose-100 text-rose-900 border border-rose-300"
+                        : registrationMode === "approval"
+                          ? "bg-amber-100 text-amber-950 border border-amber-300"
+                          : "bg-emerald-100 text-emerald-900 border border-emerald-300"
+                    }`}
+                  >
+                    {registrationMode === "closed"
+                      ? "Bloqueado \u00b7 Nadie se registra"
+                      : registrationMode === "approval"
+                        ? "Con tu Autorizaci\u00f3n"
+                        : "Abierto por Cupos"}
+                  </span>
+                </div>
+                <p className="text-xs text-[#71717A]">
+                  Prende o apaga el registro de cuentas nuevas, o haz que esperen tu aprobaci&oacute;n antes de entrar a la app.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {pendingCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setFilter("pendiente")}
+                    className="min-h-10 rounded-full border border-amber-300 bg-amber-50 px-3.5 py-1.5 font-mono text-[11px] font-bold uppercase tracking-wider text-amber-950 hover:bg-amber-100 cursor-pointer"
+                  >
+                    {pendingCount} esperando autorizaci&oacute;n &rarr;
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={savingGate}
+                  onClick={() =>
+                    void handleChangeRegistrationGate(
+                      registrationMode === "closed" ? "approval" : "closed"
+                    )
+                  }
+                  className={`min-h-10 rounded-full px-4 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                    registrationMode === "closed"
+                      ? "bg-emerald-700 text-white hover:bg-emerald-800"
+                      : "bg-[#E11D48] text-white hover:bg-[#BE123C]"
+                  }`}
+                >
+                  {registrationMode === "closed" ? (
+                    <>
+                      <Unlock className="h-3.5 w-3.5" />
+                      <span>Prender Registro (Con Autorizaci&oacute;n)</span>
+                    </>
+                  ) : (
+                    <>
+                      <Lock className="h-3.5 w-3.5" />
+                      <span>Apagar / Bloquear Registro</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              <button
+                type="button"
+                disabled={savingGate}
+                onClick={() => void handleChangeRegistrationGate("closed")}
+                className={`rounded-2xl border p-3.5 text-left transition-all cursor-pointer ${
+                  registrationMode === "closed"
+                    ? "border-[#18181B] bg-[#18181B] text-white shadow-sm"
+                    : "border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] hover:border-[#18181B]/40"
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold uppercase">
+                    <Lock className="h-3.5 w-3.5 text-[#E11D48]" />
+                    <span>1. Bloqueado (Cerrado)</span>
+                  </span>
+                  {registrationMode === "closed" && (
+                    <span className="font-mono text-[9px] uppercase bg-white/15 px-2 py-0.5 rounded-full">
+                      Activo
+                    </span>
+                  )}
+                </div>
+                <p
+                  className={`mt-1 text-xs ${
+                    registrationMode === "closed" ? "text-white/75" : "text-[#71717A]"
+                  }`}
+                >
+                  Nadie nuevo puede registrarse. Solo entran las cuentas que ya est&aacute;n dadas de alta.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                disabled={savingGate}
+                onClick={() => void handleChangeRegistrationGate("approval")}
+                className={`rounded-2xl border p-3.5 text-left transition-all cursor-pointer ${
+                  registrationMode === "approval"
+                    ? "border-[#18181B] bg-[#18181B] text-white shadow-sm"
+                    : "border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] hover:border-[#18181B]/40"
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold uppercase">
+                    <Clock className="h-3.5 w-3.5 text-amber-400" />
+                    <span>2. Esperar mi Autorizaci&oacute;n</span>
+                  </span>
+                  {registrationMode === "approval" && (
+                    <span className="font-mono text-[9px] uppercase bg-white/15 px-2 py-0.5 rounded-full">
+                      Activo
+                    </span>
+                  )}
+                </div>
+                <p
+                  className={`mt-1 text-xs ${
+                    registrationMode === "approval" ? "text-white/75" : "text-[#71717A]"
+                  }`}
+                >
+                  Pueden enviar solicitud, pero quedan bloqueados en Pendientes hasta que los autorices abajo.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                disabled={savingGate}
+                onClick={() => void handleChangeRegistrationGate("open")}
+                className={`rounded-2xl border p-3.5 text-left transition-all cursor-pointer ${
+                  registrationMode === "open"
+                    ? "border-[#18181B] bg-[#18181B] text-white shadow-sm"
+                    : "border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] hover:border-[#18181B]/40"
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold uppercase">
+                    <Unlock className="h-3.5 w-3.5 text-emerald-400" />
+                    <span>3. Abierto por Cupos</span>
+                  </span>
+                  {registrationMode === "open" && (
+                    <span className="font-mono text-[9px] uppercase bg-white/15 px-2 py-0.5 rounded-full">
+                      Activo
+                    </span>
+                  )}
+                </div>
+                <p
+                  className={`mt-1 text-xs ${
+                    registrationMode === "open" ? "text-white/75" : "text-[#71717A]"
+                  }`}
+                >
+                  Los nuevos registros entran directo mientras haya cupo disponible en el puesto elegido.
+                </p>
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* Panel único integrado: Cupos activos + Control -/+ por puesto */}
       {activeAdminTab === "cuentas" && (
         <section className="px-3 sm:px-6">
@@ -1077,6 +1328,39 @@ export default function AdminPage() {
                                   : "GUARDAR ROL"}
                               </span>
                             </button>
+
+                            {userRow.role === "pendiente" ? (
+                              <button
+                                type="button"
+                                disabled={savingId === userRow.id}
+                                onClick={() => {
+                                  const reqMatch = REQUESTABLE_ROLES.find(
+                                    (r) => r === userRow.requested_role
+                                  );
+                                  const targetRole: AppRole =
+                                    draft !== "pendiente"
+                                      ? draft
+                                      : (reqMatch ?? "cocinero");
+                                  void handleSaveRole(userRow, targetRole);
+                                }}
+                                title="Autorizar acceso inmediato"
+                                className="min-h-11 rounded-full bg-emerald-700 text-white px-3.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider hover:bg-emerald-800 disabled:opacity-40 transition-all flex items-center gap-1 cursor-pointer"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                <span>Autorizar</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={savingId === userRow.id}
+                                onClick={() => void handleSaveRole(userRow, "pendiente")}
+                                title="Bloquear acceso de este usuario (pasa a Pendiente)"
+                                className="min-h-11 rounded-full border border-rose-200 bg-rose-50 text-rose-800 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider hover:bg-rose-100 disabled:opacity-40 transition-all flex items-center gap-1 cursor-pointer"
+                              >
+                                <Lock className="h-3 w-3" />
+                                <span>Bloquear</span>
+                              </button>
+                            )}
                           </div>
                         )}
                       </td>

@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
-import { LoginForm } from "@/components/login-form";
+import { LoginRegistrationGate } from "@/components/login-registration-gate";
 import { getSupabaseEnv } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
 
@@ -27,7 +27,7 @@ async function LoginContent({
     }
   }
 
-  return <LoginForm isConfigured={isConfigured} nextPath={nextPath} />;
+  return <LoginRegistrationGate isConfigured={isConfigured} nextPath={nextPath} />;
 }
 
 export default function LoginPage({
