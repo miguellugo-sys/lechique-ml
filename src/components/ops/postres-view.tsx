@@ -26,7 +26,7 @@ import {
   prepareDessertBoard,
   sanitizeOfficialDessertBoard,
 } from "@/lib/dessertBoard";
-import { getSingleSurname } from "@/lib/printTickets";
+import { isChefOrPrivateTable } from "@/components/ops/waiter-select";
 import { DessertWorkIndicator, TableTimerControls, useTableTimers } from "@/components/ops/table-timers";
 import { useWaiterRotation } from "@/components/ops/use-waiter-rotation";
 import { WaiterSelect } from "@/components/ops/waiter-select";
@@ -718,29 +718,26 @@ export function PostresView({
                   : []),
               ].filter(Boolean);
               const allergyAnalysis = analyzeDessertAllergies(rawAllergies);
-              const surname =
-                getSingleSurname(comanda.huesped) ||
-                comanda.huesped?.trim().split(/\s+/)[0] ||
-                "Mesa";
+              const fullGuestName = cleanGuestName(comanda.huesped || "") || "Mesa";
               const celebration = comanda.celebraciones?.trim() ?? "";
               return (
                 <div key={comanda.id} className="border-b border-[#E7E5DE] px-2 py-2 last:border-b-0">
                   <div className="grid grid-cols-[minmax(68px,1fr)_minmax(0,1.15fr)] items-center gap-2">
                     <div className="flex min-w-0 items-center gap-1.5">
-                      <span className="truncate text-[13px] font-bold uppercase">{surname}</span>
+                      <span className="truncate text-[13px] font-bold uppercase">{fullGuestName}</span>
                       {comanda.hora && (
                         <span className="shrink-0 font-mono text-[10px] text-[#71717A]">{comanda.hora}</span>
                       )}
                     </div>
                     <div className="flex min-w-0 items-center justify-end gap-1">
                       <input
-                        key={`m-sm-${comanda.id}-${comanda.mesa || ""}`} aria-label={`Mesa de ${surname}`}
+                        key={`m-sm-${comanda.id}-${comanda.mesa || ""}`} aria-label={`Mesa de ${fullGuestName}`}
                         defaultValue={comanda.mesa || ""}
                         onBlur={(event) => void updateInlineField(comanda, { mesa: event.target.value.trim() })}
                         className="touch-manipulation h-9 w-[58px] min-w-0 rounded-lg border border-[#D6D3C9] bg-white px-1.5 text-base font-bold"
                       />
                       <input
-                        key={`p-sm-${comanda.id}-${comanda.pax || 1}`} aria-label={`PAX de ${surname}`}
+                        key={`p-sm-${comanda.id}-${comanda.pax || 1}`} aria-label={`PAX de ${fullGuestName}`}
                         type="number"
                         inputMode="numeric"
                         min={1}
@@ -781,13 +778,13 @@ export function PostresView({
                     </div>
                   </div>
                   {board && <div className="mt-2">
-                    <WaiterSelect fecha={fecha} reservationId={comanda.id} guest={surname} name={comanda.mesero ?? board.server_name ?? ""}
+                    <WaiterSelect fecha={fecha} reservationId={comanda.id} guest={fullGuestName} name={comanda.mesero ?? board.server_name ?? ""}
                       waiters={rotation.waiters} loaded={rotation.loaded} error={rotation.error} />
                   </div>}
                   <div className="mt-1"><TableTimerControls reservationId={comanda.id} /></div>
                   {dishes.length === 0 ? (
                     <p className="mt-1.5 text-xs text-[#52525B]">{menuReady ? "No hay postres configurados en el menú activo o no tienes acceso al menú." : "Cargando menú activo..."}</p>
-                  ) : <div role="region" aria-label={`Postres de ${surname}`} className="mt-1.5 flex min-w-0 flex-wrap items-start gap-2">
+                  ) : <div role="region" aria-label={`Postres de ${fullGuestName}`} className="mt-1.5 flex min-w-0 flex-wrap items-start gap-2">
                     {dishes.map((dish) => {
                       const working = dish.estado === "en_preparacion";
                       const ready = dish.estado === "listo";
@@ -865,10 +862,7 @@ export function PostresView({
                       : celebration
                         ? celebration.split(/[,.]/)[0].slice(0, 18)
                         : "";
-                const shortName =
-                  getSingleSurname(comanda.huesped) ||
-                  comanda.huesped?.trim().split(/\s+/)[0] ||
-                  "Mesa";
+                const fullGuestName = cleanGuestName(comanda.huesped || "") || "Mesa";
                 const allServed =
                   dishes.length > 0 &&
                   dishes.every((dish) => dish.estado === "listo");
@@ -890,7 +884,7 @@ export function PostresView({
                     <div className="min-w-0 space-y-1">
                       <div className="flex items-baseline gap-2">
                         <span className="truncate text-sm font-bold text-ink">
-                          {shortName}
+                          {fullGuestName}
                         </span>
                         {comanda.hora && (
                           <span className="font-mono text-[10px] tabular-nums text-muted">
@@ -898,14 +892,14 @@ export function PostresView({
                           </span>
                         )}
                       </div>
-                      {board && <WaiterSelect fecha={fecha} reservationId={comanda.id} guest={shortName} name={comanda.mesero ?? board.server_name ?? ""}
+                      {board && <WaiterSelect fecha={fecha} reservationId={comanda.id} guest={fullGuestName} name={comanda.mesero ?? board.server_name ?? ""}
                         waiters={rotation.waiters} loaded={rotation.loaded} error={rotation.error} />}
                       <TableTimerControls reservationId={comanda.id} />
                     </div>
 
                     <div className="flex items-center gap-1.5">
                       <input
-                        key={`m-xl-${comanda.id}-${comanda.mesa || ""}`} aria-label={`Mesa de ${shortName}`}
+                        key={`m-xl-${comanda.id}-${comanda.mesa || ""}`} aria-label={`Mesa de ${fullGuestName}`}
                         defaultValue={comanda.mesa || ""}
                         onBlur={(event) =>
                           void updateInlineField(comanda, {
@@ -915,7 +909,7 @@ export function PostresView({
                         className="min-h-10 w-[68px] rounded-lg border border-line bg-white px-2 font-mono text-sm font-bold tabular-nums text-ink focus:border-ink focus:outline-none"
                       />
                       <input
-                        key={`p-xl-${comanda.id}-${comanda.pax || 1}`} aria-label={`PAX de ${shortName}`}
+                        key={`p-xl-${comanda.id}-${comanda.pax || 1}`} aria-label={`PAX de ${fullGuestName}`}
                         type="number"
                         inputMode="numeric"
                         min={1}
@@ -984,7 +978,7 @@ export function PostresView({
 
                     {dishes.length === 0 ? (
                       <p className="text-xs text-ink-2">{menuReady ? "No hay postres configurados en el menú activo o no tienes acceso al menú." : "Cargando menú activo..."}</p>
-                    ) : <div role="region" aria-label={`Postres de ${shortName}`} className="flex min-w-0 flex-wrap items-start gap-2.5">
+                    ) : <div role="region" aria-label={`Postres de ${fullGuestName}`} className="flex min-w-0 flex-wrap items-start gap-2.5">
                       {dishes.map((dish) => {
                         const working = dish.estado === "en_preparacion";
                         const ready = dish.estado === "listo";

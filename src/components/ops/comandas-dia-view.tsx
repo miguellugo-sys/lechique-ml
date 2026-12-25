@@ -23,7 +23,7 @@ import {
 import { BrandLogos } from "@/components/brand-logos";
 import { MenuProgress, TableTimerControls } from "@/components/ops/table-timers";
 import { useWaiterRotation } from "@/components/ops/use-waiter-rotation";
-import { WaiterSelect } from "@/components/ops/waiter-select";
+import { isChefOrPrivateTable, WaiterSelect } from "@/components/ops/waiter-select";
 import { TicketDesignerStudio } from "@/components/ops/ticket-designer-studio";
 import { useTicketLayoutConfig } from "@/lib/ticketLayoutConfig";
 import {
@@ -1493,7 +1493,7 @@ export function ComandasDiaView({
                                     <label className="block label-mono">
                                       Mesero
                                     </label>
-                                    <WaiterSelect fecha={fecha} reservationId={c.id} guest={c.huesped} name={c.mesero ?? ""}
+                                    <WaiterSelect fecha={fecha} reservationId={c.id} guest={c.huesped} name={c.mesero ?? ""} mesa={c.mesa} categoria={c.categoria} allowTwoWaiters={isChefOrPrivateTable(c.mesa, c.categoria)}
                                       waiters={rotation.waiters} loaded={rotation.loaded} error={rotation.error}
                                       onAssigned={() => updateDraft(c.id, {})} />
                                   </div>
