@@ -394,7 +394,10 @@ export function TableTimersProvider({
 
   useEffect(() => {
     if (loadedDate === fecha && comandas.length > 0) {
-      setTimers((prev) => reconcileAndMergeTimers(prev, true));
+      const timer = window.setTimeout(() => {
+        setTimers((prev) => reconcileAndMergeTimers(prev, true));
+      }, 0);
+      return () => window.clearTimeout(timer);
     }
   }, [comandas, fecha, loadedDate, reconcileAndMergeTimers]);
 

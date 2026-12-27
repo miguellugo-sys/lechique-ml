@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -31,13 +32,33 @@ import {
   sanitizeAllergyList,
   sanitizeAllergyText,
 } from "@/lib/allergyResolver";
-import { CapturaCierreView } from "@/components/ops/captura-cierre-view";
-import { DashboardHistoricoView } from "@/components/ops/dashboard-historico-view";
-import { MenuAlergiasView } from "@/components/ops/menu-alergias-view";
-import { PostresView } from "@/components/ops/postres-view";
-import { ReporteCajaView } from "@/components/ops/reporte-caja-view";
+import { ModuleSkeleton } from "@/components/ui/module-skeleton";
 import { ReadOnlyComandasTimers, TableTimerControls } from "@/components/ops/table-timers";
-import { WarehouseOrdersView } from "@/components/ops/warehouse-orders-view";
+
+const CapturaCierreView = dynamic(
+  () => import("@/components/ops/captura-cierre-view").then((m) => m.CapturaCierreView),
+  { ssr: false, loading: () => <ModuleSkeleton label="Cargando Cierre Diario..." /> }
+);
+const DashboardHistoricoView = dynamic(
+  () => import("@/components/ops/dashboard-historico-view").then((m) => m.DashboardHistoricoView),
+  { ssr: false, loading: () => <ModuleSkeleton label="Cargando Histórico..." /> }
+);
+const MenuAlergiasView = dynamic(
+  () => import("@/components/ops/menu-alergias-view").then((m) => m.MenuAlergiasView),
+  { ssr: false, loading: () => <ModuleSkeleton label="Cargando Menú y Alergias..." /> }
+);
+const PostresView = dynamic(
+  () => import("@/components/ops/postres-view").then((m) => m.PostresView),
+  { ssr: false, loading: () => <ModuleSkeleton label="Cargando Postres..." /> }
+);
+const ReporteCajaView = dynamic(
+  () => import("@/components/ops/reporte-caja-view").then((m) => m.ReporteCajaView),
+  { ssr: false, loading: () => <ModuleSkeleton label="Cargando Reporte de Caja..." /> }
+);
+const WarehouseOrdersView = dynamic(
+  () => import("@/components/ops/warehouse-orders-view").then((m) => m.WarehouseOrdersView),
+  { ssr: false, loading: () => <ModuleSkeleton label="Cargando Pedidos..." /> }
+);
 import { OperationalRealtimeBadge, type ConnectionState } from "@/components/ops/operational-realtime";
 import { isRestrictedPaxRole } from "@/lib/roles";
 import type { AccessLevel, AccessModule } from "@/lib/accessDelegation";

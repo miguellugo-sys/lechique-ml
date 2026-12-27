@@ -170,6 +170,11 @@ export function PostresView({
   const boardQueues = useRef<Record<string, BoardQueue>>({});
   const attemptedMigration = useRef(new Set<string>());
 
+  const [filter, setFilter] = useState<PostresFilter>("todas");
+  const [boardOverrides, setBoardOverrides] = useState<
+    Record<string, { board: DessertBoardState; pending: boolean }>
+  >({});
+
   useEffect(() => {
     const clearSettledOverrides = () => {
       setBoardOverrides((prev) => {
@@ -183,11 +188,15 @@ export function PostresView({
     window.addEventListener("lechique:force-sync", clearSettledOverrides);
     return () => window.removeEventListener("lechique:force-sync", clearSettledOverrides);
   }, []);
-  const [filter, setFilter] = useState<PostresFilter>("todas");
-  const [boardOverrides, setBoardOverrides] = useState<
-    Record<string, { board: DessertBoardState; pending: boolean }>
-  >({});
   const [busyButtons, setBusyButtons] = useState<Record<string, boolean>>({});
+  const [undoToast, setUndoToast] = useState<{
+    comandaId: string;
+    dishId: string;
+    dishName: string;
+    prevEstado: DessertItemStatus;
+    prevHora: string | null;
+  } | null>(null);
+  const undoTimerRef = useRef<number | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftMesa, setDraftMesa] = useState("");
   const [draftPax, setDraftPax] = useState(2);
@@ -400,11 +409,26 @@ export function PostresView({
       onNotify("error", "No se encontró el postre de esta mesa.");
       return;
     }
+    const prevEstado = selected.estado;
+    const prevHora = selected.listo_hora ?? null;
     const nextEstado: DessertItemStatus = selected.estado === "pendiente"
       ? "en_preparacion" : selected.estado === "en_preparacion" ? "listo" : "pendiente";
     const hora = nextEstado === "listo" ? getCancunTimeNow() : null;
     const finishId = getFinishedDessertId(selected, nextEstado);
     const currentTimerStatus = timers[comandaId]?.status ?? "SIN_INICIAR";
+
+    if (undoTimerRef.current !== null) window.clearTimeout(undoTimerRef.current);
+    setUndoToast({
+      comandaId,
+      dishId,
+      dishName: selected.nombre,
+      prevEstado,
+      prevHora,
+    });
+    undoTimerRef.current = window.setTimeout(() => {
+      setUndoToast(null);
+      undoTimerRef.current = null;
+    }, 5000);
 
     void runWithButtonGuard(`${comandaId}:${dishId}`, async () => {
       if (
@@ -628,6 +652,43 @@ export function PostresView({
 
   return (
     <div className="space-y-4">
+      {undoToast && (
+        <div
+          role="status"
+          className="fixed bottom-20 left-1/2 z-50 -translate-x-1/2 md:bottom-6 flex items-center gap-3 rounded-full border border-ink/15 bg-ink px-4 py-2 text-xs text-white shadow-xl"
+        >
+          <span className="truncate max-w-[220px]">
+            <strong>{undoToast.dishName}</strong> actualizado
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              const target = undoToast;
+              setUndoToast(null);
+              if (undoTimerRef.current !== null) {
+                window.clearTimeout(undoTimerRef.current);
+                undoTimerRef.current = null;
+              }
+              void persistBoard(
+                target.comandaId,
+                (current) => ({
+                  ...current,
+                  dishes: current.dishes.map((dish) =>
+                    dish.id === target.dishId
+                      ? { ...dish, estado: target.prevEstado, listo_hora: target.prevHora }
+                      : dish
+                  ),
+                }),
+                null,
+                false
+              );
+            }}
+            className="rounded-full bg-white/15 hover:bg-white/25 px-3 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-white cursor-pointer"
+          >
+            Deshacer
+          </button>
+        </div>
+      )}
       {!canEditModule && (
         <p role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
           Postres está en modo de solo lectura. Solicita permiso de edición para cambiar los estados.

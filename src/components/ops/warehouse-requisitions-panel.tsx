@@ -213,7 +213,7 @@ export function WarehouseRequisitionsPanel({
 
     useEffect(() => {
         let active = true;
-        void loadData();
+        const initTimer = window.setTimeout(() => { if (active) void loadData(); }, 0);
 
         const channel = supabase
             .channel("warehouse-requisitions-realtime")
@@ -242,6 +242,7 @@ export function WarehouseRequisitionsPanel({
 
         return () => {
             active = false;
+            window.clearTimeout(initTimer);
             void supabase.removeChannel(channel);
         };
     }, [loadData, supabase]);

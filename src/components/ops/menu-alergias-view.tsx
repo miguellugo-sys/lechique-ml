@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import {
   AlertTriangle,
   Check,
@@ -145,21 +145,27 @@ export function MenuAlergiasView({
 
   useEffect(() => {
     if (menuDirty) return;
-    setDraftMenu(
-      [...menuItems]
-        .map((m) => ({ ...m, orden: Number(m.orden) || 1 }))
-        .sort((a, b) => a.orden - b.orden)
-    );
+    const timer = window.setTimeout(() => {
+      setDraftMenu(
+        [...menuItems]
+          .map((m) => ({ ...m, orden: Number(m.orden) || 1 }))
+          .sort((a, b) => a.orden - b.orden)
+      );
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [menuDirty, menuItems]);
 
   useEffect(() => {
     if (allergiesDirty) return;
-    setDraftAllergies(
-      hydrateAllergyTemplates(
-        allergyTemplates as RawAllergyTemplateRow[],
-        menuItems
-      )
-    );
+    const timer = window.setTimeout(() => {
+      setDraftAllergies(
+        hydrateAllergyTemplates(
+          allergyTemplates as RawAllergyTemplateRow[],
+          menuItems
+        )
+      );
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [allergiesDirty, allergyTemplates, menuItems]);
 
   useEffect(() => {
@@ -187,12 +193,17 @@ export function MenuAlergiasView({
   const [savedEventMenus, setSavedEventMenus] = useState<EventMenu[]>([]);
   const [newEventSection, setNewEventSection] = useState("");
 
-  async function refreshEventMenusList() {
+  const refreshEventMenusList = useCallback(async () => {
     const { data } = await supabase.from("event_menus").select("*").order("event_date", { ascending: false }).limit(30);
     if (data) setSavedEventMenus(data as EventMenu[]);
-  }
+  }, [supabase]);
 
-  useEffect(() => { void refreshEventMenusList(); }, [supabase]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void refreshEventMenusList();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [refreshEventMenusList]);
 
   useEffect(() => {
     let active = true;

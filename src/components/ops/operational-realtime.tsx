@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { getSupabaseClient } from "@/lib/supabase";
 
 export type ConnectionState = "connecting" | "connected" | "disconnected";
@@ -9,6 +9,7 @@ export function useOperationalRealtime(userId: string) {
   const supabase = useMemo(() => getSupabaseClient(), []);
   const [state, setState] = useState<ConnectionState>("connecting");
   const [retryNonce, setRetryNonce] = useState(0);
+  const stateRef = useRef<ConnectionState>("connecting");
 
   useEffect(() => {
     if (!userId) return;
@@ -19,25 +20,31 @@ export function useOperationalRealtime(userId: string) {
     channel.subscribe((status) => {
       if (!active) return;
       if (status === "SUBSCRIBED") {
+        stateRef.current = "connected";
         setState("connected");
       } else if (
         status === "CHANNEL_ERROR" ||
         status === "TIMED_OUT" ||
         status === "CLOSED"
       ) {
+        stateRef.current = "disconnected";
         setState("disconnected");
-        if (retryTimer === null) {
+        if (retryTimer === null && document.visibilityState === "visible") {
           retryTimer = window.setTimeout(() => {
             if (active) setRetryNonce((n) => n + 1);
-          }, 3500);
+          }, 4000);
         }
       } else {
+        stateRef.current = "connecting";
         setState("connecting");
       }
     });
 
     const onWake = () => {
-      if (document.visibilityState === "visible") {
+      if (
+        document.visibilityState === "visible" &&
+        stateRef.current !== "connected"
+      ) {
         setRetryNonce((n) => n + 1);
       }
     };

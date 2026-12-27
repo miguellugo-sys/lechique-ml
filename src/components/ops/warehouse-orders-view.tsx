@@ -174,7 +174,7 @@ const itemOptional = [
 ];
 
 const inputClass =
-  "h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm text-slate-900 focus:border-slate-400 focus:outline-none";
+  "h-9 w-full rounded-lg border border-line bg-white px-2.5 text-sm text-ink focus:border-slate-400 focus:outline-none";
 const buttonClass =
   "h-9 rounded-lg px-3 text-xs font-semibold touch-manipulation transition-colors disabled:opacity-50 cursor-pointer";
 
@@ -1259,24 +1259,24 @@ function WarehouseOrdersOperationsView({
             className="overflow-hidden rounded-2xl border border-[#E7E5DE] bg-white shadow-[0_2px_12px_rgba(20,20,20,0.03)]"
           >
             {/* Cabecera compacta del pedido */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-[#FAF9F5] px-4 py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line/60 bg-[#FAF9F5] px-4 py-2.5">
               <div className="min-w-0 space-y-0.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-sm font-bold text-slate-900">
+                  <h3 className="text-sm font-bold text-ink">
                     {order.title || "Requisición SAP"}
                   </h3>
                   {order.area && (
-                    <span className="rounded-md bg-slate-200/70 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-slate-700">
+                    <span className="rounded-md bg-slate-200/70 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-ink-2">
                       {order.area}
                     </span>
                   )}
-                  <span className="font-mono text-[11px] text-slate-500">
+                  <span className="font-mono text-[11px] text-muted">
                     Surtido:{" "}
-                    <strong className="text-slate-800">
+                    <strong className="text-ink">
                       {order.delivery_date ?? "Sin confirmar"}
                     </strong>
                   </span>
-                  <span className="font-mono text-[11px] text-slate-500">
+                  <span className="font-mono text-[11px] text-muted">
                     · Cobertura:{" "}
                     {order.coverage_start && order.coverage_end
                       ? `${order.coverage_start} → ${order.coverage_end}${
@@ -1286,10 +1286,10 @@ function WarehouseOrdersOperationsView({
                   </span>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-600">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-2">
                   <span>
                     Solicitado:{" "}
-                    <strong className="text-slate-900 tabular-nums">
+                    <strong className="text-ink tabular-nums">
                       {formatSummaryAmount(order.order_total_amount)}
                     </strong>
                   </span>
@@ -1299,19 +1299,19 @@ function WarehouseOrdersOperationsView({
                       {formatSummaryAmount(order.delivered_total_amount)}
                     </strong>
                   </span>
-                  <span className="font-mono text-[11px] text-slate-500">
+                  <span className="font-mono text-[11px] text-muted">
                     {orderDeliveredCount}/{orderItemsAll.length} entregados
                     {orderMissingCount > 0
                       ? ` · ${orderMissingCount} sin llegar`
                       : ""}
                   </span>
-                  <span className="font-mono text-[10px] text-slate-400">
+                  <span className="font-mono text-[10px] text-muted">
                     Cargado {order.loaded_date ?? order.order_date} ·{" "}
                     {formatCancunDateTime(order.created_at)}
                   </span>
                 </div>
                 {order.notes && (
-                  <p className="text-xs text-slate-600 italic">{order.notes}</p>
+                  <p className="text-xs text-ink-2 italic">{order.notes}</p>
                 )}
               </div>
 
@@ -1325,7 +1325,7 @@ function WarehouseOrdersOperationsView({
                     className="shrink-0"
                   >
                     {order.photo_path.endsWith(".xlsx") ? (
-                      <span className="inline-flex h-8 items-center rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
+                      <span className="inline-flex h-8 items-center rounded-lg border border-line bg-white px-2.5 text-xs font-medium text-ink-2 hover:bg-surface-2">
                         Ver Excel
                       </span>
                     ) : (
@@ -1333,7 +1333,7 @@ function WarehouseOrdersOperationsView({
                       <img
                         src={`/api/warehouse-photo/${encodeURIComponent(order.id)}`}
                         alt="Respaldo del pedido"
-                        className="h-9 w-9 rounded-lg border border-slate-200 object-cover"
+                        className="h-9 w-9 rounded-lg border border-line object-cover"
                         onError={() =>
                           setError("No se pudo cargar la foto del pedido.")
                         }
@@ -1361,7 +1361,7 @@ function WarehouseOrdersOperationsView({
                         setMaterialCode("");
                         setSegment("");
                       }}
-                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-white px-2.5 text-xs font-semibold text-ink-2 hover:bg-surface-2 cursor-pointer"
                     >
                       <Plus className="h-3.5 w-3.5" />
                       <span>Insumo</span>
@@ -1384,7 +1384,7 @@ function WarehouseOrdersOperationsView({
                           order.coverage_days?.toString() ?? "2"
                         );
                       }}
-                      className="inline-flex h-8 items-center rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
+                      className="inline-flex h-8 items-center rounded-lg border border-line bg-white px-2.5 text-xs font-medium text-ink-2 hover:bg-surface-2 cursor-pointer"
                     >
                       Editar
                     </button>
@@ -1394,7 +1394,7 @@ function WarehouseOrdersOperationsView({
                       onClick={() => void removeOrder(order)}
                       aria-label="Eliminar pedido"
                       title="Eliminar pedido"
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-400 hover:border-red-200 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-white text-muted hover:border-red-200 hover:bg-red-50 hover:text-red-600 cursor-pointer"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -1407,10 +1407,10 @@ function WarehouseOrdersOperationsView({
             {canEdit && editingOrderId === order.id && (
               <form
                 onSubmit={saveOrder}
-                className="border-b border-slate-200 bg-[#F6F5F0] p-3 space-y-2.5"
+                className="border-b border-line bg-[#F6F5F0] p-3 space-y-2.5"
               >
                 <div className="grid gap-2 sm:grid-cols-5">
-                  <label className="text-xs font-medium text-slate-700 space-y-1">
+                  <label className="text-xs font-medium text-ink-2 space-y-1">
                     <span>Título</span>
                     <input
                       className={inputClass}
@@ -1418,7 +1418,7 @@ function WarehouseOrdersOperationsView({
                       onChange={(e) => setOrderTitle(e.target.value)}
                     />
                   </label>
-                  <label className="text-xs font-medium text-slate-700 space-y-1">
+                  <label className="text-xs font-medium text-ink-2 space-y-1">
                     <span>Área</span>
                     <input
                       className={inputClass}
@@ -1426,7 +1426,7 @@ function WarehouseOrdersOperationsView({
                       onChange={(e) => setOrderArea(e.target.value)}
                     />
                   </label>
-                  <label className="text-xs font-medium text-slate-700 space-y-1">
+                  <label className="text-xs font-medium text-ink-2 space-y-1">
                     <span>Fecha carga</span>
                     <input
                       type="date"
@@ -1436,7 +1436,7 @@ function WarehouseOrdersOperationsView({
                       onChange={(e) => setOrderDate(e.target.value)}
                     />
                   </label>
-                  <label className="text-xs font-medium text-slate-700 space-y-1">
+                  <label className="text-xs font-medium text-ink-2 space-y-1">
                     <span>Fecha surtido</span>
                     <input
                       type="date"
@@ -1447,7 +1447,7 @@ function WarehouseOrdersOperationsView({
                       onChange={(e) => setOrderDelivery(e.target.value)}
                     />
                   </label>
-                  <label className="text-xs font-medium text-slate-700 space-y-1">
+                  <label className="text-xs font-medium text-ink-2 space-y-1">
                     <span>Cobertura (días)</span>
                     <input
                       type="number"
@@ -1478,7 +1478,7 @@ function WarehouseOrdersOperationsView({
                   <button
                     type="button"
                     disabled={busy}
-                    className={`${buttonClass} border border-slate-200 bg-white text-slate-700`}
+                    className={`${buttonClass} border border-line bg-white text-ink-2`}
                     onClick={() => setEditingOrderId(null)}
                   >
                     Cancelar
@@ -1497,9 +1497,9 @@ function WarehouseOrdersOperationsView({
             {canEdit && addingToOrderId === order.id && (
               <form
                 onSubmit={saveItem}
-                className="border-b border-slate-200 bg-[#F6F5F0] p-3 space-y-2"
+                className="border-b border-line bg-[#F6F5F0] p-3 space-y-2"
               >
-                <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-600">
+                <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-2">
                   {editingItemId ? "Editar insumo SAP" : "Nuevo insumo en el pedido"}
                 </p>
                 <div className="grid gap-2 sm:grid-cols-6">
@@ -1561,7 +1561,7 @@ function WarehouseOrdersOperationsView({
                   <button
                     type="button"
                     disabled={busy}
-                    className={`${buttonClass} border border-slate-200 bg-white text-slate-700`}
+                    className={`${buttonClass} border border-line bg-white text-ink-2`}
                     onClick={() => {
                       setEditingItemId(null);
                       setAddingToOrderId("");
@@ -1577,7 +1577,7 @@ function WarehouseOrdersOperationsView({
             <div className="overflow-x-auto">
               <table className="w-full min-w-[600px] border-collapse text-left">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-white font-mono text-[10px] uppercase tracking-wider text-slate-500">
+                  <tr className="border-b border-line bg-white font-mono text-[10px] uppercase tracking-wider text-muted">
                     <th className="py-2 pl-4 pr-2 font-semibold">Insumo</th>
                     <th className="px-2 py-2 font-semibold whitespace-nowrap w-24">
                       Cant.
@@ -1598,7 +1598,7 @@ function WarehouseOrdersOperationsView({
                     <tr>
                       <td
                         colSpan={5}
-                        className="px-4 py-5 text-center text-xs text-slate-500"
+                        className="px-4 py-5 text-center text-xs text-muted"
                       >
                         No hay insumos que coincidan con el filtro actual en
                         este pedido.
@@ -1635,14 +1635,14 @@ function WarehouseOrdersOperationsView({
                       return (
                         <Fragment key={item.id}>
                           <tr
-                            className={`h-10 border-b border-slate-100 transition-colors ${
+                            className={`h-10 border-b border-line/60 transition-colors ${
                               isMissing
                                 ? "bg-yellow-50/50 hover:bg-yellow-50/80"
                                 : isDelivered
-                                  ? "bg-slate-50/40 hover:bg-slate-50/80"
+                                  ? "bg-surface-2/40 hover:bg-surface-2/80"
                                   : isPartial
                                     ? "bg-amber-50/35 hover:bg-amber-50/60"
-                                    : "hover:bg-slate-50/70"
+                                    : "hover:bg-surface-2/70"
                             }`}
                           >
                             {/* Columna 1: Insumo + SAP sutil + Estados visuales exactos */}
@@ -1651,10 +1651,10 @@ function WarehouseOrdersOperationsView({
                                 <span
                                   className={
                                     isDelivered
-                                      ? "text-[13px] line-through decoration-red-600 decoration-[2.5px] text-slate-500"
+                                      ? "text-[13px] line-through decoration-red-600 decoration-[2.5px] text-muted"
                                       : isMissing
-                                        ? "text-[13px] bg-yellow-100/90 underline decoration-yellow-500 decoration-[3px] underline-offset-4 font-bold text-slate-950 px-1.5 py-0.5 rounded"
-                                        : "text-[13px] font-medium text-slate-900"
+                                        ? "text-[13px] bg-yellow-100/90 underline decoration-yellow-500 decoration-[3px] underline-offset-4 font-bold text-ink px-1.5 py-0.5 rounded"
+                                        : "text-[13px] font-medium text-ink"
                                   }
                                 >
                                   {item.product_name}
@@ -1672,36 +1672,36 @@ function WarehouseOrdersOperationsView({
                                 )}
 
                                 {!isPartial && item.status_note && (
-                                  <span className="inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600">
+                                  <span className="inline-flex items-center rounded-md bg-track px-1.5 py-0.5 text-[11px] text-ink-2">
                                     Nota: {item.status_note}
                                   </span>
                                 )}
                               </div>
 
                               {subtitleMeta && (
-                                <span className="block font-mono text-[10px] leading-tight text-slate-400 truncate max-w-[420px]">
+                                <span className="block font-mono text-[10px] leading-tight text-muted truncate max-w-[420px]">
                                   {subtitleMeta}
                                 </span>
                               )}
                             </td>
 
                             {/* Columna 2: Cantidad */}
-                            <td className="px-2 py-1.5 align-middle text-xs font-medium text-slate-700 tabular-nums whitespace-nowrap">
+                            <td className="px-2 py-1.5 align-middle text-xs font-medium text-ink-2 tabular-nums whitespace-nowrap">
                               {item.requested_qty ?? "—"}
                               {item.unit ? (
-                                <span className="ml-1 text-[11px] text-slate-400">
+                                <span className="ml-1 text-[11px] text-muted">
                                   {item.unit}
                                 </span>
                               ) : null}
                             </td>
 
                             {/* Columna 3: Precio Unitario */}
-                            <td className="px-2 py-1.5 align-middle text-right text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                            <td className="px-2 py-1.5 align-middle text-right text-xs text-ink-2 tabular-nums whitespace-nowrap">
                               {formatCurrency(item.unit_price)}
                             </td>
 
                             {/* Columna 4: Total */}
-                            <td className="px-2 py-1.5 align-middle text-right text-xs font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                            <td className="px-2 py-1.5 align-middle text-right text-xs font-semibold text-ink tabular-nums whitespace-nowrap">
                               {formatCurrency(item.line_total)}
                             </td>
 
@@ -1727,7 +1727,7 @@ function WarehouseOrdersOperationsView({
                                     className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border text-xs font-bold transition-all cursor-pointer disabled:opacity-50 ${
                                       isDelivered
                                         ? "border-emerald-600 bg-emerald-600 text-white shadow-xs"
-                                        : "border-slate-200 bg-white text-slate-600 hover:border-emerald-500 hover:bg-emerald-50 hover:text-emerald-700"
+                                        : "border-line bg-white text-ink-2 hover:border-emerald-500 hover:bg-emerald-50 hover:text-emerald-700"
                                     }`}
                                   >
                                     <Check className="h-3.5 w-3.5 stroke-[2.6]" />
@@ -1753,8 +1753,8 @@ function WarehouseOrdersOperationsView({
                                     }
                                     className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border text-xs font-bold transition-all cursor-pointer disabled:opacity-50 ${
                                       isMissing
-                                        ? "border-yellow-500 bg-yellow-400 text-slate-950 shadow-xs"
-                                        : "border-slate-200 bg-white text-slate-600 hover:border-rose-400 hover:bg-rose-50 hover:text-[#E11D48]"
+                                        ? "border-yellow-500 bg-yellow-400 text-ink shadow-xs"
+                                        : "border-line bg-white text-ink-2 hover:border-rose-400 hover:bg-rose-50 hover:text-[#E11D48]"
                                     }`}
                                   >
                                     ✕
@@ -1767,7 +1767,7 @@ function WarehouseOrdersOperationsView({
                                     className={`inline-flex h-7 items-center rounded-lg border px-2 text-[11px] font-semibold transition-all cursor-pointer disabled:opacity-50 ${
                                       isPartial
                                         ? "border-amber-500 bg-amber-500 text-white shadow-xs"
-                                        : "border-slate-200 bg-white text-slate-600 hover:border-amber-400 hover:bg-amber-50 hover:text-amber-900"
+                                        : "border-line bg-white text-ink-2 hover:border-amber-400 hover:bg-amber-50 hover:text-amber-900"
                                     }`}
                                   >
                                     Parcial
@@ -1782,7 +1782,7 @@ function WarehouseOrdersOperationsView({
                                     className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition-colors cursor-pointer disabled:opacity-50 ${
                                       isSubRowOpen
                                         ? "border-slate-800 bg-slate-800 text-white"
-                                        : "border-transparent text-slate-400 hover:border-slate-200 hover:bg-slate-100 hover:text-slate-700"
+                                        : "border-transparent text-muted hover:border-line hover:bg-track hover:text-ink-2"
                                     }`}
                                   >
                                     <Pencil className="h-3 w-3" />
@@ -1794,10 +1794,10 @@ function WarehouseOrdersOperationsView({
                                     isDelivered
                                       ? "bg-emerald-50 text-emerald-700"
                                       : isMissing
-                                        ? "bg-yellow-200 text-slate-950"
+                                        ? "bg-yellow-200 text-ink"
                                         : isPartial
                                           ? "bg-amber-100 text-amber-900"
-                                          : "bg-slate-100 text-slate-600"
+                                          : "bg-track text-ink-2"
                                   }`}
                                 >
                                   {isDelivered
@@ -1814,7 +1814,7 @@ function WarehouseOrdersOperationsView({
 
                           {/* Sub-fila compacta: SOLO visible si estatus === PARCIAL o al pulsar ✎ / Parcial */}
                           {canEdit && isSubRowOpen && (
-                            <tr className="border-b border-slate-200 bg-slate-50/90">
+                            <tr className="border-b border-line bg-surface-2/90">
                               <td colSpan={5} className="px-4 py-2">
                                 <form
                                   onSubmit={(e) => {
@@ -1845,7 +1845,7 @@ function WarehouseOrdersOperationsView({
                                       item.unit ? ` (${item.unit})` : ""
                                     }`}
                                     aria-label={`Cantidad recibida de ${item.product_name}`}
-                                    className="h-8 w-36 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 focus:border-amber-500 focus:outline-none"
+                                    className="h-8 w-36 rounded-lg border border-line bg-white px-2.5 text-xs text-ink focus:border-amber-500 focus:outline-none"
                                   />
                                   <input
                                     value={draftNote}
@@ -1858,7 +1858,7 @@ function WarehouseOrdersOperationsView({
                                     maxLength={240}
                                     placeholder="Nota o sustitución (ej. llegó otra marca, faltó mitad...)"
                                     aria-label={`Nota de ${item.product_name}`}
-                                    className="h-8 min-w-[180px] flex-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 focus:border-slate-400 focus:outline-none"
+                                    className="h-8 min-w-[180px] flex-1 rounded-lg border border-line bg-white px-2.5 text-xs text-ink focus:border-slate-400 focus:outline-none"
                                   />
                                   <button
                                     type="submit"
@@ -1890,7 +1890,7 @@ function WarehouseOrdersOperationsView({
                                         );
                                         setSegment(item.segment ?? "");
                                       }}
-                                      className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
+                                      className="h-8 rounded-lg border border-line bg-white px-2.5 text-[11px] font-medium text-ink-2 hover:bg-track cursor-pointer"
                                     >
                                       Editar datos SAP
                                     </button>
@@ -1911,7 +1911,7 @@ function WarehouseOrdersOperationsView({
                                         }))
                                       }
                                       aria-label="Cerrar detalle"
-                                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 cursor-pointer"
+                                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-slate-200/70 hover:text-ink-2 cursor-pointer"
                                     >
                                       <X className="h-3.5 w-3.5" />
                                     </button>

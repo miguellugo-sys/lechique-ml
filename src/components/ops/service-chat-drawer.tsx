@@ -570,10 +570,11 @@ export function ServiceChatDrawer({
       return;
     }
     if (broadcastRef.current) {
+      const ts = new Date().getTime();
       void broadcastRef.current.send({
         type: "broadcast",
         event: "chat_ping",
-        payload: { service_date: fecha, ts: Date.now() },
+        payload: { service_date: fecha, ts },
       });
     }
   }
@@ -597,10 +598,11 @@ export function ServiceChatDrawer({
     }
     setMessages([]);
     if (broadcastRef.current) {
+      const ts = new Date().getTime();
       void broadcastRef.current.send({
         type: "broadcast",
         event: "chat_ping",
-        payload: { service_date: fecha, ts: Date.now() },
+        payload: { service_date: fecha, ts },
       });
     }
   }

@@ -10,6 +10,7 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
@@ -25,7 +26,9 @@ import {
   Eye,
   FileUp,
   Loader2,
+  Maximize2,
   MessageSquare,
+  Minimize2,
   Plus,
   Printer,
   RefreshCw,
@@ -36,6 +39,7 @@ import {
 import { EditorialFooter } from "@/components/editorial-footer";
 import { OpenTableDatePicker } from "@/components/ops/opentable-date-picker";
 import { ActionMenu } from "@/components/ui/action-menu";
+import { ModuleSkeleton } from "@/components/ui/module-skeleton";
 import { resolveCleanTicketSurname } from "@/lib/printTickets";
 import {
   buildDeterministicReservationId,
@@ -69,23 +73,57 @@ import {
   withAsteriskPrefix,
 } from "@/lib/allergyResolver";
 import { sanitizeOfficialDessertBoard } from "@/lib/dessertBoard";
-import { AssistantDrawer } from "@/components/ops/assistant-drawer";
-import { ServiceChatDrawer } from "@/components/ops/service-chat-drawer";
-import { CapturaCierreView } from "@/components/ops/captura-cierre-view";
-import { ComandasDiaView } from "@/components/ops/comandas-dia-view";
-import { DashboardHistoricoView } from "@/components/ops/dashboard-historico-view";
-import { MenuAlergiasView } from "@/components/ops/menu-alergias-view";
-import { MobileServiceView } from "@/components/ops/mobile-service-view";
 import { NavigationSidebar } from "@/components/ops/navigation-sidebar";
 import { MondayNotes } from "@/components/ops/monday-notes";
-import { PostresView } from "@/components/ops/postres-view";
-import { ReporteCajaView } from "@/components/ops/reporte-caja-view";
 import { ReadOnlyComandasTimers, TableTimersProvider } from "@/components/ops/table-timers";
-import { WarehouseOrdersView } from "@/components/ops/warehouse-orders-view";
 import { StockoutAlerts } from "@/components/ops/stockout-alerts";
-import { SundayOffDuty } from "@/components/ops/sunday-off-duty";
 import { useOperationalRealtime } from "@/components/ops/operational-realtime";
 import { useAccessDelegation } from "@/components/ops/use-access-delegation";
+
+const AssistantDrawer = dynamic(
+  () => import("@/components/ops/assistant-drawer").then((m) => m.AssistantDrawer),
+  { ssr: false }
+);
+const ServiceChatDrawer = dynamic(
+  () => import("@/components/ops/service-chat-drawer").then((m) => m.ServiceChatDrawer),
+  { ssr: false }
+);
+const CapturaCierreView = dynamic(
+  () => import("@/components/ops/captura-cierre-view").then((m) => m.CapturaCierreView),
+  { ssr: false, loading: () => <ModuleSkeleton label="Cargando Cierre Diario..." /> }
+);
+const ComandasDiaView = dynamic(
+  () => import("@/components/ops/comandas-dia-view").then((m) => m.ComandasDiaView),
+  { ssr: false, loading: () => <ModuleSkeleton label="Cargando Comandas..." /> }
+);
+const DashboardHistoricoView = dynamic(
+  () => import("@/components/ops/dashboard-historico-view").then((m) => m.DashboardHistoricoView),
+  { ssr: false, loading: () => <ModuleSkeleton label="Cargando Histórico..." /> }
+);
+const MenuAlergiasView = dynamic(
+  () => import("@/components/ops/menu-alergias-view").then((m) => m.MenuAlergiasView),
+  { ssr: false, loading: () => <ModuleSkeleton label="Cargando Ingeniería de Menú..." /> }
+);
+const MobileServiceView = dynamic(
+  () => import("@/components/ops/mobile-service-view").then((m) => m.MobileServiceView),
+  { ssr: false, loading: () => <ModuleSkeleton label="Cargando vista móvil..." /> }
+);
+const PostresView = dynamic(
+  () => import("@/components/ops/postres-view").then((m) => m.PostresView),
+  { ssr: false, loading: () => <ModuleSkeleton label="Cargando Postres..." /> }
+);
+const ReporteCajaView = dynamic(
+  () => import("@/components/ops/reporte-caja-view").then((m) => m.ReporteCajaView),
+  { ssr: false, loading: () => <ModuleSkeleton label="Cargando Caja..." /> }
+);
+const WarehouseOrdersView = dynamic(
+  () => import("@/components/ops/warehouse-orders-view").then((m) => m.WarehouseOrdersView),
+  { ssr: false, loading: () => <ModuleSkeleton label="Cargando Pedidos..." /> }
+);
+const SundayOffDuty = dynamic(
+  () => import("@/components/ops/sunday-off-duty").then((m) => m.SundayOffDuty),
+  { ssr: false }
+);
 import { getWorkspaceAccess } from "@/lib/accessDelegation";
 import { isSundayInCancun } from "@/lib/sundayOffDuty";
 import { getSupabaseClient } from "@/lib/supabase";
@@ -327,6 +365,7 @@ export function ComandasWorkspace({
     null
   );
   const [showPrintMenu, setShowPrintMenu] = useState(false);
+  const [kdsFullscreen, setKdsFullscreen] = useState(false);
   const [printActionTrigger, setPrintActionTrigger] = useState<{
     type: "turno3" | "blank3" | "briefing";
     nonce: number;
@@ -1667,6 +1706,22 @@ export function ComandasWorkspace({
       const newCount = importedRows.filter(
         (incoming) => !findExistingReservation(incoming, existingRows)
       ).length;
+      // Detectar cambios de PAX o alergias en mesas que ya existían en la versión previa del PDF
+      const paxChangedCount = importedRows.reduce((acc, incoming) => {
+        const prev = findExistingReservation(incoming, existingRows);
+        if (!prev) return acc;
+        return Number(prev.pax || 0) !== Number(incoming.pax || 0) ? acc + 1 : acc;
+      }, 0);
+      const allergyChangedGuests: string[] = [];
+      for (const incoming of importedRows) {
+        const prev = findExistingReservation(incoming, existingRows);
+        if (!prev) continue;
+        const prevKey = sanitizeAllergyList(prev.alergias_limpias).map((a) => a.toLowerCase()).sort().join("|");
+        const nextKey = sanitizeAllergyList(incoming.alergias_limpias).map((a) => a.toLowerCase()).sort().join("|");
+        if (prevKey !== nextKey && nextKey.length > 0) {
+          allergyChangedGuests.push(resolveCleanTicketSurname(incoming.huesped) || incoming.huesped);
+        }
+      }
       const sanitizedImportedRows: ShiftComanda[] = mergedRows.map((row) => {
         const stableId =
           (row.id && row.id.trim()) ||
@@ -1740,9 +1795,15 @@ export function ComandasWorkspace({
       setFecha(targetDate);
       setTurno("todos");
       await fetchComandas(targetDate, "todos");
+      const diffNotes = [
+        paxChangedCount > 0 ? `${paxChangedCount} cambios de PAX` : null,
+        allergyChangedGuests.length > 0
+          ? `⚠ Alergias actualizadas en: ${allergyChangedGuests.slice(0, 4).join(", ")}${allergyChangedGuests.length > 4 ? ` (+${allergyChangedGuests.length - 4})` : ""}`
+          : null,
+      ].filter(Boolean);
       setFeedback({
         type: "info",
-        message: `Turno actualizado: ${count} mesas activas (+${newCount} nuevas, -${cancellations} canceladas) · Avances y ediciones conservados`,
+        message: `Turno actualizado: ${count} mesas activas (+${newCount} nuevas, -${cancellations} canceladas)${diffNotes.length > 0 ? ` · ${diffNotes.join(" · ")}` : ""} · Avances y ediciones conservados`,
       });
     } catch (err) {
       setFeedback({
@@ -1878,16 +1939,18 @@ export function ComandasWorkspace({
 
       {/* Vista Escritorio (>= 768px) Sticky App Shell */}
       {!mobileViewport && <div className="hidden md:flex h-dvh w-full overflow-hidden bg-[#F6F5F0] text-[#18181B] print:block print:h-auto print:w-auto print:overflow-visible print:bg-white">
-        <NavigationSidebar
-          items={navItems.filter((item) => moduleAccess[item.id] !== "none")}
-          activeSection={effectiveActiveSection}
-          onSelect={setActiveSection}
-          profile={profile}
-          realtimeState={realtimeState}
-          presenceCount={fullAccess ? presenceUsers.length : null}
-          onSignOut={handleSignOut}
-          onNotify={notify}
-        />
+        {!kdsFullscreen && (
+          <NavigationSidebar
+            items={navItems.filter((item) => moduleAccess[item.id] !== "none")}
+            activeSection={effectiveActiveSection}
+            onSelect={setActiveSection}
+            profile={profile}
+            realtimeState={realtimeState}
+            presenceCount={fullAccess ? presenceUsers.length : null}
+            onSignOut={handleSignOut}
+            onNotify={notify}
+          />
+        )}
 
         {/* Contenedor derecho fijo */}
         <div className="flex-1 flex flex-col h-dvh overflow-hidden min-w-0 print:h-auto print:overflow-visible">
@@ -1964,6 +2027,22 @@ export function ComandasWorkspace({
 
             {/* Derecha: utilidades globales compactas */}
             <div className="flex flex-wrap items-center gap-2">
+              {(effectiveActiveSection === "comandas" || effectiveActiveSection === "postres") && (
+                <button
+                  type="button"
+                  onClick={() => setKdsFullscreen((prev) => !prev)}
+                  title={kdsFullscreen ? "Mostrar barra lateral" : "Modo Pase: ocultar barra lateral para más espacio"}
+                  aria-pressed={kdsFullscreen}
+                  className={`transition-studio flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border px-3 font-mono text-[10px] font-semibold uppercase tracking-wider ${
+                    kdsFullscreen
+                      ? "border-ink bg-ink text-white"
+                      : "border-line bg-white text-ink-2 hover:bg-surface-2 hover:text-ink"
+                  }`}
+                >
+                  {kdsFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+                  <span className="hidden xl:inline">{kdsFullscreen ? "Salir Pase" : "Modo Pase"}</span>
+                </button>
+              )}
               {isSunday && profile.role !== "admin" && (
                 <button
                   type="button"
