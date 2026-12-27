@@ -3,6 +3,8 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   Check,
   ChevronDown,
   ChevronRight,
@@ -142,6 +144,8 @@ export function MenuAlergiasView({
   );
   const keywordInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const pendingFocusAllergyId = useRef<string | null>(null);
+  const dishInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const pendingFocusDishId = useRef<string | null>(null);
 
   useEffect(() => {
     if (menuDirty) return;
@@ -178,6 +182,17 @@ export function MenuAlergiasView({
       inputEl.focus();
     }
   }, [draftAllergies]);
+
+  useEffect(() => {
+    const focusId = pendingFocusDishId.current;
+    if (!focusId) return;
+    const inputEl = dishInputRefs.current[focusId];
+    if (inputEl) {
+      pendingFocusDishId.current = null;
+      inputEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      inputEl.focus();
+    }
+  }, [draftMenu]);
 
   // Estado Menú Evento
   const [eventDate, setEventDate] = useState(fecha);
@@ -300,6 +315,8 @@ export function MenuAlergiasView({
   }
 
   function addMenuItem() {
+    const newId = crypto.randomUUID();
+    pendingFocusDishId.current = newId;
     const nextOrden =
       draftMenu.length > 0
         ? Math.max(...draftMenu.map((m) => Number(m.orden) || 0)) + 1
@@ -312,7 +329,7 @@ export function MenuAlergiasView({
     editDraftMenu((prev) => [
       ...prev,
       {
-        id: crypto.randomUUID(),
+        id: newId,
         orden: nextOrden,
         seccion: inheritedSection,
         platillo: "",
@@ -321,6 +338,43 @@ export function MenuAlergiasView({
         activo: true,
       },
     ]);
+  }
+
+  function insertMenuItemAfter(index: number) {
+    const newId = crypto.randomUUID();
+    pendingFocusDishId.current = newId;
+    setMenuDirty(true);
+    setMenuSavedCount(null);
+    setMenuBanner(null);
+    editDraftMenu((prev) => {
+      const target = prev[index];
+      const inheritedSection = target?.seccion?.trim() || "Degustaci\u00f3n";
+      const next = [...prev];
+      next.splice(index + 1, 0, {
+        id: newId,
+        orden: index + 2,
+        seccion: inheritedSection,
+        platillo: "",
+        alergenos: "",
+        descripcion: "",
+        activo: true,
+      });
+      return next.map((m, idx) => ({ ...m, orden: idx + 1 }));
+    });
+  }
+
+  function moveMenuItem(index: number, delta: -1 | 1) {
+    const targetIdx = index + delta;
+    if (targetIdx < 0 || targetIdx >= draftMenu.length) return;
+    setMenuDirty(true);
+    setMenuSavedCount(null);
+    setMenuBanner(null);
+    editDraftMenu((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(index, 1);
+      next.splice(targetIdx, 0, moved);
+      return next.map((m, idx) => ({ ...m, orden: idx + 1 }));
+    });
   }
 
   function addAllergyTemplate() {
@@ -1618,11 +1672,11 @@ export function MenuAlergiasView({
                     Alérgenos / Ingredientes clave
                   </th>
                   <th className="py-3 px-3 w-16 text-center">Activo</th>
-                  <th className="py-3 px-3 w-10"></th>
+                  <th className="py-3 px-3 w-28 text-right">Acciones</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E7E5DE]">
-                {draftMenu.map((item) => {
+                {draftMenu.map((item, rowIndex) => {
                   const hasSubrecipe = Boolean(item.descripcion && item.descripcion.trim().length > 0);
                   const isDescOpen = Boolean(expandedMenuDesc[item.id]);
 
@@ -1678,6 +1732,9 @@ export function MenuAlergiasView({
                         <td className="p-2">
                           <div className="flex items-center gap-1.5">
                             <input
+                              ref={(el) => {
+                                dishInputRefs.current[item.id] = el;
+                              }}
                               type="text"
                               value={item.platillo}
                               onChange={(e) =>
@@ -1755,13 +1812,46 @@ export function MenuAlergiasView({
                           />
                         </td>
                         <td className="p-2 text-right">
-                          <button
-                            type="button"
-                            onClick={() => void handleDeleteMenuItem(item.id)}
-                            className="p-1.5 rounded-lg text-[#71717A] hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          <div className="inline-flex items-center justify-end gap-0.5">
+                            <button
+                              type="button"
+                              onClick={() => insertMenuItemAfter(rowIndex)}
+                              title="Insertar platillo justo debajo"
+                              aria-label={`Insertar platillo debajo de ${item.platillo || `tiempo ${item.orden}`}`}
+                              className="p-1.5 rounded-lg text-ink-2 hover:text-ink hover:bg-track transition-colors cursor-pointer"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={rowIndex === 0}
+                              onClick={() => moveMenuItem(rowIndex, -1)}
+                              title="Subir un lugar"
+                              aria-label="Subir platillo"
+                              className="p-1.5 rounded-lg text-muted hover:text-ink hover:bg-track disabled:opacity-25 transition-colors cursor-pointer"
+                            >
+                              <ArrowUp className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={rowIndex === draftMenu.length - 1}
+                              onClick={() => moveMenuItem(rowIndex, 1)}
+                              title="Bajar un lugar"
+                              aria-label="Bajar platillo"
+                              className="p-1.5 rounded-lg text-muted hover:text-ink hover:bg-track disabled:opacity-25 transition-colors cursor-pointer"
+                            >
+                              <ArrowDown className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteMenuItem(item.id)}
+                              title="Eliminar tiempo"
+                              aria-label="Eliminar tiempo"
+                              className="p-1.5 rounded-lg text-muted hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
                         </td>
                       </tr>
 
