@@ -154,7 +154,7 @@ export function ComandasDiaView({
   const [expandedAccordion, setExpandedAccordion] = useState<
     Record<string, boolean>
   >({});
-  const [showKpis, setShowKpis] = useState(true);
+  const [showKpis, setShowKpis] = useState(false);
   const [collapsedWaves, setCollapsedWaves] = useState<Record<string, boolean>>(
     {}
   );
@@ -921,46 +921,50 @@ export function ComandasDiaView({
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
-        <div className="flex flex-wrap items-center gap-2">
-          <p className="label-mono font-semibold">Pulso Operativo del Turno</p>
-          {!showKpis && (
-            <span className="inline-flex flex-wrap items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1 font-mono text-[11px] text-ink tabular-nums shadow-2xs">
-              <strong className="font-semibold">{totalPaxSelected} PAX</strong>
-              <span className="text-muted">·</span>
-              <span>{comandas.length} mesas</span>
-              <span className="text-muted">·</span>
-              <span className={bentoStats.allergyTables > 0 ? "font-semibold text-rose-800" : "text-muted"}>
-                {bentoStats.allergyTables} alergias
+    <div className="space-y-5">
+      {/* Franja ejecutiva minimalista (1 sola línea por defecto; detalle desplegable) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3.5 print:hidden">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm">
+          <span className="font-mono font-semibold tabular-nums text-ink">
+            {totalPaxSelected} <span className="text-xs font-normal text-muted">PAX</span>
+          </span>
+          <span className="text-line">·</span>
+          <span className="font-mono tabular-nums text-ink-2">
+            {comandas.length} mesas
+          </span>
+          <span className="text-line">·</span>
+          <span className={`font-mono text-xs tabular-nums ${bentoStats.allergyTables > 0 ? "font-semibold text-rose-800" : "text-muted"}`}>
+            {bentoStats.allergyTables} alergias
+          </span>
+          {bentoStats.celebrationTables > 0 && (
+            <>
+              <span className="text-line">·</span>
+              <span className="font-mono text-xs font-semibold tabular-nums text-amber-900">
+                {bentoStats.celebrationTables} celebraciones
               </span>
-              {bentoStats.celebrationTables > 0 && (
-                <>
-                  <span className="text-muted">·</span>
-                  <span className="font-semibold text-amber-900">
-                    {bentoStats.celebrationTables} celebraciones
-                  </span>
-                </>
-              )}
-            </span>
+            </>
+          )}
+          <span className="hidden sm:inline text-line">·</span>
+          <span className="hidden sm:inline text-xs text-muted">
+            {activeEventMenu && useEventMenu ? activeEventMenu.event_name : "Degustación Le Chique"}
+          </span>
+          {activeEventMenu && (
+            <button
+              type="button"
+              onClick={onToggleEventMenu}
+              className="transition-studio rounded-md bg-ink px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#27272A] cursor-pointer"
+            >
+              {useEventMenu ? "Usar Menú Base" : "Usar Menú Evento"}
+            </button>
           )}
         </div>
         <button
           type="button"
           onClick={() => setShowKpis((prev) => !prev)}
-          className="transition-studio rounded-full border border-line bg-white px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider text-ink-2 hover:bg-surface-2 hover:text-ink inline-flex items-center gap-1 cursor-pointer"
+          className="transition-studio text-xs font-medium text-muted hover:text-ink inline-flex items-center gap-1 cursor-pointer"
         >
-          {showKpis ? (
-            <>
-              <span>Ocultar resumen</span>
-              <ChevronUp className="h-3 w-3" />
-            </>
-          ) : (
-            <>
-              <span>Mostrar resumen</span>
-              <ChevronDown className="h-3 w-3" />
-            </>
-          )}
+          <span>{showKpis ? "Ocultar detalle" : "Ver detalle"}</span>
+          {showKpis ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
         </button>
       </div>
 
@@ -1083,24 +1087,25 @@ export function ComandasDiaView({
         </div>
       )}
 
-      <div className="sticky top-0 z-20 bg-[#F6F5F0]/95 backdrop-blur-md py-2.5 border-b border-line flex flex-wrap items-center justify-between gap-2.5 print:hidden">
-        <div className="flex flex-wrap items-center gap-2">
+      {/* Una sola fila limpia de búsqueda, filtros y vista */}
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
+        <div className="flex flex-wrap items-center gap-3">
           <div className="relative">
-            <Search className="h-3.5 w-3.5 absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
+            <Search className="h-3.5 w-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar huésped, mesa o alergia..."
-              className="transition-studio w-64 min-h-10 rounded-full bg-white border border-line pl-9 pr-4 py-1.5 text-xs text-ink placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-ink/15 focus:border-ink"
+              className="transition-studio w-64 h-9 rounded-lg bg-white border border-line pl-9 pr-3 text-xs text-ink placeholder:text-muted focus:outline-none focus:border-ink"
             />
           </div>
 
-          <div className="flex flex-wrap items-center rounded-full bg-track p-1 border border-line gap-0.5">
+          <div className="flex flex-wrap items-center gap-1">
             {(
               [
                 { key: "todas", label: "Todas", count: filterCounts.todas },
-                { key: "alergias", label: "Con Alergias", count: filterCounts.alergias },
+                { key: "alergias", label: "Alergias", count: filterCounts.alergias },
                 { key: "celebraciones", label: "Celebraciones", count: filterCounts.celebraciones },
                 { key: "pendientes", label: "Pendientes", count: filterCounts.pendientes },
               ] as const
@@ -1109,18 +1114,16 @@ export function ComandasDiaView({
                 key={f.key}
                 type="button"
                 onClick={() => setFilterTab(f.key)}
-                className={`transition-studio min-h-8 rounded-full px-3 py-1 font-mono text-[10px] uppercase tracking-wider cursor-pointer inline-flex items-center gap-1.5 ${
+                className={`transition-studio h-8 rounded-lg px-2.5 text-xs font-medium cursor-pointer inline-flex items-center gap-1.5 ${
                   filterTab === f.key
-                    ? "bg-ink text-white font-semibold shadow-2xs"
-                    : "text-ink-2 hover:text-ink"
+                    ? "bg-ink text-white"
+                    : "text-ink-2 hover:bg-white hover:text-ink"
                 }`}
               >
                 <span>{f.label}</span>
                 <span
-                  className={`tabular-nums rounded-full px-1.5 py-0.2 text-[9px] ${
-                    filterTab === f.key
-                      ? "bg-white/20 text-white"
-                      : "bg-white text-muted"
+                  className={`font-mono text-[10px] tabular-nums ${
+                    filterTab === f.key ? "text-white/75" : "text-muted"
                   }`}
                 >
                   {f.count}
@@ -1128,45 +1131,47 @@ export function ComandasDiaView({
               </button>
             ))}
           </div>
+        </div>
 
+        <div className="flex items-center gap-2">
           {fullAccess && comandas.length > 0 && (
             <button
               type="button"
               disabled={recalculating}
               onClick={() => void handleRecalculate()}
-              className="transition-studio min-h-10 rounded-full border border-line bg-white px-3.5 py-1.5 font-mono text-[10px] uppercase tracking-wider text-ink hover:bg-surface-2 disabled:opacity-40 flex items-center gap-1.5 cursor-pointer"
+              className="transition-studio h-8 rounded-lg border border-line bg-white px-3 text-xs font-medium text-ink-2 hover:text-ink hover:border-ink/30 disabled:opacity-40 inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <Sparkles className="h-3 w-3 text-accent" />
-              <span>{recalculating ? "Re-analizando..." : "Re-analizar IA"}</span>
+              <Sparkles className="h-3.5 w-3.5 text-accent" />
+              <span>{recalculating ? "Analizando..." : "Re-analizar IA"}</span>
             </button>
           )}
-        </div>
 
-        <div className="flex items-center rounded-full bg-track p-1 border border-line">
-          <button
-            type="button"
-            onClick={() => setViewMode("cards")}
-            className={`transition-studio min-h-8 rounded-full px-3 py-1 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer ${
-              viewMode === "cards"
-                ? "bg-ink text-white font-semibold shadow-2xs"
-                : "text-ink-2 hover:text-ink"
-            }`}
-          >
-            <LayoutGrid className="h-3 w-3" />
-            <span>Tarjetas</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode("table")}
-            className={`transition-studio min-h-8 rounded-full px-3 py-1 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer ${
-              viewMode === "table"
-                ? "bg-ink text-white font-semibold shadow-2xs"
-                : "text-ink-2 hover:text-ink"
-            }`}
-          >
-            <List className="h-3 w-3" />
-            <span>Tabla</span>
-          </button>
+          <div className="flex items-center rounded-lg border border-line bg-white p-0.5">
+            <button
+              type="button"
+              onClick={() => setViewMode("cards")}
+              className={`transition-studio h-7 rounded-md px-2.5 text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
+                viewMode === "cards"
+                  ? "bg-ink text-white"
+                  : "text-muted hover:text-ink"
+              }`}
+            >
+              <LayoutGrid className="h-3.5 w-3.5" />
+              <span>Tarjetas</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("table")}
+              className={`transition-studio h-7 rounded-md px-2.5 text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
+                viewMode === "table"
+                  ? "bg-ink text-white"
+                  : "text-muted hover:text-ink"
+              }`}
+            >
+              <List className="h-3.5 w-3.5" />
+              <span>Tabla</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1324,7 +1329,7 @@ export function ComandasDiaView({
                               : "hover:border-ink/20"
                           }`}
                         >
-                          {/* Cabecera de tarjeta en 3 columnas visuales limpias */}
+                          {/* Cabecera ultra-limpia: Mesa·Hora·PAX | Huésped | Solo señales importantes */}
                           <button
                             type="button"
                             onClick={() => {
@@ -1334,56 +1339,50 @@ export function ComandasDiaView({
                               }));
                               onSelectComanda?.(isExpanded ? null : c.id);
                             }}
-                            className="transition-studio w-full min-h-[58px] px-4 py-2.5 grid grid-cols-1 md:grid-cols-[188px_minmax(0,1fr)_auto] items-center gap-2.5 text-left cursor-pointer hover:bg-surface-2/80"
+                            className="transition-studio w-full px-5 py-3.5 grid grid-cols-1 md:grid-cols-[170px_minmax(0,1fr)_auto] items-center gap-3 text-left cursor-pointer hover:bg-surface-2/60"
                           >
-                            {/* Columna 1: Mesa destacada + Hora + PAX */}
-                            <div className="flex items-center gap-2 shrink-0">
-                              <span className="rounded-xl bg-ink text-white px-2.5 py-1 font-mono text-xs font-bold tabular-nums">
-                                Mesa {c.mesa || "S/M"}
+                            {/* Columna 1: Mesa limpia + Hora + PAX sin ruido de cajas */}
+                            <div className="flex items-baseline gap-2.5 shrink-0 font-mono tabular-nums">
+                              <span className="text-sm font-bold text-ink">
+                                M{c.mesa || "—"}
                               </span>
-                              <span className="rounded-full bg-surface-2 border border-line px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-ink">
+                              <span className="text-xs text-muted">
                                 {c.hora || "20:00"}
                               </span>
-                              <span className="rounded-full bg-track px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-ink">
+                              <span className="text-xs font-medium text-ink-2">
                                 {c.pax} PAX
                               </span>
                             </div>
 
-                            {/* Columna 2: Nombre del Huésped + Subtítulo limpio */}
+                            {/* Columna 2: Nombre del Huésped protagonista + subtítulo sutil */}
                             <div className="min-w-0">
-                              <p className="text-sm font-semibold text-ink truncate">
+                              <p className="text-[15px] font-semibold tracking-tight text-ink truncate">
                                 {c.huesped}
                               </p>
-                              <p className="font-mono text-[10px] uppercase tracking-wider text-muted truncate">
+                              <p className="mt-0.5 text-xs text-muted truncate">
                                 {subtitleParts.join(" · ")}
                               </p>
                             </div>
 
-                            {/* Columna 3: Chips semánticos concisos + Chevron */}
-                            <div className="flex flex-wrap items-center gap-1.5 shrink-0 md:justify-end">
+                            {/* Columna 3: Solo lo importante lleva color */}
+                            <div className="flex flex-wrap items-center gap-2 shrink-0 md:justify-end">
                               {allergyText && (
-                                <span className="rounded-full chip-allergy px-2.5 py-0.5 font-mono text-[10px] font-semibold inline-flex items-center gap-1 max-w-[220px] truncate">
-                                  <AlertTriangle className="h-3 w-3 shrink-0" />
+                                <span className="rounded-md chip-allergy px-2.5 py-1 text-xs font-medium inline-flex items-center gap-1.5 max-w-[240px] truncate">
+                                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                                   <span className="truncate">{allergyText}</span>
                                 </span>
                               )}
                               {celeb && (
-                                <span className="rounded-full chip-vip px-2.5 py-0.5 font-mono text-[10px] font-semibold inline-flex items-center gap-1 max-w-[180px] truncate">
-                                  <Sparkles className="h-3 w-3 shrink-0" />
+                                <span className="rounded-md chip-vip px-2.5 py-1 text-xs font-medium inline-flex items-center gap-1.5 max-w-[180px] truncate">
+                                  <Sparkles className="h-3.5 w-3.5 shrink-0" />
                                   <span className="truncate">{celeb}</span>
                                 </span>
                               )}
-                              <span
-                                className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
-                                  activeMods.length > 0
-                                    ? "chip-ready"
-                                    : "bg-surface-2 border border-line text-muted"
-                                }`}
-                              >
-                                {activeMods.length > 0
-                                  ? `${activeMods.length} cambios`
-                                  : "Estándar"}
-                              </span>
+                              {activeMods.length > 0 && (
+                                <span className="rounded-md chip-ready px-2.5 py-1 font-mono text-[11px] font-semibold tabular-nums">
+                                  {activeMods.length} cambios
+                                </span>
+                              )}
                               <ChevronDown
                                 className={`h-4 w-4 text-muted transition-transform duration-200 ${
                                   isExpanded ? "rotate-180 text-ink" : ""
@@ -1392,10 +1391,12 @@ export function ComandasDiaView({
                             </div>
                           </button>
 
-                          {/* Línea compacta única para cronómetro y avance en vivo */}
-                          <div className="border-t border-line/60 bg-surface-2/60 px-4 py-1.5 flex flex-wrap items-center justify-between gap-2">
+                          {/* Cronómetro discreto; barra completa de tiempos solo al expandir para evitar saturación */}
+                          <div className="border-t border-line/50 px-5 py-2 flex flex-wrap items-center justify-between gap-2 bg-white">
                             <TableTimerControls reservationId={c.id} readOnly={!fullAccess} />
-                            <MenuProgress reservationId={c.id} menuItems={activeMenu} readOnly={!fullAccess} />
+                            {isExpanded && (
+                              <MenuProgress reservationId={c.id} menuItems={activeMenu} readOnly={!fullAccess} />
+                            )}
                           </div>
 
                           {isExpanded && (

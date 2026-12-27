@@ -364,7 +364,6 @@ export function ComandasWorkspace({
   const [selectedComandaId, setSelectedComandaId] = useState<string | null>(
     null
   );
-  const [showPrintMenu, setShowPrintMenu] = useState(false);
   const [kdsFullscreen, setKdsFullscreen] = useState(false);
   const [printActionTrigger, setPrintActionTrigger] = useState<{
     type: "turno3" | "blank3" | "briefing";
@@ -1937,8 +1936,8 @@ export function ComandasWorkspace({
         onOpenSunday={isSunday ? () => setDismissedSundayDate(null) : undefined}
       />}
 
-      {/* Vista Escritorio (>= 768px) Sticky App Shell */}
-      {!mobileViewport && <div className="hidden md:flex h-dvh w-full overflow-hidden bg-[#F6F5F0] text-[#18181B] print:block print:h-auto print:w-auto print:overflow-visible print:bg-white">
+      {/* Vista Escritorio (>= 768px) App Shell Ultra-Limpio (1 sola barra superior) */}
+      {!mobileViewport && <div className="hidden md:flex h-dvh w-full overflow-hidden bg-background text-ink print:block print:h-auto print:w-auto print:overflow-visible print:bg-white">
         {!kdsFullscreen && (
           <NavigationSidebar
             items={navItems.filter((item) => moduleAccess[item.id] !== "none")}
@@ -1952,24 +1951,23 @@ export function ComandasWorkspace({
           />
         )}
 
-        {/* Contenedor derecho fijo */}
+        {/* Contenedor derecho */}
         <div className="flex-1 flex flex-col h-dvh overflow-hidden min-w-0 print:h-auto print:overflow-visible">
-          <header className="shrink-0 z-30 border-b border-line bg-white px-5 py-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 print:hidden">
-            {/* Izquierda: sección activa + navegación contextual de Fecha / Turno */}
-            <div className="flex min-w-0 flex-wrap items-center gap-3">
-              <div className="min-w-0 pr-1">
-                <p className="label-mono leading-none">Le Chique Studio</p>
-                <h1 className="mt-1 truncate text-sm font-semibold tracking-tight text-ink">
-                  {navItems.find((item) => item.id === effectiveActiveSection)?.label ?? "Operación"}
-                </h1>
-              </div>
+          <header className="shrink-0 z-30 h-14 border-b border-line bg-white/90 backdrop-blur-md px-5 lg:px-7 flex items-center justify-between gap-4 print:hidden">
+            {/* Izquierda: Título limpio + Fecha + Turno minimalista */}
+            <div className="flex min-w-0 items-center gap-4">
+              <h1 className="truncate text-[15px] font-semibold tracking-tight text-ink">
+                {navItems.find((item) => item.id === effectiveActiveSection)?.label ?? "Operación"}
+              </h1>
 
-              <div className="flex items-center gap-0.5 rounded-full border border-line bg-surface-2 px-1.5 py-1">
+              <span className="h-4 w-px bg-line shrink-0" />
+
+              <div className="flex items-center gap-0.5 text-ink">
                 <button
                   type="button"
                   onClick={() => handleFechaChange(addDays(fecha, -1))}
                   disabled={restrictedPax && fecha <= initialDate}
-                  className="transition-studio flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-ink-2 hover:bg-white hover:text-ink disabled:opacity-30"
+                  className="transition-studio flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-ink disabled:opacity-30"
                   aria-label="Día anterior"
                 >
                   <ChevronLeft className="h-4 w-4" />
@@ -1983,101 +1981,182 @@ export function ComandasWorkspace({
                 <button
                   type="button"
                   onClick={() => handleFechaChange(addDays(fecha, 1))}
-                  className="transition-studio flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-ink-2 hover:bg-white hover:text-ink"
+                  className="transition-studio flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-ink"
                   aria-label="Día siguiente"
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>
               </div>
 
-              {/* El turno solo aplica a Comandas, Postres y Caja; Cierre, Histórico, Pedidos y Menú son por día. */}
               {(effectiveActiveSection === "comandas" ||
                 effectiveActiveSection === "postres" ||
                 effectiveActiveSection === "caja") && (
-                <div className="flex items-center gap-2">
-                  <div
-                    role="group"
-                    aria-label="Turno"
-                    className="flex items-center rounded-full border border-line bg-track p-1"
-                  >
+                <>
+                  <span className="hidden lg:block h-4 w-px bg-line shrink-0" />
+                  <div className="flex items-center gap-1" role="group" aria-label="Turno">
                     {(["todos", ...TURNOS] as Array<Turno | "todos">).map((t) => (
                       <button
                         key={t}
                         type="button"
                         aria-pressed={turno === t}
                         onClick={() => handleTurnoChange(t)}
-                        className={`transition-studio min-h-8 cursor-pointer rounded-full px-3 py-1 font-mono text-[10px] uppercase tracking-wider ${
+                        className={`transition-studio h-8 cursor-pointer rounded-lg px-2.5 text-xs font-medium ${
                           turno === t
-                            ? "bg-ink font-semibold text-white shadow-xs"
-                            : "text-ink-2 hover:text-ink"
+                            ? "bg-ink text-white"
+                            : "text-muted hover:bg-surface-2 hover:text-ink"
                         }`}
                       >
                         {t === "todos" ? "Todos" : t === "evento_privado" ? "Evento" : TURNO_LABELS[t]}
                       </button>
                     ))}
+                    {effectiveActiveSection === "caja" && turno === "todos" && (
+                      <span className="ml-1 hidden xl:inline text-[11px] text-muted">
+                        (Cena)
+                      </span>
+                    )}
                   </div>
-                  {effectiveActiveSection === "caja" && turno === "todos" && (
-                    <span className="label-mono normal-case tracking-normal">
-                      Caja opera sobre Cena
-                    </span>
-                  )}
-                </div>
+                </>
               )}
             </div>
 
-            {/* Derecha: utilidades globales compactas */}
-            <div className="flex flex-wrap items-center gap-2">
+            {/* Derecha: 1 CTA primario en Comandas + Menú Acciones + Utilidades limpias */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {effectiveActiveSection === "comandas" && moduleAccess.comandas !== "none" && (
+                <>
+                  {fullAccess && (
+                    <button
+                      type="button"
+                      disabled={pdfDirectStage !== "idle"}
+                      onClick={() => openTablePdfInputRef.current?.click()}
+                      className="transition-studio flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-accent-bright px-3.5 text-xs font-semibold text-white hover:bg-[#BE123C] disabled:opacity-65"
+                    >
+                      {pdfDirectStage !== "idle" ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <FileUp className="h-3.5 w-3.5" />
+                      )}
+                      <span>
+                        {pdfDirectStage === "analyzing"
+                          ? "Analizando..."
+                          : pdfDirectStage === "saving"
+                            ? "Guardando..."
+                            : "Subir PDF"}
+                      </span>
+                    </button>
+                  )}
+
+                  {(fullAccess || !restrictedPax || canDeleteComanda(profile.role)) && (
+                    <ActionMenu
+                      label="Acciones de comandas"
+                      trigger={
+                        <span className="inline-flex items-center gap-1 text-xs font-medium text-ink px-0.5">
+                          <span>Acciones</span>
+                          <ChevronDown className="h-3.5 w-3.5 text-muted" />
+                        </span>
+                      }
+                      items={[
+                        ...(fullAccess
+                          ? [{
+                              id: "new-res",
+                              label: "Nueva reserva manual",
+                              icon: <Plus className="h-3.5 w-3.5" />,
+                              onSelect: () => setShowNewModal(true),
+                            }]
+                          : []),
+                        ...(!restrictedPax
+                          ? [
+                              {
+                                id: "print-turno3",
+                                label: "Imprimir Comandas 3× Hoja",
+                                icon: <Printer className="h-3.5 w-3.5" />,
+                                onSelect: () => {
+                                  setActiveSection("comandas");
+                                  setPrintActionTrigger({ type: "turno3", nonce: Date.now() });
+                                },
+                              },
+                              {
+                                id: "print-blank3",
+                                label: "3 Comandas en Blanco PDF",
+                                icon: <Printer className="h-3.5 w-3.5" />,
+                                onSelect: () => {
+                                  setActiveSection("comandas");
+                                  setPrintActionTrigger({ type: "blank3", nonce: Date.now() });
+                                },
+                              },
+                              {
+                                id: "print-briefing",
+                                label: "Hoja de Pre-Briefing",
+                                icon: <Printer className="h-3.5 w-3.5" />,
+                                onSelect: () => {
+                                  setActiveSection("comandas");
+                                  setPrintActionTrigger({ type: "briefing", nonce: Date.now() });
+                                },
+                              },
+                            ]
+                          : []),
+                        ...(canDeleteComanda(profile.role)
+                          ? [{
+                              id: "clear-shift",
+                              label: "Limpiar turno del día",
+                              icon: <Trash2 className="h-3.5 w-3.5" />,
+                              danger: true,
+                              onSelect: () => {
+                                if (
+                                  window.confirm(
+                                    `¿Limpiar todas las comandas del ${formatSpanishDate(fecha)}? Esta acción no se puede deshacer.`
+                                  )
+                                ) {
+                                  void handleClearAll();
+                                }
+                              },
+                            }]
+                          : []),
+                      ]}
+                    />
+                  )}
+                  <span className="mx-1 h-4 w-px bg-line" />
+                </>
+              )}
+
               {(effectiveActiveSection === "comandas" || effectiveActiveSection === "postres") && (
                 <button
                   type="button"
                   onClick={() => setKdsFullscreen((prev) => !prev)}
-                  title={kdsFullscreen ? "Mostrar barra lateral" : "Modo Pase: ocultar barra lateral para más espacio"}
+                  title={kdsFullscreen ? "Mostrar barra lateral" : "Modo Pase (pantalla completa)"}
+                  aria-label="Modo Pase"
                   aria-pressed={kdsFullscreen}
-                  className={`transition-studio flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border px-3 font-mono text-[10px] font-semibold uppercase tracking-wider ${
+                  className={`transition-studio flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg ${
                     kdsFullscreen
-                      ? "border-ink bg-ink text-white"
-                      : "border-line bg-white text-ink-2 hover:bg-surface-2 hover:text-ink"
+                      ? "bg-ink text-white"
+                      : "text-muted hover:bg-surface-2 hover:text-ink"
                   }`}
                 >
-                  {kdsFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-                  <span className="hidden xl:inline">{kdsFullscreen ? "Salir Pase" : "Modo Pase"}</span>
+                  {kdsFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
                 </button>
               )}
-              {isSunday && profile.role !== "admin" && (
-                <button
-                  type="button"
-                  onClick={() => setDismissedSundayDate(null)}
-                  className="transition-studio min-h-10 cursor-pointer rounded-full border border-accent-bright/30 px-3 text-xs font-semibold text-accent-bright hover:bg-rose-50 touch-manipulation"
-                >
-                  🎲 Modo Domingo
-                </button>
-              )}
+
               <button
                 type="button"
                 onClick={() => void syncWorkspaceNow(true)}
                 disabled={manualSyncing}
-                title="Sincronizar turno y pantalla ahora"
+                title="Sincronizar ahora"
                 aria-label="Sincronizar ahora"
-                className="transition-studio flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-line bg-white px-3 font-mono text-[11px] font-medium uppercase tracking-wider text-ink-2 hover:bg-surface-2 disabled:opacity-60"
+                className="transition-studio flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-ink disabled:opacity-50"
               >
-                <RefreshCw className={`h-3.5 w-3.5 ${manualSyncing ? "animate-spin text-accent-bright" : ""}`} />
-                <span className="hidden xl:inline">{manualSyncing ? "Sincronizando" : "Actualizar"}</span>
+                <RefreshCw className={`h-4 w-4 ${manualSyncing ? "animate-spin text-accent-bright" : ""}`} />
               </button>
+
               <button
                 type="button"
                 onClick={() => setChatOpen(true)}
-                title="Abrir chat en vivo con usuarios activos"
+                title={`Chat en vivo (${Math.max(1, presenceUsers.length)} activos)`}
                 aria-label="Abrir chat de servicio"
-                className="transition-studio relative flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-line bg-white px-3.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-ink hover:bg-surface-2"
+                className="transition-studio relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-ink"
               >
-                <MessageSquare className="h-3.5 w-3.5 text-ink-2" />
-                <span className="hidden lg:inline">Chat</span>
-                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-1.5 text-[9px] font-bold text-emerald-900">
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-600" />
-                  {Math.max(1, presenceUsers.length)}
-                </span>
+                <MessageSquare className="h-4 w-4" />
+                <span className="absolute right-1.5 bottom-1.5 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-white" />
                 {chatUnreadCount > 0 && (
-                  <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent-bright px-1 font-mono text-[9px] font-bold text-white shadow-xs">
+                  <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent-bright px-1 font-mono text-[9px] font-bold text-white">
                     {chatUnreadCount > 9 ? "9+" : chatUnreadCount}
                   </span>
                 )}
@@ -2097,9 +2176,20 @@ export function ComandasWorkspace({
                 <button
                   type="button"
                   onClick={() => { setAssistantVisible(true); setAssistantOpen(true); }}
-                  className="transition-studio min-h-10 cursor-pointer rounded-full border border-line bg-white px-4 text-xs font-semibold text-ink-2 hover:bg-surface-2 touch-manipulation"
+                  className="transition-studio h-9 cursor-pointer rounded-lg px-2.5 text-xs font-medium text-muted hover:bg-surface-2 hover:text-ink"
                 >
                   Bot
+                </button>
+              )}
+
+              {isSunday && profile.role !== "admin" && (
+                <button
+                  type="button"
+                  onClick={() => setDismissedSundayDate(null)}
+                  title="Modo Domingo"
+                  className="transition-studio h-9 cursor-pointer rounded-lg px-2.5 text-xs font-medium text-accent-bright hover:bg-rose-50"
+                >
+                  🎲
                 </button>
               )}
 
@@ -2131,111 +2221,9 @@ export function ComandasWorkspace({
             </div>
           </header>
 
-          {/* Barra de herramientas contextual: solo en Pase & Comandas */}
-          {effectiveActiveSection === "comandas" && moduleAccess.comandas !== "none" && (fullAccess || !restrictedPax || canDeleteComanda(profile.role)) && (
-            <div className="shrink-0 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface-2 px-5 py-2 print:hidden">
-              <p className="label-mono">Herramientas de comandas</p>
-              <div className="flex flex-wrap items-center gap-2">
-                {fullAccess && (
-                  <>
-                    <button
-                      type="button"
-                      disabled={pdfDirectStage !== "idle"}
-                      onClick={() => openTablePdfInputRef.current?.click()}
-                      className="transition-studio flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full bg-accent-bright px-4 font-mono text-[11px] font-semibold uppercase tracking-wider text-white shadow-card hover:bg-[#BE123C] disabled:opacity-65"
-                    >
-                      {pdfDirectStage !== "idle" ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <FileUp className="h-3.5 w-3.5" />
-                      )}
-                      <span>
-                        {pdfDirectStage === "analyzing"
-                          ? "Analizando PDF..."
-                          : pdfDirectStage === "saving"
-                            ? "Guardando turno..."
-                            : "+ Subir OpenTable PDF"}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowNewModal(true)}
-                      className="transition-studio flex min-h-10 cursor-pointer items-center gap-1 rounded-full border border-line bg-white px-4 font-mono text-[11px] font-medium uppercase tracking-wider text-ink hover:bg-surface-2"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      <span>Reserva</span>
-                    </button>
-                  </>
-                )}
-
-                {!restrictedPax && (
-                  <div className="relative">
-                    <button
-                      type="button"
-                      aria-haspopup="menu"
-                      aria-expanded={showPrintMenu}
-                      onClick={() => setShowPrintMenu((prev) => !prev)}
-                      className="transition-studio flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-line bg-white px-4 font-mono text-[11px] font-medium uppercase tracking-wider text-ink hover:bg-surface-2"
-                    >
-                      <Printer className="h-3.5 w-3.5 text-ink-2" />
-                      <span>Imprimir</span>
-                      <ChevronDown className="h-3 w-3" />
-                    </button>
-
-                    {showPrintMenu && (
-                      <div role="menu" className="absolute right-0 top-full z-40 mt-2 w-60 space-y-0.5 rounded-2xl border border-line bg-white p-1.5 shadow-card">
-                        {([
-                          ["turno3", "Imprimir Comandas 3x Hoja"],
-                          ["blank3", "3 en Blanco PDF"],
-                          ["briefing", "Hoja de Pre-Briefing"],
-                        ] as const).map(([type, label]) => (
-                          <button
-                            key={type}
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setShowPrintMenu(false);
-                              setActiveSection("comandas");
-                              setPrintActionTrigger({ type, nonce: Date.now() });
-                            }}
-                            className="transition-studio min-h-10 w-full cursor-pointer rounded-xl px-3 py-2 text-left text-xs font-medium text-ink hover:bg-surface-2"
-                          >
-                            {label}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {canDeleteComanda(profile.role) && (
-                  <ActionMenu
-                    label="Más acciones de comandas"
-                    items={[
-                      {
-                        id: "clear-shift",
-                        label: "Limpiar turno del día",
-                        icon: <Trash2 className="h-3.5 w-3.5" />,
-                        danger: true,
-                        onSelect: () => {
-                          if (
-                            window.confirm(
-                              `¿Limpiar todas las comandas del ${formatSpanishDate(fecha)}? Esta acción no se puede deshacer.`
-                            )
-                          ) {
-                            void handleClearAll();
-                          }
-                        },
-                      },
-                    ]}
-                  />
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Área de contenido con scroll exclusivo */}
-          <main className="flex-1 min-w-0 overflow-y-auto p-4 flex flex-col gap-3.5 print:overflow-visible print:p-0">
+          {/* Área de contenido espaciosa con scroll exclusivo */}
+          <main className="flex-1 min-w-0 overflow-y-auto px-5 lg:px-8 py-5 print:overflow-visible print:p-0">
+            <div className="mx-auto w-full max-w-[1440px] flex flex-col gap-5 print:max-w-none print:gap-0">
             {feedback && (
               <div
                 className={`rounded-2xl px-4 py-3 border flex items-center justify-between text-xs print:hidden ${
@@ -2316,7 +2304,7 @@ export function ComandasWorkspace({
 
             {moduleAccess.caja !== "none" && effectiveActiveSection === "caja" && (
               <fieldset disabled={moduleAccess.caja !== "edit"} className="min-w-0 border-0 p-0">
-              <div className="rounded-3xl bg-white border border-[#E7E5DE] p-4 shadow-[0_2px_12px_rgba(20,20,20,0.04)] print:border-0 print:p-0 print:shadow-none">
+              <div className="min-w-0">
                 <ReporteCajaView
                   profile={profile}
                   canEditModule={moduleAccess.caja === "edit"}
@@ -2333,7 +2321,7 @@ export function ComandasWorkspace({
 
             {moduleAccess.cierre !== "none" && effectiveActiveSection === "cierre" && (
               <fieldset disabled={moduleAccess.cierre !== "edit"} className="min-w-0 border-0 p-0">
-              <div className="rounded-3xl bg-white border border-[#E7E5DE] p-4 shadow-[0_2px_12px_rgba(20,20,20,0.04)] print:border-0 print:p-0 print:shadow-none">
+              <div className="min-w-0">
                 <CapturaCierreView
                   profile={profile}
                   initialDate={fecha}
@@ -2347,7 +2335,7 @@ export function ComandasWorkspace({
             )}
 
             {moduleAccess.historico !== "none" && effectiveActiveSection === "historico" && (
-              <div className="rounded-3xl bg-white border border-[#E7E5DE] p-6 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
+              <div className="min-w-0">
                 <DashboardHistoricoView
                   initialDate={fecha}
                   isAdmin={profile.role === "admin"}
@@ -2362,7 +2350,7 @@ export function ComandasWorkspace({
 
             {moduleAccess.menu !== "none" && effectiveActiveSection === "menu" && (
               <fieldset disabled={moduleAccess.menu !== "edit"} className="min-w-0 border-0 p-0">
-              <div className="rounded-3xl bg-white border border-[#E7E5DE] p-6 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
+              <div className="min-w-0">
                 <MenuAlergiasView
                   fecha={fecha}
                   menuItems={menuItems}
@@ -2375,6 +2363,7 @@ export function ComandasWorkspace({
               </div>
               </fieldset>
             )}
+            </div>
           </main>
           <div className="px-4 sm:px-6 pb-2 flex justify-end print:hidden">
             <span className="font-mono text-[10px] text-[#71717A] tracking-wide">

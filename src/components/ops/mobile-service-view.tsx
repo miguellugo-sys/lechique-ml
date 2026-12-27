@@ -595,40 +595,25 @@ export function MobileServiceView({
           <>
           {moduleAccess.comandas !== "edit" && moduleAccess.postres === "edit" && <ReadOnlyComandasTimers comandas={filteredComandas} />}
           <fieldset disabled={moduleAccess.comandas !== "edit"} className="min-w-0 border-0 p-0">
-            {/* 4 KPIs en cuadrícula 2x2 */}
-            <div className="grid grid-cols-2 gap-3">
-              <div className="rounded-2xl bg-white border border-[#E7E5DE] p-4 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
-                <p className="font-mono text-[9px] uppercase tracking-widest text-[#71717A]">
-                  MESAS HOY
-                </p>
-                <p className="font-mono text-2xl font-bold tabular-nums mt-1 text-[#18181B]">
-                  {kpis.mesas}
-                </p>
-              </div>
-              <div className="rounded-2xl bg-[#F6F5F0] border border-[#E7E5DE] p-4 shadow-[0_2px_12px_rgba(20,20,20,0.04)]">
-                <p className="font-mono text-[9px] uppercase tracking-widest text-[#18181B]">
-                  PAX HOY
-                </p>
-                <p className="font-mono text-2xl font-bold tabular-nums mt-1 text-[#18181B]">
-                  {kpis.pax}
-                </p>
-              </div>
-              <div className="card-studio p-3.5">
-                <p className="label-mono font-semibold text-rose-800">
-                  ALERGIAS / DIETAS
-                </p>
-                <p className="font-mono text-2xl font-bold tabular-nums mt-1 text-ink">
-                  {kpis.alergias}
-                </p>
-              </div>
-              <div className="card-studio p-3.5">
-                <p className="label-mono font-semibold text-amber-900">
-                  CELEBRACIONES
-                </p>
-                <p className="font-mono text-2xl font-bold tabular-nums mt-1 text-ink">
-                  {kpis.celebraciones}
-                </p>
-              </div>
+            {/* Tira compacta de métricas en 1 sola fila para ver las mesas de inmediato */}
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-white px-3.5 py-2.5 text-xs font-mono tabular-nums">
+              <span>
+                <strong className="text-ink">{kpis.pax}</strong>{" "}
+                <span className="text-muted">PAX</span>
+              </span>
+              <span className="text-line">·</span>
+              <span>
+                <strong className="text-ink">{kpis.mesas}</strong>{" "}
+                <span className="text-muted">mesas</span>
+              </span>
+              <span className="text-line">·</span>
+              <span className={kpis.alergias > 0 ? "font-semibold text-rose-800" : "text-muted"}>
+                {kpis.alergias} alerg.
+              </span>
+              <span className="text-line">·</span>
+              <span className={kpis.celebraciones > 0 ? "font-semibold text-amber-900" : "text-muted"}>
+                {kpis.celebraciones} celeb.
+              </span>
             </div>
 
             {/* Filtros táctiles tipo píldora */}
