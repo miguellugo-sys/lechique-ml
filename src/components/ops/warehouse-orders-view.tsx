@@ -913,17 +913,10 @@ function WarehouseOrdersOperationsView({
         />
       ) : (
         <>
-      {/* Nivel 2: Switch Activos/Archivados + Botón Cargar Pedido SAP */}
-      <div className="flex flex-wrap items-center justify-between gap-3 card-studio px-4 py-3">
+      {/* Nivel 2 plano: Switch Activos/Archivados + Botón Cargar Pedido SAP */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <div>
-            <p className="label-mono font-semibold">Recepción SAP</p>
-            <p className="font-mono text-xs text-ink-2 tabular-nums">
-              Cancún · {formatShortSpanishDate(today, today)} ({today})
-            </p>
-          </div>
-
-          <div className="inline-flex items-center rounded-full border border-line bg-track p-1">
+          <div className="inline-flex items-center gap-1 rounded-lg border border-line bg-white p-0.5">
             <button
               type="button"
               aria-pressed={!archived}
@@ -931,9 +924,9 @@ function WarehouseOrdersOperationsView({
                 setArchived(false);
                 setSelectedDateTab("");
               }}
-              className={`transition-studio h-8 rounded-full px-3.5 text-xs font-semibold cursor-pointer ${
+              className={`transition-studio h-8 rounded-md px-3 text-xs font-medium cursor-pointer ${
                 !archived
-                  ? "bg-ink text-white shadow-2xs"
+                  ? "bg-ink text-white"
                   : "text-ink-2 hover:text-ink"
               }`}
             >
@@ -946,43 +939,44 @@ function WarehouseOrdersOperationsView({
                 setArchived(true);
                 setSelectedDateTab("");
               }}
-              className={`transition-studio h-8 rounded-full px-3.5 text-xs font-semibold cursor-pointer ${
+              className={`transition-studio h-8 rounded-md px-3 text-xs font-medium cursor-pointer ${
                 archived
-                  ? "bg-ink text-white shadow-2xs"
+                  ? "bg-ink text-white"
                   : "text-ink-2 hover:text-ink"
               }`}
             >
               Archivados ({archivedOrders.length})
             </button>
           </div>
+          <span className="font-mono text-xs text-muted tabular-nums">
+            Cancún · {formatShortSpanishDate(today, today)}
+          </span>
         </div>
 
         {canEdit && !archived && (
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                if (
-                  !showUploadPanel &&
-                  effectiveDateTab &&
-                  effectiveDateTab !== SIN_FECHA_TAB_KEY
-                ) {
-                  setDeliveryDate(effectiveDateTab);
-                } else if (!deliveryDate) {
-                  setDeliveryDate(today);
-                }
-                setShowUploadPanel((curr) => !curr);
-              }}
-              className={`transition-studio inline-flex min-h-10 items-center gap-1.5 rounded-full px-4 font-mono text-[11px] font-semibold uppercase tracking-wider cursor-pointer ${
-                showUploadPanel
-                  ? "border border-line bg-surface-2 text-ink hover:bg-track"
-                  : "bg-accent-bright text-white hover:bg-[#BE123C] shadow-xs"
-              }`}
-            >
-              <Camera className="h-3.5 w-3.5" />
-              <span>{showUploadPanel ? "Ocultar carga" : "+ Subir pedido SAP"}</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (
+                !showUploadPanel &&
+                effectiveDateTab &&
+                effectiveDateTab !== SIN_FECHA_TAB_KEY
+              ) {
+                setDeliveryDate(effectiveDateTab);
+              } else if (!deliveryDate) {
+                setDeliveryDate(today);
+              }
+              setShowUploadPanel((curr) => !curr);
+            }}
+            className={`transition-studio inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold cursor-pointer ${
+              showUploadPanel
+                ? "border border-line bg-white text-ink hover:bg-surface-2"
+                : "bg-accent-bright text-white hover:bg-[#BE123C]"
+            }`}
+          >
+            <Camera className="h-3.5 w-3.5" />
+            <span>{showUploadPanel ? "Ocultar carga" : "Subir pedido SAP"}</span>
+          </button>
         )}
       </div>
 
@@ -1950,15 +1944,15 @@ export function WarehouseOrdersView({
   const [alertCount, setAlertCount] = useState(0);
 
   return (
-    <div className="space-y-3.5">
-      {/* Nivel 1 unificado: Recepción SAP · Solicitudes de Cocina · Catálogo · Analítica */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 card-studio px-3.5 py-2.5 print:hidden">
-        <div className="no-scrollbar inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-full border border-line bg-track p-1">
+    <div className="space-y-4">
+      {/* Nivel 1 plano unificado (mismo patrón que Comandas/Postres) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3 print:hidden">
+        <div className="no-scrollbar inline-flex max-w-full items-center gap-1 overflow-x-auto">
           {(
             [
               { id: "recepcion" as const, label: "Recepción SAP", icon: OrdersTabIcon },
               { id: "programar" as const, label: "Programar Pedido", icon: PlannerTabIcon },
-              { id: "solicitudes" as const, label: "Solicitudes de Cocina", icon: OrdersTabIcon },
+              { id: "solicitudes" as const, label: "Solicitudes", icon: OrdersTabIcon },
               { id: "catalogo" as const, label: "Catálogo", icon: OrdersTabIcon },
               { id: "analitica" as const, label: "Analítica", icon: AnalyticsTabIcon },
             ] as const
@@ -1970,10 +1964,10 @@ export function WarehouseOrdersView({
                 key={item.id}
                 type="button"
                 onClick={() => setSectionTab(item.id)}
-                className={`transition-studio shrink-0 inline-flex min-h-9 items-center gap-1.5 rounded-full px-3.5 py-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider cursor-pointer ${
+                className={`transition-studio shrink-0 inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-medium cursor-pointer ${
                   active
-                    ? "bg-ink text-white shadow-2xs"
-                    : "text-ink-2 hover:text-ink"
+                    ? "bg-ink text-white"
+                    : "text-ink-2 hover:bg-white hover:text-ink"
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -1987,11 +1981,11 @@ export function WarehouseOrdersView({
             );
           })}
         </div>
-        <p className="label-mono hidden lg:block">
+        <p className="text-xs text-muted hidden xl:block">
           {sectionTab === "analitica"
-            ? "Pedido vs. Generado · Presupuesto $1,400/PAX · Radar de Olvidos"
+            ? "Pedido vs. Generado · Presupuesto $1,400/PAX"
             : sectionTab === "programar"
-              ? "Sugerido inteligente por fecha, día de la semana y posibles faltantes"
+              ? "Sugerido inteligente por fecha y posibles faltantes"
               : "Captura SAP, punteo de llegada y control activo"}
         </p>
       </div>

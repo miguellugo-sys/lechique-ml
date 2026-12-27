@@ -522,27 +522,27 @@ export function DashboardHistoricoView({
 
   return (
     <div ref={printRef} className="space-y-6 print:bg-white print:text-black">
-      {/* Selector de periodo + descarga */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E7E5DE] pb-4 print:hidden">
+      {/* Barra plana unificada: Selector de periodo + descarga */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3.5 print:hidden">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex flex-wrap items-center rounded-full bg-[#EFECE4] p-1 border border-[#E7E5DE] gap-1">
+          <div className="flex flex-wrap items-center gap-1">
             {(
               [
                 { key: "hoy", label: "Hoy" },
                 { key: "ayer", label: "Ayer" },
-                { key: "7d", label: "Últimos 7 días" },
-                { key: "30d", label: "Últimos 30 días" },
-                { key: "custom", label: "Rango personalizado" },
+                { key: "7d", label: "7 días" },
+                { key: "30d", label: "30 días" },
+                { key: "custom", label: "Personalizado" },
               ] as const
             ).map((p) => (
               <button
                 key={p.key}
                 type="button"
                 onClick={() => applyPreset(p.key)}
-                className={`rounded-full px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-wider transition-all duration-200 cursor-pointer ${
+                className={`transition-studio h-8 rounded-lg px-3 text-xs font-medium cursor-pointer ${
                   preset === p.key
-                    ? "bg-[#FAF9F5] text-[#18181B] shadow-sm border border-[#E7E5DE]"
-                    : "text-[#71717A] hover:text-[#18181B]"
+                    ? "bg-ink text-white"
+                    : "text-ink-2 hover:bg-white hover:text-ink"
                 }`}
               >
                 {p.label}
@@ -556,14 +556,14 @@ export function DashboardHistoricoView({
                 type="date"
                 value={fromDate}
                 onChange={(e) => setFromDate(e.target.value)}
-                className="max-w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-2.5 py-1.5 text-base font-mono focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
+                className="max-w-full h-8 rounded-lg border border-line bg-white text-ink px-2.5 text-xs font-mono focus:outline-none focus:border-ink"
               />
-              <span className="font-mono text-xs text-[#71717A]">—</span>
+              <span className="font-mono text-xs text-muted">—</span>
               <input
                 type="date"
                 value={toDate}
                 onChange={(e) => setToDate(e.target.value)}
-                className="max-w-full rounded-xl border border-[#E7E5DE] bg-[#FAF9F5] text-[#18181B] px-2.5 py-1.5 text-base font-mono focus:outline-none focus:ring-2 focus:ring-[#18181B]/15"
+                className="max-w-full h-8 rounded-lg border border-line bg-white text-ink px-2.5 text-xs font-mono focus:outline-none focus:border-ink"
               />
             </div>
           )}
@@ -573,7 +573,8 @@ export function DashboardHistoricoView({
           <button
             type="button"
             onClick={() => void fetchHistory()}
-            className="rounded-full border border-[#E7E5DE] bg-[#EFECE4] text-[#52525B] p-2.5 hover:bg-[#EFECE4] hover:text-[#18181B] transition-colors cursor-pointer"
+            aria-label="Actualizar histórico"
+            className="transition-studio h-9 w-9 rounded-lg border border-line bg-white text-ink-2 hover:text-ink hover:bg-surface-2 flex items-center justify-center cursor-pointer"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
@@ -593,24 +594,24 @@ export function DashboardHistoricoView({
                 onNotify?.("error", message);
               }
             }}
-            className="rounded-full bg-[#18181B] text-white font-semibold px-4 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-[#27272A] transition-all shadow-lg shadow-sm flex items-center gap-1.5 cursor-pointer"
+            className="transition-studio h-9 rounded-lg bg-ink text-white font-semibold px-3.5 text-xs hover:bg-[#27272A] flex items-center gap-1.5 cursor-pointer"
           >
             <Printer className="h-3.5 w-3.5" />
-            <span>DESCARGAR REPORTE GENERAL (PDF)</span>
+            <span>Reporte PDF</span>
           </button>
         </div>
       </div>
 
-      {/* Pestañas + opción incluir fotos en PDF */}
+      {/* Pestañas planas + opción incluir fotos en PDF */}
       <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-        <div className="inline-flex rounded-full bg-[#EFECE4] p-1 border border-[#E7E5DE]">
+        <div className="inline-flex items-center gap-1 rounded-lg border border-line bg-white p-0.5">
           <button
             type="button"
             onClick={() => setTab("cierre")}
-            className={`rounded-full px-4 py-2 font-mono text-[11px] uppercase tracking-wider transition-all duration-200 cursor-pointer ${
+            className={`transition-studio h-8 rounded-md px-3 text-xs font-medium cursor-pointer ${
               tab === "cierre"
-                ? "bg-[#FAF9F5] text-[#18181B] shadow-sm border border-[#E7E5DE]"
-                : "text-[#71717A] hover:text-[#18181B]"
+                ? "bg-ink text-white"
+                : "text-ink-2 hover:text-ink"
             }`}
           >
             Cierre General (Cocina)
@@ -618,10 +619,10 @@ export function DashboardHistoricoView({
           <button
             type="button"
             onClick={() => setTab("caja")}
-            className={`rounded-full px-4 py-2 font-mono text-[11px] uppercase tracking-wider transition-all duration-200 cursor-pointer ${
+            className={`transition-studio h-8 rounded-md px-3 text-xs font-medium cursor-pointer ${
               tab === "caja"
-                ? "bg-[#FAF9F5] text-[#18181B] shadow-sm border border-[#E7E5DE]"
-                : "text-[#71717A] hover:text-[#18181B]"
+                ? "bg-ink text-white"
+                : "text-ink-2 hover:text-ink"
             }`}
           >
             Historial Caja / Hostess

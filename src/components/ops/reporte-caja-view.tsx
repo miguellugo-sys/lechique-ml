@@ -1255,19 +1255,21 @@ export function ReporteCajaView({
         </div>
       )}
 
-      {/* Cabecera compacta unificada (pantalla) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 card-studio p-3.5 print:hidden">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="inline-flex items-center gap-2 rounded-full border border-line bg-surface-2 text-ink px-3.5 py-1.5 font-mono text-xs font-semibold tracking-wide">
-            <Radio className="h-3.5 w-3.5 text-emerald-700 animate-pulse" />
-            <span>CAJA · {TURNO_LABELS[turno].toUpperCase()}</span>
+      {/* Barra plana unificada de Caja (mismo patrón que Comandas) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3.5 print:hidden">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="inline-flex items-center gap-2 text-xs font-medium text-ink">
+            <Radio className="h-3.5 w-3.5 text-emerald-600 animate-pulse" />
+            <span className="font-mono font-semibold uppercase tracking-wider">
+              {TURNO_LABELS[turno]}
+            </span>
           </div>
 
           {saveState !== "idle" && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-2.5 py-1 font-mono text-[10px] text-muted">
-              <Cloud className="h-3 w-3 text-emerald-700" />
+            <span className="inline-flex items-center gap-1.5 text-xs text-muted">
+              <Cloud className="h-3.5 w-3.5 text-emerald-700" />
               <span>
-                {saveState === "saving" ? "Guardando..." : "Guardado en nube"}
+                {saveState === "saving" ? "Guardando..." : "Guardado"}
               </span>
             </span>
           )}
@@ -1279,9 +1281,9 @@ export function ReporteCajaView({
                 onClick={() => setShowMoveDate((prev) => !prev)}
                 aria-expanded={showMoveDate}
                 title="Reasignar este reporte guardado a otra fecha (no cambia la fecha que estás viendo)"
-                className="transition-studio rounded-full border border-[#D4AF37]/70 bg-surface-2 text-ink px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider hover:bg-track cursor-pointer"
+                className="transition-studio h-8 rounded-lg border border-line bg-white text-ink-2 px-2.5 text-xs font-medium hover:text-ink hover:bg-surface-2 cursor-pointer"
               >
-                Mover fecha del reporte
+                Mover fecha
               </button>
               {showMoveDate && (
                 <div className="absolute left-0 top-full z-30 mt-2 w-64 space-y-2 rounded-2xl border border-line bg-white p-3 shadow-card">
@@ -1295,7 +1297,7 @@ export function ReporteCajaView({
                       void handleAdminMoveReportDate(e.target.value);
                       setShowMoveDate(false);
                     }}
-                    className="w-full rounded-xl border border-[#D4AF37] bg-surface-2 text-ink px-2.5 py-1.5 font-mono text-xs"
+                    className="w-full rounded-lg border border-line bg-surface-2 text-ink px-2.5 py-1.5 font-mono text-xs"
                   />
                   <p className="text-[11px] leading-snug text-muted">
                     Mueve el reporte ya guardado a otro día. Para navegar entre fechas usa el selector superior.
@@ -1309,7 +1311,7 @@ export function ReporteCajaView({
               type="button"
               disabled={deletingReport}
               onClick={() => void handleAdminDeleteReport()}
-              className="transition-studio rounded-full border border-rose-200 bg-rose-50 text-rose-800 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider hover:bg-rose-100 disabled:opacity-50 inline-flex items-center gap-1 cursor-pointer"
+              className="transition-studio h-8 rounded-lg border border-rose-200 bg-rose-50 text-rose-800 px-2.5 text-xs font-medium hover:bg-rose-100 disabled:opacity-50 inline-flex items-center gap-1 cursor-pointer"
               title="Eliminar reporte guardado (Admin)"
             >
               <Trash2 className="h-3.5 w-3.5" />
@@ -1324,7 +1326,7 @@ export function ReporteCajaView({
               type="button"
               disabled={uploadingPdf}
               onClick={() => pdfInputRef.current?.click()}
-              className="transition-studio min-h-10 rounded-full bg-accent-bright text-white hover:bg-[#BE123C] disabled:opacity-60 px-4 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider flex items-center gap-2 cursor-pointer shadow-xs"
+              className="transition-studio h-9 rounded-lg bg-accent-bright text-white hover:bg-[#BE123C] disabled:opacity-60 px-3.5 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
             >
               {uploadingPdf ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1332,9 +1334,7 @@ export function ReporteCajaView({
                 <FileUp className="h-3.5 w-3.5" />
               )}
               <span>
-                {uploadingPdf
-                  ? "Analizando PDF..."
-                  : "Subir PDF Cierre"}
+                {uploadingPdf ? "Analizando..." : "Subir PDF Cierre"}
               </span>
             </button>
           )}
@@ -1342,10 +1342,10 @@ export function ReporteCajaView({
           <button
             type="button"
             onClick={() => setShowRatesBar((prev) => !prev)}
-            className={`transition-studio min-h-10 rounded-full border px-3.5 py-2 text-xs font-semibold tracking-wide flex items-center gap-1.5 cursor-pointer ${
+            className={`transition-studio h-9 rounded-lg border px-3 text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
               showRatesBar
                 ? "border-ink bg-ink text-white"
-                : "border-line bg-surface-2 text-ink hover:bg-track"
+                : "border-line bg-white text-ink-2 hover:text-ink hover:bg-surface-2"
             }`}
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
@@ -1355,16 +1355,16 @@ export function ReporteCajaView({
           <button
             type="button"
             onClick={handlePreloadFromComandas}
-            className="transition-studio min-h-10 rounded-full border border-line bg-surface-2 text-ink hover:bg-track px-3.5 py-2 text-xs font-semibold tracking-wide flex items-center gap-1.5 cursor-pointer"
+            className="transition-studio h-9 rounded-lg border border-line bg-white text-ink-2 hover:text-ink hover:bg-surface-2 px-3 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
           >
             <RefreshCw className="h-3.5 w-3.5" />
-            <span>Sincronizar mesas</span>
+            <span>Sincronizar</span>
           </button>
 
           <button
             type="button"
             onClick={addMesaRow}
-            className="transition-studio min-h-10 rounded-full border border-line bg-white text-ink hover:bg-surface-2 px-3.5 py-2 text-xs font-semibold tracking-wide flex items-center gap-1.5 cursor-pointer"
+            className="transition-studio h-9 rounded-lg border border-line bg-white text-ink hover:bg-surface-2 px-3 text-xs font-medium flex items-center gap-1 cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>Fila</span>

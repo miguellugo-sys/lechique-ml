@@ -1365,25 +1365,23 @@ export function CapturaCierreView({
   }
 
   return (
-    <div className="space-y-4">
-      {/* Barra superior de acciones del Cierre */}
+    <div className="space-y-5">
+      {/* Barra plana unificada de acciones del Cierre */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3.5 print:hidden">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full chip-ready px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider">
+          <span className="inline-flex items-center gap-1.5 rounded-md chip-ready px-2.5 py-1 text-xs font-medium">
             <CheckCircle2 className="h-3.5 w-3.5" />
-            <span>OpenTable listo: {comandas.length} mesas</span>
+            <span>OpenTable: {comandas.length} mesas</span>
           </span>
 
-          <label className="transition-studio min-h-9 rounded-full border border-line bg-surface-2 text-ink px-3.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider hover:bg-track inline-flex items-center gap-2 cursor-pointer">
+          <label className="transition-studio h-9 rounded-lg border border-line bg-white text-ink px-3 text-xs font-medium hover:bg-surface-2 inline-flex items-center gap-1.5 cursor-pointer">
             {uploadingPdf ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
               <FileUp className="h-3.5 w-3.5 text-accent" />
             )}
             <span>
-              {uploadingPdf
-                ? "Analizando cierre..."
-                : "Autocompletar PDF"}
+              {uploadingPdf ? "Analizando..." : "Autocompletar PDF"}
             </span>
             <input
               type="file"
@@ -1400,7 +1398,7 @@ export function CapturaCierreView({
           <button
             type="button"
             onClick={() => void handleSyncComandas()}
-            className="transition-studio min-h-9 rounded-full border border-line bg-white text-ink px-3.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider hover:bg-surface-2 inline-flex items-center gap-1.5 cursor-pointer"
+            className="transition-studio h-9 rounded-lg border border-line bg-white text-ink-2 hover:text-ink hover:bg-surface-2 px-3 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             <span>Sincronizar</span>
@@ -1409,12 +1407,12 @@ export function CapturaCierreView({
 
         <div className="flex flex-wrap items-center gap-2">
           {evidenceList.length > 0 && (
-            <label className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-2 px-3 py-1.5 font-mono text-[10px] text-ink-2 cursor-pointer">
+            <label className="inline-flex items-center gap-1.5 text-xs text-muted cursor-pointer mr-1">
               <input
                 type="checkbox"
                 checked={includePhotosInPdf}
                 onChange={(e) => setIncludePhotosInPdf(e.target.checked)}
-                className="accent-[#18181B]"
+                className="accent-[#141416]"
               />
               <span>Incluir fotos ({evidenceList.length})</span>
             </label>
@@ -1424,18 +1422,14 @@ export function CapturaCierreView({
             type="button"
             disabled={preparingPrint}
             onClick={() => void handlePrintOfficialReport()}
-            className="transition-studio min-h-10 rounded-full border border-line bg-white text-ink font-semibold px-4 py-2 font-mono text-[10px] uppercase tracking-wider hover:bg-surface-2 disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+            className="transition-studio h-9 rounded-lg border border-line bg-white text-ink font-medium px-3.5 text-xs hover:bg-surface-2 disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
           >
             {preparingPrint ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
               <Printer className="h-3.5 w-3.5" />
             )}
-            <span>
-              {preparingPrint
-                ? "Preparando PDF..."
-                : "Imprimir PDF Oficial"}
-            </span>
+            <span>{preparingPrint ? "Preparando..." : "Imprimir PDF"}</span>
           </button>
 
           {isAdmin && loadedClosureId && (
@@ -1443,7 +1437,7 @@ export function CapturaCierreView({
               type="button"
               disabled={deleting || saving}
               onClick={() => void handleDeleteCurrentClosure()}
-              className="transition-studio min-h-10 rounded-full border border-rose-200 bg-rose-50 text-rose-800 font-semibold px-3.5 py-2 font-mono text-[10px] uppercase tracking-wider hover:bg-rose-100 disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+              className="transition-studio h-9 rounded-lg border border-rose-200 bg-rose-50 text-rose-800 font-medium px-3 text-xs hover:bg-rose-100 disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
             >
               <Trash2 className="h-3.5 w-3.5" />
               <span>{deleting ? "Eliminando..." : "Eliminar"}</span>
@@ -1454,10 +1448,10 @@ export function CapturaCierreView({
             type="button"
             disabled={saving}
             onClick={() => void handleSaveClosure()}
-            className="transition-studio min-h-10 rounded-full bg-accent-bright text-white font-semibold px-5 py-2 font-mono text-[11px] uppercase tracking-wider hover:bg-[#BE123C] disabled:opacity-50 shadow-xs flex items-center gap-1.5 cursor-pointer"
+            className="transition-studio h-9 rounded-lg bg-accent-bright text-white font-semibold px-4 text-xs hover:bg-[#BE123C] disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
           >
             <Save className="h-3.5 w-3.5" />
-            <span>{saving ? "Guardando..." : "Guardar Cierre Diario"}</span>
+            <span>{saving ? "Guardando..." : "Guardar Cierre"}</span>
           </button>
         </div>
       </div>

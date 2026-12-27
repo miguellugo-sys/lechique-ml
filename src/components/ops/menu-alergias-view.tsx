@@ -1258,15 +1258,15 @@ export function MenuAlergiasView({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E7E5DE] pb-4">
-        <div className="inline-flex rounded-full bg-[#EFECE4] p-1 border border-[#E7E5DE]">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3.5">
+        <div className="inline-flex items-center gap-1">
           <button
             type="button"
             onClick={() => setTab("menu")}
-            className={`rounded-full px-4 py-2 font-mono text-[11px] uppercase tracking-wider transition-all duration-200 cursor-pointer ${
+            className={`transition-studio h-8 rounded-lg px-3 text-xs font-medium cursor-pointer ${
               tab === "menu"
-                ? "bg-[#FAF9F5] text-[#18181B] shadow-sm border border-[#E7E5DE]"
-                : "text-[#71717A] hover:text-[#18181B]"
+                ? "bg-ink text-white"
+                : "text-ink-2 hover:bg-white hover:text-ink"
             }`}
           >
             Menú de Comandas
@@ -1274,10 +1274,10 @@ export function MenuAlergiasView({
           <button
             type="button"
             onClick={() => setTab("alergias")}
-            className={`rounded-full px-4 py-2 font-mono text-[11px] uppercase tracking-wider transition-all duration-200 cursor-pointer ${
+            className={`transition-studio h-8 rounded-lg px-3 text-xs font-medium cursor-pointer ${
               tab === "alergias"
-                ? "bg-[#FAF9F5] text-[#18181B] shadow-sm border border-[#E7E5DE]"
-                : "text-[#71717A] hover:text-[#18181B]"
+                ? "bg-ink text-white"
+                : "text-ink-2 hover:bg-white hover:text-ink"
             }`}
           >
             Plantillas de Alergias
@@ -1285,10 +1285,10 @@ export function MenuAlergiasView({
           <button
             type="button"
             onClick={() => setTab("evento")}
-            className={`rounded-full px-4 py-2 font-mono text-[11px] uppercase tracking-wider transition-all duration-200 cursor-pointer ${
+            className={`transition-studio h-8 rounded-lg px-3 text-xs font-medium cursor-pointer ${
               tab === "evento"
-                ? "bg-[#FAF9F5] text-[#18181B] shadow-sm border border-[#E7E5DE]"
-                : "text-[#71717A] hover:text-[#18181B]"
+                ? "bg-ink text-white"
+                : "text-ink-2 hover:bg-white hover:text-ink"
             }`}
           >
             Menú Evento

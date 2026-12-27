@@ -771,9 +771,9 @@ export default function AdminPage() {
         </div>
       </header>
 
-      <nav className="sticky top-0 z-30 border-b border-line bg-[#F6F5F0]/95 px-3 py-2 backdrop-blur sm:px-6" aria-label="Secciones de Equipo & Accesos">
+      <nav className="sticky top-0 z-30 border-b border-line bg-background/95 px-4 py-2 backdrop-blur sm:px-6" aria-label="Secciones de Equipo & Accesos">
         <div
-          className="no-scrollbar mx-auto flex max-w-screen-2xl items-center gap-1 overflow-x-auto rounded-2xl border border-line bg-white p-1 md:grid md:grid-cols-5"
+          className="no-scrollbar mx-auto flex max-w-screen-2xl items-center gap-1 overflow-x-auto md:grid md:grid-cols-5"
           role="tablist"
           aria-label="Panel de administración"
         >
@@ -788,10 +788,10 @@ export default function AdminPage() {
               tabIndex={activeAdminTab === id ? 0 : -1}
               onClick={() => setActiveAdminTab(id)}
               onKeyDown={(event) => handleAdminTabKeyDown(event, id)}
-              className={`transition-studio shrink-0 flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-center font-mono text-[10px] uppercase leading-tight tracking-wide cursor-pointer sm:min-h-11 sm:text-xs ${
+              className={`transition-studio shrink-0 flex h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-medium cursor-pointer ${
                 activeAdminTab === id
-                  ? "bg-ink font-semibold text-white shadow-2xs"
-                  : "text-ink-2 hover:bg-surface-2 hover:text-ink"
+                  ? "bg-ink text-white"
+                  : "text-ink-2 hover:bg-white hover:text-ink"
               }`}
             >
               <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />

@@ -694,13 +694,13 @@ export function PostresView({
           Postres está en modo de solo lectura. Solicita permiso de edición para cambiar los estados.
         </p>
       )}
-      {/* Barra compacta de filtros con conteo en vivo y acción secundaria de PDF */}
-      <div className="card-studio px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="no-scrollbar flex flex-1 min-w-0 items-center gap-1.5 overflow-x-auto whitespace-nowrap">
+      {/* Barra plana unificada de filtros y acción secundaria (mismo patrón que Comandas) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3.5">
+        <div className="no-scrollbar flex flex-1 min-w-0 items-center gap-1 overflow-x-auto whitespace-nowrap">
           {(
             [
               { id: "todas", label: "Todas", count: counts.todas },
-              { id: "alergias", label: "Con Alergias", count: counts.alergias },
+              { id: "alergias", label: "Alergias", count: counts.alergias },
               { id: "celebraciones", label: "Celebraciones", count: counts.celebraciones },
               { id: "pendientes", label: "Pendientes", count: counts.pendientes },
               { id: "servidos", label: "Servidos", count: counts.servidos },
@@ -712,16 +712,16 @@ export function PostresView({
                 key={f.id}
                 type="button"
                 onClick={() => setFilter(f.id)}
-                className={`transition-studio min-h-9 cursor-pointer inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium ${
+                className={`transition-studio h-8 cursor-pointer inline-flex items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium ${
                   active
-                    ? "border-ink bg-ink text-white shadow-2xs"
-                    : "border-line bg-surface-2 text-ink-2 hover:border-ink/30 hover:text-ink"
+                    ? "bg-ink text-white"
+                    : "text-ink-2 hover:bg-white hover:text-ink"
                 }`}
               >
                 <span>{f.label}</span>
                 <span
-                  className={`font-mono text-[10px] tabular-nums rounded-full px-1.5 py-0.2 ${
-                    active ? "bg-white/20 text-white" : "bg-white text-muted"
+                  className={`font-mono text-[10px] tabular-nums ${
+                    active ? "text-white/75" : "text-muted"
                   }`}
                 >
                   {f.count}
@@ -734,10 +734,10 @@ export function PostresView({
         <button
           type="button"
           onClick={onOpenPdfUpload}
-          className="transition-studio shrink-0 min-h-9 inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-ink hover:bg-surface-2"
+          className="transition-studio shrink-0 h-9 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-white px-3.5 text-xs font-medium text-ink hover:bg-surface-2"
         >
           <FileUp className="h-3.5 w-3.5 text-accent" />
-          <span>Subir PDF OpenTable</span>
+          <span>Subir PDF</span>
         </button>
       </div>
 
