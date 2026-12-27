@@ -21,7 +21,13 @@ import {
   X,
 } from "lucide-react";
 import { BrandLogos } from "@/components/brand-logos";
-import { MenuProgress, TableTimerControls } from "@/components/ops/table-timers";
+import {
+  getTimerStartEpoch,
+  MenuProgress,
+  sortComandasByArrivalOrder,
+  TableTimerControls,
+  useTableTimers,
+} from "@/components/ops/table-timers";
 import { useWaiterRotation } from "@/components/ops/use-waiter-rotation";
 import { isChefOrPrivateTable, WaiterSelect } from "@/components/ops/waiter-select";
 import { TicketDesignerStudio } from "@/components/ops/ticket-designer-studio";
@@ -151,6 +157,8 @@ export function ComandasDiaView({
     "todas" | "alergias" | "celebraciones" | "pendientes"
   >("todas");
   const [viewMode, setViewMode] = useState<"cards" | "table">("cards");
+  const [sortMode, setSortMode] = useState<"llegada" | "hora">("llegada");
+  const { timers } = useTableTimers();
   const [expandedAccordion, setExpandedAccordion] = useState<
     Record<string, boolean>
   >({});
@@ -589,7 +597,31 @@ export function ComandasDiaView({
     });
   }, [comandas, filterTab, searchQuery]);
 
+  const arrivalRankById = useMemo(() => {
+    const started = comandas
+      .map((c) => ({ id: c.id, ms: getTimerStartEpoch(timers[c.id]) }))
+      .filter((entry): entry is { id: string; ms: number } => entry.ms !== null)
+      .sort((a, b) => a.ms - b.ms);
+    const map = new Map<string, number>();
+    started.forEach((entry, index) => map.set(entry.id, index + 1));
+    return map;
+  }, [comandas, timers]);
+
   const comandasByWave = useMemo(() => {
+    const anyStarted =
+      sortMode === "llegada" &&
+      filteredComandas.some((c) => getTimerStartEpoch(timers[c.id]) !== null);
+
+    if (anyStarted) {
+      const ordered = sortComandasByArrivalOrder(filteredComandas, timers);
+      const startedList = ordered.filter((c) => getTimerStartEpoch(timers[c.id]) !== null);
+      const pendingList = ordered.filter((c) => getTimerStartEpoch(timers[c.id]) === null);
+      const result: Array<[string, ShiftComanda[]]> = [];
+      if (startedList.length > 0) result.push(["En servicio · Orden de llegada", startedList]);
+      if (pendingList.length > 0) result.push(["Por llegar · Horario reserva", pendingList]);
+      return result;
+    }
+
     const groups = new Map<string, ShiftComanda[]>();
     for (const c of filteredComandas) {
       const wave = (c.hora || "20:00").trim();
@@ -598,7 +630,7 @@ export function ComandasDiaView({
       groups.set(wave, list);
     }
     return Array.from(groups.entries());
-  }, [filteredComandas]);
+  }, [filteredComandas, sortMode, timers]);
 
   const briefingSummary = useMemo(() => {
     let allergyPaxCount = 0;
@@ -1134,6 +1166,37 @@ export function ComandasDiaView({
         </div>
 
         <div className="flex items-center gap-2">
+          <div
+            role="group"
+            aria-label="Orden de mesas"
+            className="flex items-center rounded-lg border border-line bg-white p-0.5"
+          >
+            <button
+              type="button"
+              onClick={() => setSortMode("llegada")}
+              className={`transition-studio h-7 rounded-md px-2.5 text-xs font-medium cursor-pointer ${
+                sortMode === "llegada"
+                  ? "bg-ink text-white"
+                  : "text-muted hover:text-ink"
+              }`}
+              title="Reacomodar mesas conforme se inician (orden real de rotación de meseros)"
+            >
+              Llegada real
+            </button>
+            <button
+              type="button"
+              onClick={() => setSortMode("hora")}
+              className={`transition-studio h-7 rounded-md px-2.5 text-xs font-medium cursor-pointer ${
+                sortMode === "hora"
+                  ? "bg-ink text-white"
+                  : "text-muted hover:text-ink"
+              }`}
+              title="Agrupar por hora de reserva de OpenTable"
+            >
+              Hora
+            </button>
+          </div>
+
           {fullAccess && comandas.length > 0 && (
             <button
               type="button"
@@ -1341,8 +1404,16 @@ export function ComandasDiaView({
                             }}
                             className="transition-studio w-full px-5 py-3.5 grid grid-cols-1 md:grid-cols-[170px_minmax(0,1fr)_auto] items-center gap-3 text-left cursor-pointer hover:bg-surface-2/60"
                           >
-                            {/* Columna 1: Mesa limpia + Hora + PAX sin ruido de cajas */}
-                            <div className="flex items-baseline gap-2.5 shrink-0 font-mono tabular-nums">
+                            {/* Columna 1: Orden de llegada + Mesa + Hora + PAX */}
+                            <div className="flex items-baseline gap-2 shrink-0 font-mono tabular-nums">
+                              {arrivalRankById.has(c.id) && (
+                                <span
+                                  title="Orden real de llegada / inicio de mesa"
+                                  className="rounded bg-surface-2 border border-line px-1.5 py-0.2 text-[10px] font-bold text-ink"
+                                >
+                                  #{arrivalRankById.get(c.id)}
+                                </span>
+                              )}
                               <span className="text-sm font-bold text-ink">
                                 M{c.mesa || "—"}
                               </span>

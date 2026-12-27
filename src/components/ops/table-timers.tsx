@@ -26,6 +26,44 @@ const RECENT_WRITE_SHIELD_MS = 15000;
 
 export type TableTimerAction = "start" | "pause" | "resume" | "finish" | "reset";
 
+/** Devuelve el timestamp (ms) de inicio real de la mesa, o null si aún no inicia. */
+export function getTimerStartEpoch(timer?: TableTimer | null): number | null {
+  if (!timer || timer.status === "SIN_INICIAR") return null;
+  const raw = timer.started_at ?? timer.mezcal_at ?? timer.running_since;
+  if (!raw) return null;
+  const ms = Date.parse(raw);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/**
+ * Reacomoda las mesas conforme se van iniciando en servicio real:
+ * 1) Primero las mesas ya iniciadas, en orden cronológico estricto de `started_at`
+ *    (respetando el orden real de la línea de meseros aunque una mesa llegue adelantada).
+ * 2) Debajo, las mesas aún sin iniciar en su orden original de reserva.
+ */
+export function sortComandasByArrivalOrder<T extends { id: string }>(
+  items: T[],
+  timers: Record<string, TableTimer | undefined>
+): T[] {
+  return items
+    .map((item, idx) => ({
+      item,
+      idx,
+      startedMs: getTimerStartEpoch(timers[item.id]),
+    }))
+    .sort((a, b) => {
+      const aStarted = a.startedMs !== null;
+      const bStarted = b.startedMs !== null;
+      if (aStarted && bStarted) {
+        if (a.startedMs !== b.startedMs) return a.startedMs! - b.startedMs!;
+        return a.idx - b.idx;
+      }
+      if (aStarted !== bStarted) return aStarted ? -1 : 1;
+      return a.idx - b.idx;
+    })
+    .map((entry) => entry.item);
+}
+
 export interface TableTimer {
   status?: "SIN_INICIAR" | "EN_CURSO" | "PAUSADA" | "FINALIZADA";
   started_at?: string;

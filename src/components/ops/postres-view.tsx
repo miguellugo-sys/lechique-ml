@@ -27,7 +27,13 @@ import {
   sanitizeOfficialDessertBoard,
 } from "@/lib/dessertBoard";
 import { isChefOrPrivateTable } from "@/components/ops/waiter-select";
-import { DessertWorkIndicator, TableTimerControls, useTableTimers } from "@/components/ops/table-timers";
+import {
+  DessertWorkIndicator,
+  getTimerStartEpoch,
+  sortComandasByArrivalOrder,
+  TableTimerControls,
+  useTableTimers,
+} from "@/components/ops/table-timers";
 import { useWaiterRotation } from "@/components/ops/use-waiter-rotation";
 import { WaiterSelect } from "@/components/ops/waiter-select";
 import { TURNO_LABELS } from "@/lib/roles";
@@ -171,6 +177,7 @@ export function PostresView({
   const attemptedMigration = useRef(new Set<string>());
 
   const [filter, setFilter] = useState<PostresFilter>("todas");
+  const [sortMode, setSortMode] = useState<"llegada" | "hora">("llegada");
   const [boardOverrides, setBoardOverrides] = useState<
     Record<string, { board: DessertBoardState; pending: boolean }>
   >({});
@@ -594,13 +601,23 @@ export function PostresView({
     }
   }
 
+  const arrivalRankById = useMemo(() => {
+    const started = comandas
+      .map((c) => ({ id: c.id, ms: getTimerStartEpoch(timers[c.id]) }))
+      .filter((entry): entry is { id: string; ms: number } => entry.ms !== null)
+      .sort((a, b) => a.ms - b.ms);
+    const map = new Map<string, number>();
+    started.forEach((entry, index) => map.set(entry.id, index + 1));
+    return map;
+  }, [comandas, timers]);
+
   const scopedComandas = useMemo(() => {
     const byTurno =
       turno === "todos"
         ? comandas
         : comandas.filter((c) => c.turno === turno);
 
-    return byTurno.filter((c) => {
+    const filtered = byTurno.filter((c) => {
       const allergies = analyzeDessertAllergies(getComandaAllergies(c)).keywords;
       const hasCelebration = Boolean(c.celebraciones?.trim());
       const board = boards[c.id];
@@ -615,7 +632,11 @@ export function PostresView({
       if (filter === "servidos") return Boolean(allServed);
       return true;
     });
-  }, [boards, comandas, filter, turno]);
+
+    return sortMode === "llegada"
+      ? sortComandasByArrivalOrder(filtered, timers)
+      : filtered;
+  }, [boards, comandas, filter, sortMode, timers, turno]);
 
   const counts = useMemo(() => {
     const byTurno =
@@ -731,14 +752,47 @@ export function PostresView({
           })}
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenPdfUpload}
-          className="transition-studio shrink-0 h-9 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-white px-3.5 text-xs font-medium text-ink hover:bg-surface-2"
-        >
-          <FileUp className="h-3.5 w-3.5 text-accent" />
-          <span>Subir PDF</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <div
+            role="group"
+            aria-label="Orden de mesas"
+            className="inline-flex items-center rounded-lg border border-line bg-white p-0.5"
+          >
+            <button
+              type="button"
+              onClick={() => setSortMode("llegada")}
+              className={`transition-studio h-7 rounded-md px-2.5 text-xs font-medium cursor-pointer ${
+                sortMode === "llegada"
+                  ? "bg-ink text-white"
+                  : "text-muted hover:text-ink"
+              }`}
+              title="Reacomodar automáticamente conforme inician las mesas (orden real de meseros)"
+            >
+              Llegada real
+            </button>
+            <button
+              type="button"
+              onClick={() => setSortMode("hora")}
+              className={`transition-studio h-7 rounded-md px-2.5 text-xs font-medium cursor-pointer ${
+                sortMode === "hora"
+                  ? "bg-ink text-white"
+                  : "text-muted hover:text-ink"
+              }`}
+              title="Ordenar por hora de reserva en OpenTable"
+            >
+              Hora reserva
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={onOpenPdfUpload}
+            className="transition-studio shrink-0 h-9 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-white px-3.5 text-xs font-medium text-ink hover:bg-surface-2"
+          >
+            <FileUp className="h-3.5 w-3.5 text-accent" />
+            <span>Subir PDF</span>
+          </button>
+        </div>
       </div>
 
       {/* Estado vacío si aún no se sube PDF */}
@@ -944,6 +998,14 @@ export function PostresView({
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="flex items-baseline gap-2">
+                        {arrivalRankById.has(comanda.id) && (
+                          <span
+                            title="Orden real de llegada / inicio de mesa"
+                            className="shrink-0 rounded bg-surface-2 border border-line px-1.5 py-0.2 font-mono text-[10px] font-bold tabular-nums text-ink"
+                          >
+                            #{arrivalRankById.get(comanda.id)}
+                          </span>
+                        )}
                         <span className="truncate text-sm font-bold text-ink">
                           {fullGuestName}
                         </span>
