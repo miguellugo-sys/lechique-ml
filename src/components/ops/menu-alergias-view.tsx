@@ -1237,6 +1237,80 @@ export function MenuAlergiasView({
     }
   }
 
+  async function handleDuplicateEventMenuToDate() {
+    if (eventItems.length === 0) {
+      onNotify("error", "Primero selecciona un evento guardado con platillos para duplicarlo.");
+      return;
+    }
+    const targetInput = window.prompt(
+      "¿A qué fecha deseas copiar estos " + eventItems.length + " tiempos? (Formato YYYY-MM-DD)",
+      fecha || eventDate
+    );
+    if (!targetInput) return;
+    const nextDate = targetInput.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(nextDate)) {
+      onNotify("error", "Usa el formato de fecha YYYY-MM-DD (ejemplo: 2026-12-31).");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const sorted = [...eventItems].sort((a, b) => a.orden - b.orden);
+      const { data: savedEv, error: evError } = await supabase
+        .from("event_menus")
+        .upsert(
+          {
+            event_date: nextDate,
+            event_name: eventName.trim() || "Evento Especial Le Chique",
+            guest_chef: guestChef.trim(),
+            active: true,
+          },
+          { onConflict: "event_date" }
+        )
+        .select("*")
+        .single();
+
+      if (evError || !savedEv) {
+        onNotify("error", evError?.message ?? "No se pudo duplicar el Menú Evento.");
+        return;
+      }
+
+      const evId = (savedEv as EventMenu).id;
+      await supabase.from("event_menu_items").delete().eq("event_menu_id", evId);
+
+      const { error: itemsErr } = await supabase.from("event_menu_items").insert(
+        sorted.map((it) => ({
+          event_menu_id: evId,
+          orden: Number(it.orden) || 1,
+          seccion: it.seccion.trim() || "Degustación",
+          platillo: it.platillo.trim() || "Tiempo Especial",
+          firma: it.firma.trim() || "Le Chique",
+          alergenos: it.alergenos?.trim() || null,
+        }))
+      );
+
+      if (itemsErr) {
+        onNotify("error", itemsErr.message);
+        return;
+      }
+
+      await onAudit("event_menu.duplicated", evId, {
+        from_date: eventDate,
+        to_date: nextDate,
+        event_name: eventName,
+        items_count: sorted.length,
+      });
+
+      setEventDate(nextDate);
+      setEventMenuId(evId);
+      await refreshEventMenusList();
+      await onReloadEventMenu();
+      onNotify("info", `Menú "${eventName}" copiado al ${nextDate} (${sorted.length} tiempos).`);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function handleSaveEventMenu() {
     setSaving(true);
     try {
@@ -2679,6 +2753,15 @@ export function MenuAlergiasView({
                   <span>Eliminar Evento</span>
                 </button>
               )}
+              <button
+                type="button"
+                disabled={saving || eventItems.length === 0}
+                onClick={() => void handleDuplicateEventMenuToDate()}
+                className="rounded-full border border-[#18181B] bg-white text-[#18181B] px-3.5 py-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider hover:bg-[#FAF9F5] disabled:opacity-40 transition-all flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Duplicar a fecha</span>
+              </button>
               <button
                 type="button"
                 disabled={saving}

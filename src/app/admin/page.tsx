@@ -1097,23 +1097,7 @@ export default function AdminPage() {
                   Los cambios guardados aqu&iacute; sincronizan de inmediato con Pase &amp; Comandas y Postres.
                 </p>
               </div>
-              <div className="flex items-center gap-2">
-                <label
-                  htmlFor="admin-menu-date"
-                  className="label-mono text-muted"
-                >
-                  Fecha Men&uacute; Evento:
-                </label>
-                <input
-                  id="admin-menu-date"
-                  type="date"
-                  value={menuDate}
-                  onChange={(e) =>
-                    setMenuDate(e.target.value || getTodayInTimeZone())
-                  }
-                  className="h-9 rounded-lg border border-line bg-white px-2.5 font-mono text-xs text-ink"
-                />
-              </div>
+              
             </div>
 
             <fieldset
