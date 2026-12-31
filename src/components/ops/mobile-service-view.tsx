@@ -43,10 +43,6 @@ const DashboardHistoricoView = dynamic(
   () => import("@/components/ops/dashboard-historico-view").then((m) => m.DashboardHistoricoView),
   { ssr: false, loading: () => <ModuleSkeleton label="Cargando Histórico..." /> }
 );
-const MenuAlergiasView = dynamic(
-  () => import("@/components/ops/menu-alergias-view").then((m) => m.MenuAlergiasView),
-  { ssr: false, loading: () => <ModuleSkeleton label="Cargando Menú y Alergias..." /> }
-);
 const PostresView = dynamic(
   () => import("@/components/ops/postres-view").then((m) => m.PostresView),
   { ssr: false, loading: () => <ModuleSkeleton label="Cargando Postres..." /> }
@@ -63,7 +59,6 @@ import { OperationalRealtimeBadge, type ConnectionState } from "@/components/ops
 import { isRestrictedPaxRole } from "@/lib/roles";
 import type { AccessLevel, AccessModule } from "@/lib/accessDelegation";
 import type {
-  AllergyTemplate,
   EventMenu,
   MenuItem,
   ShiftComanda,
@@ -78,7 +73,7 @@ type MobileFilter =
   | "celebraciones"
   | "preferentes"
   | "proximos";
-type GestionSubView = "menu_list" | "caja" | "cierre" | "menu_alergias";
+type GestionSubView = "menu_list" | "caja" | "cierre";
 const MOBILE_ACCESS_MODULE: Record<MobileTab, AccessModule> = {
   servicio: "comandas", postres: "postres", caja: "caja", cierre: "cierre",
   historico: "historico", gestion: "menu", pedidos: "pedidos",
@@ -96,15 +91,12 @@ interface MobileServiceViewProps {
   menuItems: MenuItem[];
   postresMenuItems: MenuItem[];
   menuReady: boolean;
-  allergyTemplates: AllergyTemplate[];
   activeEventMenu: EventMenu | null;
   onFechaChange: (nextFecha: string) => void;
   onTurnoChange: (nextTurno: Turno | "todos") => void;
   onOpenAssistant: () => void;
   onOpenNewModal: () => void;
   onOpenPdfModal: () => void;
-  onReloadMenuAndAllergies: () => Promise<void>;
-  onReloadEventMenu: () => Promise<void>;
   onNotify: (type: "info" | "error", message: string) => void;
   onUpdateComanda: (
     id: string,
@@ -146,15 +138,12 @@ export function MobileServiceView({
   menuItems,
   postresMenuItems,
   menuReady,
-  allergyTemplates,
   activeEventMenu,
   onFechaChange,
   onTurnoChange,
   onOpenAssistant,
   onOpenNewModal,
   onOpenPdfModal,
-  onReloadMenuAndAllergies,
-  onReloadEventMenu,
   onNotify,
   onUpdateComanda,
   onAudit,
@@ -494,7 +483,7 @@ export function MobileServiceView({
                 { id: "caja" as MobileTab, label: "Caja", icon: DollarSign },
                 { id: "cierre" as MobileTab, label: "Cierre", icon: ClipboardCheck },
                 { id: "historico" as MobileTab, label: "Histórico", icon: BarChart3 },
-                { id: "gestion" as MobileTab, label: "Ingeniería de Menú", icon: Settings },
+                
                 { id: "pedidos" as MobileTab, label: "Pedidos", icon: Boxes },
               ].filter((item) => moduleAccess[MOBILE_ACCESS_MODULE[item.id]] !== "none").map((item) => {
                 const Icon = item.icon;
@@ -504,7 +493,7 @@ export function MobileServiceView({
                     type="button"
                     onClick={() => {
                       setTab(item.id);
-                      if (item.id === "gestion") setGestionView("menu_alergias");
+                      
                       setDrawerOpen(false);
                     }}
                     aria-current={effectiveTab === item.id ? "page" : undefined}
@@ -515,9 +504,14 @@ export function MobileServiceView({
                   </button>
                 );
               })}
+              {(profile.role === "admin" || moduleAccess.menu !== "none") && (
+                <Link href="/admin?tab=menu" onClick={() => setDrawerOpen(false)} className="touch-manipulation flex h-12 w-full items-center gap-3 rounded-xl border border-white/10 bg-white/5 px-3 text-sm font-semibold">
+                  <BookOpen className="h-5 w-5" /> Ingenier&iacute;a de Men&uacute;
+                </Link>
+              )}
               {profile.role === "admin" && (
                 <Link href="/admin" onClick={() => setDrawerOpen(false)} className="touch-manipulation flex h-12 w-full items-center gap-3 rounded-xl border border-white/10 bg-white/5 px-3 text-sm font-semibold">
-                  <Shield className="h-5 w-5" /> Equipo & Accesos
+                  <Shield className="h-5 w-5 text-emerald-300" /> Consola Admin &middot; ML
                 </Link>
               )}
             </nav>
@@ -899,17 +893,16 @@ export function MobileServiceView({
                   <ChevronRight className="h-4 w-4 text-[#71717A]" />
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => setGestionView("menu_alergias")}
+                <Link
+                  href="/admin?tab=menu"
                   className="rounded-2xl bg-white border border-[#E7E5DE] p-4 flex items-center justify-between font-mono text-xs uppercase text-[#18181B]"
                 >
                   <span className="flex items-center gap-2.5">
                     <BookOpen className="h-4 w-4 text-[#18181B]" />
-                    Menú, Alergias y Evento
+                    Ingenier&iacute;a de Men&uacute; (Admin)
                   </span>
                   <ChevronRight className="h-4 w-4 text-[#71717A]" />
-                </button>
+                </Link>
 
                 {profile.role === "admin" && (
                   <Link
@@ -951,19 +944,7 @@ export function MobileServiceView({
               </div>
             )}
 
-            {gestionView === "menu_alergias" && (
-              <div className="rounded-2xl bg-white border border-[#E7E5DE] p-4">
-                <MenuAlergiasView
-                  fecha={fecha}
-                  menuItems={menuItems}
-                  allergyTemplates={allergyTemplates}
-                  onReloadMenuAndAllergies={onReloadMenuAndAllergies}
-                  onReloadEventMenu={onReloadEventMenu}
-                  onNotify={onNotify}
-                  onAudit={onAudit}
-                />
-              </div>
-            )}
+            
           </div>
           </fieldset>
         )}

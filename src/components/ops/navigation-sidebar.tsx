@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
+  BookOpen,
   ChevronsLeft,
   ChevronsRight,
   FileText,
@@ -21,6 +22,8 @@ import type { OpsSection, UserProfile } from "@/types/ops";
 
 const STORAGE_KEY = "lechique_sidebar_collapsed";
 const TABLET_QUERY = "(min-width: 768px) and (max-width: 1180px)";
+const LIVE_OPS_SECTIONS: readonly OpsSection[] = ["comandas", "postres", "pedidos"];
+const FINANCE_SECTIONS: readonly OpsSection[] = ["caja", "cierre", "historico"];
 
 function subscribeTablet(callback: () => void) {
   const query = window.matchMedia(TABLET_QUERY);
@@ -48,6 +51,9 @@ export function NavigationSidebar({
   activeSection,
   onSelect,
   profile,
+  canOpenMenuAdmin = false,
+  canOpenPapeleriaOverride = true,
+  activeCecoName,
   realtimeState,
   presenceCount,
   onSignOut,
@@ -57,6 +63,9 @@ export function NavigationSidebar({
   activeSection: OpsSection;
   onSelect: (section: OpsSection) => void;
   profile: UserProfile;
+  canOpenMenuAdmin?: boolean;
+  canOpenPapeleriaOverride?: boolean;
+  activeCecoName?: string;
   realtimeState: ConnectionState;
   presenceCount: number | null;
   onSignOut: () => Promise<void>;
@@ -73,9 +82,7 @@ export function NavigationSidebar({
     () => null
   );
   const [tabletPreference, setTabletPreference] = useState<boolean | null>(null);
-  const [desktopPreference, setDesktopPreference] = useState<boolean | null>(
-    null
-  );
+  const [desktopPreference, setDesktopPreference] = useState<boolean | null>(null);
   const [statusPopoverOpen, setStatusPopoverOpen] = useState(false);
 
   const collapsed = tablet
@@ -83,15 +90,16 @@ export function NavigationSidebar({
     : (desktopPreference ?? saved ?? false);
   const userName = profile.nombre || profile.email;
   const userInitial = userName.trim().charAt(0).toLocaleUpperCase() || "?";
-  const canOpenPapeleria = [
-    "admin",
-    "hostess",
-    "gerente_capitan",
-    "sous_chef",
-  ].includes(profile.role);
+  const canOpenPapeleria =
+    canOpenPapeleriaOverride &&
+    ["admin", "hostess", "gerente_capitan", "sous_chef"].includes(profile.role);
+  const showMenuAdminLink = profile.role === "admin" || canOpenMenuAdmin;
+
+  const liveItems = items.filter((i) => LIVE_OPS_SECTIONS.includes(i.id));
+  const financeItems = items.filter((i) => FINANCE_SECTIONS.includes(i.id));
 
   const activeItemLabel =
-    items.find((i) => i.id === activeSection)?.label ?? "Le Chique";
+    items.find((i) => i.id === activeSection)?.label ?? (activeCecoName || "Le Chique");
 
   const indicatorRef = useRef<HTMLDivElement | null>(null);
   const navBtnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -104,7 +112,7 @@ export function NavigationSidebar({
     indicator.style.transform = `translateY(${el.offsetTop}px)`;
     indicator.style.height = `${el.offsetHeight}px`;
     indicator.style.opacity = "1";
-  }, [activeSection, collapsed, items.length]);
+  }, [activeSection, collapsed, liveItems.length, financeItems.length]);
 
   function toggle() {
     const next = !collapsed;
@@ -125,18 +133,18 @@ export function NavigationSidebar({
   return (
     <aside
       data-state={collapsed ? "collapsed" : "expanded"}
-      className={`glass-sidebar-wrap relative z-40 h-screen shrink-0 p-2.5 print:hidden ${collapsed ? "w-[84px]" : "w-[276px]"
-        }`}
+      className={`glass-sidebar-wrap relative z-40 h-screen shrink-0 p-2.5 print:hidden ${
+        collapsed ? "w-[84px]" : "w-[276px]"
+      }`}
     >
-      {/* Cápsula / Tarjeta flotante de cristal */}
       <div
-        className={`glass-sidebar-shell relative flex h-full w-full overflow-hidden text-white ${collapsed ? "rounded-[34px] flex-col" : "rounded-[28px] flex-row"
-          }`}
+        className={`glass-sidebar-shell relative flex h-full w-full overflow-hidden text-white ${
+          collapsed ? "rounded-[34px] flex-col" : "rounded-[28px] flex-row"
+        }`}
       >
         {collapsed ? (
-          /* ESTADO COLAPSADO: Cápsula flotante translúcida */
           <div className="flex h-full w-full flex-col items-center justify-between py-3.5 px-2 overflow-y-auto no-scrollbar">
-            <div className="flex flex-col items-center gap-3 w-full">
+            <div className="flex flex-col items-center gap-2.5 w-full">
               <button
                 type="button"
                 onClick={toggle}
@@ -153,10 +161,10 @@ export function NavigationSidebar({
 
               <nav
                 id="desktop-navigation"
-                aria-label="Navegación principal"
+                aria-label="Navegaci\u00f3n principal"
                 className="flex flex-col items-center gap-1.5 w-full"
               >
-                {items.map((item) => {
+                {liveItems.map((item) => {
                   const Icon = item.icon;
                   const active = activeSection === item.id;
                   return (
@@ -167,32 +175,74 @@ export function NavigationSidebar({
                       title={item.label}
                       aria-label={item.label}
                       aria-current={active ? "page" : undefined}
-                      className={`touch-manipulation flex h-10 w-10 items-center justify-center rounded-full transition-all duration-200 cursor-pointer ${active
+                      className={`touch-manipulation flex h-10 w-10 items-center justify-center rounded-full transition-all duration-200 cursor-pointer ${
+                        active
                           ? "bg-white text-[#11131A] shadow-md scale-105"
                           : "text-white/75 hover:bg-white/12 hover:text-white"
-                        }`}
+                      }`}
                     >
                       <Icon className="h-[18px] w-[18px] shrink-0" />
                     </button>
                   );
                 })}
 
+                {liveItems.length > 0 && financeItems.length > 0 && (
+                  <div className="my-0.5 h-px w-6 bg-white/15" />
+                )}
+
+                {financeItems.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeSection === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => onSelect(item.id)}
+                      title={item.label}
+                      aria-label={item.label}
+                      aria-current={active ? "page" : undefined}
+                      className={`touch-manipulation flex h-10 w-10 items-center justify-center rounded-full transition-all duration-200 cursor-pointer ${
+                        active
+                          ? "bg-white text-[#11131A] shadow-md scale-105"
+                          : "text-white/75 hover:bg-white/12 hover:text-white"
+                      }`}
+                    >
+                      <Icon className="h-[18px] w-[18px] shrink-0" />
+                    </button>
+                  );
+                })}
+
+                {(canOpenPapeleria || showMenuAdminLink || profile.role === "admin") && (
+                  <div className="my-0.5 h-px w-6 bg-white/15" />
+                )}
+
                 {canOpenPapeleria && (
                   <Link
                     href="/papeleria"
-                    title="Papelería & Menús"
-                    aria-label="Papelería & Menús"
+                    title="Papeler\u00eda & Men\u00fas"
+                    aria-label="Papeler\u00eda & Men\u00fas"
                     className="touch-manipulation flex h-10 w-10 items-center justify-center rounded-full text-white/75 transition-all hover:bg-white/12 hover:text-white"
                   >
                     <FileText className="h-[18px] w-[18px] shrink-0" />
                   </Link>
                 )}
 
+                {showMenuAdminLink && (
+                  <Link
+                    href="/admin?tab=menu"
+                    title="Ingenier\u00eda de Men\u00fa"
+                    aria-label="Ingenier\u00eda de Men\u00fa"
+                    className="touch-manipulation flex h-10 w-10 items-center justify-center rounded-full text-white/75 transition-all hover:bg-white/12 hover:text-white"
+                  >
+                    <BookOpen className="h-[18px] w-[18px] shrink-0" />
+                  </Link>
+                )}
+
                 {profile.role === "admin" && (
                   <Link
                     href="/admin"
-                    title="Equipo & Accesos"
-                    aria-label="Equipo & Accesos"
+                    title="Consola Admin \u00b7 ML"
+                    aria-label="Consola Admin \u00b7 ML"
                     className="touch-manipulation flex h-10 w-10 items-center justify-center rounded-full text-white/75 transition-all hover:bg-white/12 hover:text-white"
                   >
                     <Shield className="h-[18px] w-[18px] shrink-0" />
@@ -233,83 +283,133 @@ export function NavigationSidebar({
             </div>
           </div>
         ) : (
-          /* ESTADO EXPANDIDO: Panel de cristal izquierdo + Riel blanco derecho */
           <>
             <div className="flex flex-1 min-w-0 flex-col justify-between py-4 pl-3.5 pr-0 overflow-y-auto no-scrollbar">
               <div className="space-y-4">
-                <div className="pr-3.5">
+                <div className="pr-3.5 space-y-1.5">
                   <div className="rounded-2xl border border-white/15 bg-white/[0.07] px-3 py-2.5 shadow-inner">
                     <BrandLogos variant="dark" size="sidebar" />
                   </div>
+                  {activeCecoName && (
+                    <div className="px-2 flex items-center justify-between font-mono text-[9px] uppercase tracking-wider text-white/60">
+                      <span>CeCo activo</span>
+                      <span className="font-bold text-white">{activeCecoName}</span>
+                    </div>
+                  )}
                 </div>
 
-                <div className="space-y-1">
-                  <p className="px-3 font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-white/45">
-                    Operación
-                  </p>
-                  <nav
-                    id="desktop-navigation"
-                    aria-label="Navegación principal"
-                    className="relative space-y-0.5 pr-0"
-                  >
-                    {/* Pestaña blanca deslizante con curvas cóncavas hacia el riel */}
-                    <div
-                      ref={indicatorRef}
-                      aria-hidden="true"
-                      className="glass-active-tab pointer-events-none absolute left-0 right-0 top-0 z-0 opacity-0"
-                    />
+                <nav
+                  id="desktop-navigation"
+                  aria-label="Navegaci\u00f3n principal"
+                  className="relative space-y-0.5 pr-0"
+                >
+                  <div
+                    ref={indicatorRef}
+                    aria-hidden="true"
+                    className="glass-active-tab pointer-events-none absolute left-0 right-0 top-0 z-0 opacity-0"
+                  />
 
-                    {items.map((item) => {
-                      const Icon = item.icon;
-                      const active = activeSection === item.id;
-                      return (
-                        <button
-                          key={item.id}
-                          ref={(el) => {
-                            navBtnRefs.current[item.id] = el;
-                          }}
-                          type="button"
-                          onClick={() => onSelect(item.id)}
-                          title={item.label}
-                          aria-label={item.label}
-                          aria-current={active ? "page" : undefined}
-                          className={`touch-manipulation relative z-10 flex min-h-[42px] w-full items-center gap-2.5 rounded-l-2xl pl-3 pr-3 text-xs font-medium tracking-tight transition-colors duration-200 cursor-pointer ${active
-                              ? "text-[#11131A] font-semibold"
-                              : "text-white/75 hover:bg-white/[0.08] hover:text-white"
-                            }`}
-                        >
-                          <Icon
-                            className={`h-[17px] w-[17px] shrink-0 transition-colors ${active ? "text-[var(--glass-accent)]" : ""
-                              }`}
-                          />
-                          <span className="truncate">{item.label}</span>
-                        </button>
-                      );
-                    })}
-                  </nav>
-                </div>
+                  {liveItems.length > 0 && (
+                    <p className="px-3 pt-0.5 pb-1 font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-white/45">
+                      Operaci&oacute;n en Vivo
+                    </p>
+                  )}
+                  {liveItems.map((item) => {
+                    const Icon = item.icon;
+                    const active = activeSection === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        ref={(el) => {
+                          navBtnRefs.current[item.id] = el;
+                        }}
+                        type="button"
+                        onClick={() => onSelect(item.id)}
+                        title={item.label}
+                        aria-label={item.label}
+                        aria-current={active ? "page" : undefined}
+                        className={`touch-manipulation relative z-10 flex min-h-[41px] w-full items-center gap-2.5 rounded-l-2xl pl-3 pr-3 text-xs font-medium tracking-tight transition-colors duration-200 cursor-pointer ${
+                          active
+                            ? "text-[#11131A] font-semibold"
+                            : "text-white/75 hover:bg-white/[0.08] hover:text-white"
+                        }`}
+                      >
+                        <Icon
+                          className={`h-[17px] w-[17px] shrink-0 transition-colors ${
+                            active ? "text-[var(--glass-accent)]" : ""
+                          }`}
+                        />
+                        <span className="truncate">{item.label}</span>
+                      </button>
+                    );
+                  })}
 
-                {(canOpenPapeleria || profile.role === "admin") && (
-                  <div className="space-y-1 pr-3">
-                    <p className="px-3 font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-white/45">
+                  {financeItems.length > 0 && (
+                    <p className="px-3 pt-3 pb-1 font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-white/45">
+                      Cierre &amp; Finanzas
+                    </p>
+                  )}
+                  {financeItems.map((item) => {
+                    const Icon = item.icon;
+                    const active = activeSection === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        ref={(el) => {
+                          navBtnRefs.current[item.id] = el;
+                        }}
+                        type="button"
+                        onClick={() => onSelect(item.id)}
+                        title={item.label}
+                        aria-label={item.label}
+                        aria-current={active ? "page" : undefined}
+                        className={`touch-manipulation relative z-10 flex min-h-[41px] w-full items-center gap-2.5 rounded-l-2xl pl-3 pr-3 text-xs font-medium tracking-tight transition-colors duration-200 cursor-pointer ${
+                          active
+                            ? "text-[#11131A] font-semibold"
+                            : "text-white/75 hover:bg-white/[0.08] hover:text-white"
+                        }`}
+                      >
+                        <Icon
+                          className={`h-[17px] w-[17px] shrink-0 transition-colors ${
+                            active ? "text-[var(--glass-accent)]" : ""
+                          }`}
+                        />
+                        <span className="truncate">{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
+
+                {(canOpenPapeleria || showMenuAdminLink || profile.role === "admin") && (
+                  <div className="space-y-0.5 pr-3 pt-1 border-t border-white/10">
+                    <p className="px-3 pt-1.5 pb-1 font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-white/45">
                       Estudio &amp; Admin
                     </p>
                     {canOpenPapeleria && (
                       <Link
                         href="/papeleria"
-                        className="touch-manipulation flex min-h-[38px] w-full items-center gap-2.5 rounded-xl px-3 text-xs font-medium text-white/75 transition-colors hover:bg-white/10 hover:text-white"
+                        className="touch-manipulation flex min-h-[37px] w-full items-center gap-2.5 rounded-xl px-3 text-xs font-medium text-white/75 transition-colors hover:bg-white/10 hover:text-white"
                       >
                         <FileText className="h-4 w-4 shrink-0" />
-                        <span className="truncate">Papelería &amp; Menús</span>
+                        <span className="truncate">Papeler&iacute;a &amp; Men&uacute;s</span>
+                      </Link>
+                    )}
+                    {showMenuAdminLink && (
+                      <Link
+                        href="/admin?tab=menu"
+                        className="touch-manipulation flex min-h-[37px] w-full items-center gap-2.5 rounded-xl px-3 text-xs font-medium text-white/75 transition-colors hover:bg-white/10 hover:text-white"
+                      >
+                        <BookOpen className="h-4 w-4 shrink-0" />
+                        <span className="truncate">Ingenier&iacute;a de Men&uacute;</span>
                       </Link>
                     )}
                     {profile.role === "admin" && (
                       <Link
                         href="/admin"
-                        className="touch-manipulation flex min-h-[38px] w-full items-center gap-2.5 rounded-xl px-3 text-xs font-medium text-white/75 transition-colors hover:bg-white/10 hover:text-white"
+                        className="touch-manipulation flex min-h-[37px] w-full items-center gap-2.5 rounded-xl px-3 text-xs font-medium text-white/85 transition-colors hover:bg-white/12 hover:text-white"
                       >
-                        <Shield className="h-4 w-4 shrink-0" />
-                        <span className="truncate">Equipo &amp; Accesos</span>
+                        <Shield className="h-4 w-4 shrink-0 text-emerald-300" />
+                        <span className="truncate">Consola Admin &middot; ML</span>
                       </Link>
                     )}
                   </div>
@@ -332,13 +432,12 @@ export function NavigationSidebar({
                 </div>
 
                 <div className="flex items-center justify-between px-1.5 font-mono text-[10px] uppercase tracking-wider text-white/45">
-                  <span>Le Chique</span>
+                  <span>{activeCecoName || "Le Chique"}</span>
                   <span className="font-semibold text-white/80">by ML</span>
                 </div>
               </div>
             </div>
 
-            {/* Riel blanco derecho */}
             <div className="flex w-11 shrink-0 flex-col items-center justify-between bg-white py-3 text-slate-600">
               <div className="flex flex-col items-center gap-2.5">
                 <button
@@ -358,10 +457,11 @@ export function NavigationSidebar({
                   onClick={() => setStatusPopoverOpen((v) => !v)}
                   title="Estado en vivo y conectados"
                   aria-label="Estado en vivo y conectados"
-                  className={`relative flex h-8 w-8 items-center justify-center rounded-full transition-colors cursor-pointer ${statusPopoverOpen
+                  className={`relative flex h-8 w-8 items-center justify-center rounded-full transition-colors cursor-pointer ${
+                    statusPopoverOpen
                       ? "bg-slate-900 text-white"
                       : "text-slate-500 hover:bg-slate-100 hover:text-slate-900"
-                    }`}
+                  }`}
                 >
                   <Radio className="h-4 w-4" />
                   <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-white" />
@@ -370,8 +470,8 @@ export function NavigationSidebar({
                 <button
                   type="button"
                   onClick={() => void onSignOut()}
-                  title="Cerrar sesión"
-                  aria-label="Cerrar sesión"
+                  title="Cerrar sesi\u00f3n"
+                  aria-label="Cerrar sesi\u00f3n"
                   className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors cursor-pointer"
                 >
                   <LogOut className="h-4 w-4" />
@@ -386,7 +486,6 @@ export function NavigationSidebar({
         )}
       </div>
 
-      {/* Popover flotante de cristal (Estado en vivo + accesos rápidos) */}
       {statusPopoverOpen && (
         <div className="glass-popover absolute left-[calc(100%+10px)] top-4 z-50 w-60 rounded-2xl p-3.5 text-white shadow-2xl">
           <div className="flex items-center justify-between border-b border-white/15 pb-2 mb-2.5">
@@ -416,7 +515,7 @@ export function NavigationSidebar({
               className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-white/12 py-2 font-mono text-[11px] uppercase tracking-wider text-white hover:bg-white/20 transition-colors cursor-pointer"
             >
               <LogOut className="h-3.5 w-3.5" />
-              <span>Cerrar sesión</span>
+              <span>Cerrar sesi&oacute;n</span>
             </button>
           </div>
         </div>

@@ -15,7 +15,6 @@ import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   BarChart3,
-  BookOpen,
   Boxes,
   CakeSlice,
   ChevronDown,
@@ -79,6 +78,7 @@ import { ReadOnlyComandasTimers, TableTimersProvider } from "@/components/ops/ta
 import { StockoutAlerts } from "@/components/ops/stockout-alerts";
 import { useOperationalRealtime } from "@/components/ops/operational-realtime";
 import { useAccessDelegation } from "@/components/ops/use-access-delegation";
+import { useActiveCecoConfig } from "@/lib/cecoGodMode";
 
 const AssistantDrawer = dynamic(
   () => import("@/components/ops/assistant-drawer").then((m) => m.AssistantDrawer),
@@ -99,10 +99,6 @@ const ComandasDiaView = dynamic(
 const DashboardHistoricoView = dynamic(
   () => import("@/components/ops/dashboard-historico-view").then((m) => m.DashboardHistoricoView),
   { ssr: false, loading: () => <ModuleSkeleton label="Cargando Histórico..." /> }
-);
-const MenuAlergiasView = dynamic(
-  () => import("@/components/ops/menu-alergias-view").then((m) => m.MenuAlergiasView),
-  { ssr: false, loading: () => <ModuleSkeleton label="Cargando Ingeniería de Menú..." /> }
 );
 const MobileServiceView = dynamic(
   () => import("@/components/ops/mobile-service-view").then((m) => m.MobileServiceView),
@@ -312,6 +308,7 @@ export function ComandasWorkspace({
   const router = useRouter();
   const supabase = useMemo(() => getSupabaseClient(), []);
   const { config: accessConfig, loaded: accessLoaded, error: accessError, refresh: refreshAccess } = useAccessDelegation(profile.id, profile.role);
+  const { activeCeco, multiCecoActive, isModuleEnabled: isCecoModuleEnabled, isFeatureEnabled: isCecoFeatureEnabled } = useActiveCecoConfig();
   const mobileViewport = useSyncExternalStore(subscribeMobileViewport, () => window.matchMedia("(max-width: 767px)").matches, () => false);
   const realtimeState = useOperationalRealtime(profile.id);
   const [previewAsCook, setPreviewAsCook] = useState(false);
@@ -348,10 +345,14 @@ export function ComandasWorkspace({
   const [activeSection, setActiveSection] = useState<OpsSection>(
     profile.role === "pasteleria" ? "postres" : "comandas"
   );
-  const effectiveActiveSection = moduleAccess[activeSection] !== "none"
-    ? activeSection
-    : (["comandas", "postres", "menu", "caja", "cierre", "historico", "pedidos"] as OpsSection[])
-      .find((section) => moduleAccess[section] !== "none") ?? activeSection;
+  const effectiveActiveSection =
+    activeSection !== "menu" &&
+    moduleAccess[activeSection] !== "none" &&
+    isCecoModuleEnabled(activeSection)
+      ? activeSection
+      : (["comandas", "postres", "pedidos", "caja", "cierre", "historico"] as OpsSection[]).find(
+          (section) => moduleAccess[section] !== "none" && isCecoModuleEnabled(section)
+        ) ?? "comandas";
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [assistantVisible, setAssistantVisible] = useState(true);
   const [chatOpen, setChatOpen] = useState(false);
@@ -684,10 +685,10 @@ export function ComandasWorkspace({
       void syncWorkspaceNow(false);
     };
     const intervalId = window.setInterval(() => {
-      if (document.visibilityState === "visible") {
-        void syncWorkspaceNow(false);
+      if (document.visibilityState === "visible" && !syncInFlightRef.current) {
+        void fetchComandas(fecha, turno);
       }
-    }, 10000);
+    }, 45000);
 
     document.addEventListener("visibilitychange", onWake);
     window.addEventListener("focus", onFocusOrOnline);
@@ -700,7 +701,7 @@ export function ComandasWorkspace({
       window.removeEventListener("online", onFocusOrOnline);
       window.removeEventListener("pageshow", onFocusOrOnline);
     };
-  }, [syncWorkspaceNow]);
+  }, [fecha, fetchComandas, syncWorkspaceNow, turno]);
 
   function handleFechaChange(nextFecha: string) {
     const safeFecha =
@@ -1843,14 +1844,13 @@ export function ComandasWorkspace({
   }> = [
     { id: "comandas", label: "Pase & Comandas", icon: UtensilsCrossed },
     { id: "postres", label: "Postres", icon: CakeSlice },
-    { id: "menu", label: "Ingeniería de Menú", icon: BookOpen },
+    { id: "pedidos", label: "Pedidos", icon: Boxes },
     { id: "caja", label: "Caja del Turno", icon: DollarSign },
     { id: "cierre", label: "Cierre Diario", icon: ClipboardCheck },
-    { id: "historico", label: "Analítica & Histórico", icon: BarChart3 },
-    { id: "pedidos", label: "Pedidos", icon: Boxes },
+    { id: "historico", label: "Anal\u00edtica & Hist\u00f3rico", icon: BarChart3 },
   ];
 
-  const isSunday = isSundayInCancun(fecha);
+  const isSunday = isSundayInCancun(fecha) && isCecoFeatureEnabled("extras", "sunday_off_duty");
   const showSunday = accessLoaded && !accessError && isSunday && dismissedSundayDate !== fecha;
 
   return (
@@ -1916,7 +1916,6 @@ export function ComandasWorkspace({
         menuItems={effectiveMenuItems}
         postresMenuItems={postresMenuItems}
         menuReady={eventMenuLoadedDate === fecha}
-        allergyTemplates={allergyTemplates}
         activeEventMenu={activeEventMenu}
         onFechaChange={handleFechaChange}
         onTurnoChange={handleTurnoChange}
@@ -1924,8 +1923,6 @@ export function ComandasWorkspace({
         onOpenAssistant={() => { setAssistantVisible(true); setAssistantOpen(true); }}
         onOpenNewModal={() => setShowNewModal(true)}
         onOpenPdfModal={() => openTablePdfInputRef.current?.click()}
-        onReloadMenuAndAllergies={reloadMenuAndAllergies}
-        onReloadEventMenu={() => reloadEventMenuForDate(fecha)}
         onNotify={notify}
         onAudit={recordAudit}
         onSignOut={handleSignOut}
@@ -1940,10 +1937,13 @@ export function ComandasWorkspace({
       {!mobileViewport && <div className="hidden md:flex h-dvh w-full overflow-hidden bg-background text-ink print:block print:h-auto print:w-auto print:overflow-visible print:bg-white">
         {!kdsFullscreen && (
           <NavigationSidebar
-            items={navItems.filter((item) => moduleAccess[item.id] !== "none")}
+            items={navItems.filter((item) => moduleAccess[item.id] !== "none" && isCecoModuleEnabled(item.id))}
             activeSection={effectiveActiveSection}
             onSelect={setActiveSection}
             profile={profile}
+            canOpenMenuAdmin={profile.role === "admin" || (moduleAccess.menu !== "none" && isCecoModuleEnabled("menu"))}
+            canOpenPapeleriaOverride={isCecoFeatureEnabled("extras", "papeleria_opalina")}
+            activeCecoName={multiCecoActive ? activeCeco.name : undefined}
             realtimeState={realtimeState}
             presenceCount={fullAccess ? presenceUsers.length : null}
             onSignOut={handleSignOut}
@@ -2262,7 +2262,7 @@ export function ComandasWorkspace({
                 printActionTrigger={printActionTrigger}
                 menuItems={effectiveMenuItems}
                 allergyTemplates={allergyTemplates}
-                activeEventMenu={activeEventMenu}
+                        activeEventMenu={activeEventMenu}
                 useEventMenu={useEventMenu}
                 onToggleEventMenu={() => setUseEventMenu((prev) => !prev)}
                 onFechaChange={handleFechaChange}
@@ -2348,21 +2348,7 @@ export function ComandasWorkspace({
               </div>
             )}
 
-            {moduleAccess.menu !== "none" && effectiveActiveSection === "menu" && (
-              <fieldset disabled={moduleAccess.menu !== "edit"} className="min-w-0 border-0 p-0">
-              <div className="min-w-0">
-                <MenuAlergiasView
-                  fecha={fecha}
-                  menuItems={menuItems}
-                  allergyTemplates={allergyTemplates}
-                  onReloadMenuAndAllergies={reloadMenuAndAllergies}
-                  onReloadEventMenu={() => reloadEventMenuForDate(fecha)}
-                  onNotify={notify}
-                  onAudit={recordAudit}
-                />
-              </div>
-              </fieldset>
-            )}
+            
             </div>
           </main>
           <div className="px-4 sm:px-6 pb-2 flex justify-end print:hidden">

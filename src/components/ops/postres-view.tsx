@@ -893,7 +893,7 @@ export function PostresView({
                     </div>
                   </div>
                   {board && <div className="mt-2">
-                    <WaiterSelect fecha={fecha} reservationId={comanda.id} guest={fullGuestName} name={comanda.mesero ?? board.server_name ?? ""}
+                    <WaiterSelect fecha={fecha} reservationId={comanda.id} guest={fullGuestName} name={comanda.mesero ?? board.server_name ?? ""} mesa={comanda.mesa} categoria={comanda.categoria} allowTwoWaiters={isChefOrPrivateTable(comanda.mesa, comanda.categoria)}
                       waiters={rotation.waiters} loaded={rotation.loaded} error={rotation.error} />
                   </div>}
                   <div className="mt-1"><TableTimerControls reservationId={comanda.id} /></div>
@@ -1015,7 +1015,7 @@ export function PostresView({
                           </span>
                         )}
                       </div>
-                      {board && <WaiterSelect fecha={fecha} reservationId={comanda.id} guest={fullGuestName} name={comanda.mesero ?? board.server_name ?? ""}
+                      {board && <WaiterSelect fecha={fecha} reservationId={comanda.id} guest={fullGuestName} name={comanda.mesero ?? board.server_name ?? ""} mesa={comanda.mesa} categoria={comanda.categoria} allowTwoWaiters={isChefOrPrivateTable(comanda.mesa, comanda.categoria)}
                         waiters={rotation.waiters} loaded={rotation.loaded} error={rotation.error} />}
                       <TableTimerControls reservationId={comanda.id} />
                     </div>
