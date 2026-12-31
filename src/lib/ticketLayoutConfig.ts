@@ -6,13 +6,22 @@ import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
 export type TicketBlockId = "brand" | "guest" | "meta" | "courses" | "observations";
 export type TicketFontFamily = "mono" | "sans" | "condensed" | "serif";
 export type TicketPaperPreset = "letter" | "legal" | "a4" | "custom";
+export type TicketFieldType =
+  | "pax"
+  | "waiter"
+  | "table"
+  | "room"
+  | "hour"
+  | "category"
+  | "custom";
+export type TicketGuestRightType = TicketFieldType | "hidden";
 
 export interface TicketMetaFieldConfig {
   id: string;
-  type: "pax" | "waiter" | "table" | "room" | "hour" | "category" | "custom";
+  type: TicketFieldType;
   label: string;
   visible: boolean;
-  row: 1 | 2;
+  row: 1 | 2 | 3;
   displayStyle: "box" | "underline" | "plain" | "inverted";
   valueSource: "system" | "blank";
   widthMode: "auto" | "flex" | "fixed";
@@ -86,13 +95,18 @@ export interface TicketLayoutConfig {
   logoDataUrl?: string;
   logoWidthMm?: number;
 
-  // Huésped y Hora
+  // Huésped y Campo Derecho (Mesa / Hora / Libre)
   guestNameMode?: "surname" | "full_name" | "blank_line";
   alwaysShowHonorificLabel?: boolean;
   honorificLabel?: string;
   hourMode?: "system" | "blank_line" | "hidden";
   hourLabel?: string;
   hourFontPt?: number;
+  guestRightType?: TicketGuestRightType;
+  guestRightLabel?: string;
+  guestRightSource?: "system" | "blank";
+  guestRightStyle?: "box" | "underline" | "plain" | "inverted";
+  guestRightWidthMm?: number;
   guestAlign?: "space-between" | "left" | "center";
 
   // Constructor libre de campos (PAX / MESERO / MESA / HAB / HORA / Libres)
@@ -118,7 +132,7 @@ export interface TicketLayoutConfig {
   tableHeaderFontPt?: number;
   changeFontPt?: number;
   lineHeight?: number;
-  changePrefix?: "* " | "• " | "";
+  changePrefix?: "* " | "\u2022 " | "";
   highlightChangedRows?: boolean;
   showSectionHeaders?: boolean;
   sectionFullWidth?: boolean;
@@ -150,7 +164,7 @@ export const DEFAULT_META_FIELDS: TicketMetaFieldConfig[] = [
     label: "PAX:",
     visible: true,
     row: 1,
-    displayStyle: "box",
+    displayStyle: "plain",
     valueSource: "system",
     widthMode: "auto",
     fixedWidthMm: 9,
@@ -169,16 +183,28 @@ export const DEFAULT_META_FIELDS: TicketMetaFieldConfig[] = [
     valueFontPt: 7.2,
   },
   {
-    id: "table",
-    type: "table",
-    label: "MESA:",
+    id: "hour_res",
+    type: "hour",
+    label: "HORA:",
     visible: true,
-    row: 1,
+    row: 2,
+    displayStyle: "plain",
+    valueSource: "system",
+    widthMode: "auto",
+    fixedWidthMm: 14,
+    valueFontPt: 7.5,
+  },
+  {
+    id: "hour_arrival",
+    type: "hour",
+    label: "HORA:",
+    visible: true,
+    row: 2,
     displayStyle: "underline",
     valueSource: "blank",
     widthMode: "fixed",
-    fixedWidthMm: 7,
-    valueFontPt: 7.2,
+    fixedWidthMm: 11,
+    valueFontPt: 7.5,
   },
 ];
 
@@ -227,7 +253,7 @@ export const DEFAULT_TICKET_LAYOUT: TicketLayoutConfig = {
 
   brandText: "",
   brandFontPt: 7.2,
-  brandAlign: "left",
+  brandAlign: "center",
   brandInverted: false,
   showSlotNumberOnBlank: true,
   logoDataUrl: "",
@@ -236,9 +262,14 @@ export const DEFAULT_TICKET_LAYOUT: TicketLayoutConfig = {
   guestNameMode: "surname",
   alwaysShowHonorificLabel: false,
   honorificLabel: "SR./SRA.:",
-  hourMode: "system",
+  hourMode: "hidden",
   hourLabel: "HORA:",
   hourFontPt: 7.9,
+  guestRightType: "table",
+  guestRightLabel: "MESA:",
+  guestRightSource: "blank",
+  guestRightStyle: "underline",
+  guestRightWidthMm: 9,
   guestAlign: "space-between",
 
   metaFontPt: 6.8,
@@ -283,7 +314,7 @@ export const DEFAULT_TICKET_LAYOUT: TicketLayoutConfig = {
   obsIncludeCelebrations: true,
   obsIncludeNotes: true,
   obsGuideLines: 0,
-  obsInnerFrame: false,
+  obsInnerFrame: true,
 };
 
 export const CLASSIC_LEFT_PLUMON_PRESET: TicketLayoutConfig = {
@@ -297,6 +328,7 @@ export const CLASSIC_LEFT_PLUMON_PRESET: TicketLayoutConfig = {
   honorificLabel: "SR./SRA.:",
   headerFontPt: 11.5,
   hourMode: "hidden",
+  guestRightType: "hidden",
   sectionFullWidth: true,
   checkColumnStyle: "open_lanes",
   obsMinHeightMm: 26,
@@ -352,6 +384,74 @@ export const CLASSIC_LEFT_PLUMON_PRESET: TicketLayoutConfig = {
     },
   ],
 };
+
+export function resolveGuestRightSlot(cfg?: TicketLayoutConfig): {
+  type: TicketGuestRightType;
+  label: string;
+  valueSource: "system" | "blank";
+  displayStyle: "box" | "underline" | "plain" | "inverted";
+  widthMm: number;
+  fontPt: number;
+} {
+  const c = cfg ?? DEFAULT_TICKET_LAYOUT;
+  const fontPt = Number(c.hourFontPt) || 7.9;
+  const widthMm = Math.max(4, Math.min(35, Number(c.guestRightWidthMm) || 9));
+
+  if (c.guestRightType) {
+    const defaultLabel =
+      c.guestRightType === "table"
+        ? "MESA:"
+        : c.guestRightType === "hour"
+          ? "HORA:"
+          : c.guestRightType === "room"
+            ? "HAB:"
+            : c.guestRightType === "waiter"
+              ? "MESERO:"
+              : c.guestRightType === "pax"
+                ? "PAX:"
+                : c.guestRightType === "category"
+                  ? "CAT:"
+                  : "";
+    return {
+      type: c.guestRightType,
+      label: c.guestRightLabel !== undefined ? c.guestRightLabel : defaultLabel,
+      valueSource: c.guestRightSource ?? "blank",
+      displayStyle: c.guestRightStyle ?? "underline",
+      widthMm,
+      fontPt,
+    };
+  }
+
+  const legacyMode = c.hourMode ?? "hidden";
+  if (legacyMode === "hidden") {
+    return {
+      type: "hidden",
+      label: c.hourLabel ?? "HORA:",
+      valueSource: "blank",
+      displayStyle: "underline",
+      widthMm,
+      fontPt,
+    };
+  }
+  if (legacyMode === "blank_line") {
+    return {
+      type: "hour",
+      label: c.hourLabel ?? "HORA:",
+      valueSource: "blank",
+      displayStyle: "underline",
+      widthMm,
+      fontPt,
+    };
+  }
+  return {
+    type: "hour",
+    label: "",
+    valueSource: "system",
+    displayStyle: "plain",
+    widthMm,
+    fontPt,
+  };
+}
 
 export function getPaperDimensionsMm(config: TicketLayoutConfig): { widthMm: number; heightMm: number } {
   const preset = config.paperPreset ?? "letter";
@@ -423,22 +523,45 @@ export function computeNormalizedColumnWidths(layout?: TicketLayoutConfig): {
 
 export function validateTicketLayout(value: unknown): TicketLayoutConfig {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("El diseño de comanda no es válido.");
+    throw new Error("El dise\u00f1o de comanda no es v\u00e1lido.");
   }
   const raw = value as Partial<TicketLayoutConfig>;
+
+  // Preservar compatibilidad con presets antiguos que solo guardaban hourMode
+  const guestRightPatch: Partial<TicketLayoutConfig> = raw.guestRightType
+    ? {}
+    : raw.hourMode === "hidden"
+      ? { guestRightType: "hidden" }
+      : raw.hourMode === "blank_line"
+        ? {
+            guestRightType: "hour",
+            guestRightLabel: raw.hourLabel ?? "HORA:",
+            guestRightSource: "blank",
+            guestRightStyle: "underline",
+          }
+        : raw.hourMode === "system"
+          ? {
+              guestRightType: "hour",
+              guestRightLabel: "",
+              guestRightSource: "system",
+              guestRightStyle: "plain",
+            }
+          : {};
+
   const c: TicketLayoutConfig = {
     ...DEFAULT_TICKET_LAYOUT,
     ...raw,
+    ...guestRightPatch,
     blockOrder:
       Array.isArray(raw.blockOrder) && raw.blockOrder.length > 0
-        ? (raw.blockOrder.filter((b): b is TicketBlockId =>
-          DEFAULT_BLOCK_ORDER.includes(b as TicketBlockId)
-        ))
-        : DEFAULT_BLOCK_ORDER,
+        ? raw.blockOrder.filter((b): b is TicketBlockId =>
+            DEFAULT_BLOCK_ORDER.includes(b as TicketBlockId)
+          )
+        : [...DEFAULT_BLOCK_ORDER],
     hiddenBlocks: Array.isArray(raw.hiddenBlocks)
       ? raw.hiddenBlocks.filter((b): b is TicketBlockId =>
-        DEFAULT_BLOCK_ORDER.includes(b as TicketBlockId)
-      )
+          DEFAULT_BLOCK_ORDER.includes(b as TicketBlockId)
+        )
       : [],
     metaFields:
       Array.isArray(raw.metaFields) && raw.metaFields.length > 0
@@ -468,7 +591,7 @@ export function validateTicketLayout(value: unknown): TicketLayoutConfig {
   for (const [key, min, max] of ranges) {
     const n = c[key];
     if (typeof n !== "number" || !Number.isFinite(n) || n < min || n > max) {
-      throw new Error(`Valor inválido: ${key}.`);
+      throw new Error(`Valor inv\u00e1lido: ${key}.`);
     }
   }
 
@@ -481,7 +604,7 @@ export function validateTicketLayout(value: unknown): TicketLayoutConfig {
     typeof c.wrapDishNames !== "boolean" ||
     typeof c.showHonorific !== "boolean"
   ) {
-    throw new Error("El diseño de comanda contiene opciones inválidas.");
+    throw new Error("El dise\u00f1o de comanda contiene opciones inv\u00e1lidas.");
   }
 
   const { widthMm: paperW } = getPaperDimensionsMm(c);
@@ -551,7 +674,7 @@ export function useTicketLayoutConfig() {
       setError(
         cause && typeof cause === "object" && "message" in cause && typeof cause.message === "string"
           ? cause.message
-          : "No se pudo cargar el diseño de comanda."
+          : "No se pudo cargar el dise\u00f1o de comanda."
       );
       return null;
     } finally {

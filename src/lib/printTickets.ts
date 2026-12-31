@@ -240,6 +240,7 @@ import {
   DEFAULT_TICKET_LAYOUT,
   getPaperDimensionsMm,
   resolveFontStack,
+  resolveGuestRightSlot,
   type TicketCustomBlock,
   type TicketLayoutConfig,
   type TicketMetaFieldConfig,
@@ -1313,21 +1314,24 @@ export function buildAdaptivePrintCss(spec: AdaptivePrintSpec): string {
   `;
 }
 
-function resolveMetaValue(
-  field: TicketMetaFieldConfig,
+function resolveTicketFieldValue(
+  type: TicketMetaFieldConfig["type"],
+  valueSource: "system" | "blank",
   comanda: ShiftComanda | null,
   cfg: TicketLayoutConfig
 ): string {
-  if (!comanda || field.valueSource === "blank") return "";
-  switch (field.type) {
+  if (!comanda || valueSource === "blank") return "";
+  switch (type) {
     case "pax":
       return String(Math.max(1, Math.round(Number(comanda.pax) || 1)));
     case "waiter": {
       const raw = comanda.mesero?.trim() || comanda.dessert_board?.server_name?.trim() || "";
       return /^_+$/.test(raw) ? "" : raw;
     }
-    case "table":
-      return comanda.mesa?.trim() || "";
+    case "table": {
+      const raw = comanda.mesa?.trim() || "";
+      return /^(?:s\/m|s\/n|sn|-+|_+)$/i.test(raw) ? "" : raw;
+    }
     case "room":
       return comanda.habitacion?.trim() || "";
     case "hour":
@@ -1338,6 +1342,14 @@ function resolveMetaValue(
     default:
       return "";
   }
+}
+
+function resolveMetaValue(
+  field: TicketMetaFieldConfig,
+  comanda: ShiftComanda | null,
+  cfg: TicketLayoutConfig
+): string {
+  return resolveTicketFieldValue(field.type, field.valueSource, comanda, cfg);
 }
 
 function renderCustomBlocksHtml(
@@ -1408,62 +1420,95 @@ export function renderSingleTicketHtml(params: {
       : "__________"
     : formatTicketDisplayName(comanda.huesped, cfg);
 
-  const hourMode = cfg.hourMode ?? "system";
-  const hourHtml =
-    hourMode === "hidden"
-      ? ""
-      : hourMode === "blank_line" || isBlank
-        ? `<span class="ticket-hour">${escapeHtml(cfg.hourLabel ? `${cfg.hourLabel} ` : "")}______</span>`
-        : `<span class="ticket-hour">${escapeHtml(
-          formatTicketTime(comanda.hora, cfg.timeFormat ?? "12h")
-        )}</span>`;
+  const guestRight = resolveGuestRightSlot(cfg);
+  let hourHtml = "";
+  if (guestRight.type !== "hidden") {
+    const rightVal = resolveTicketFieldValue(
+      guestRight.type,
+      isBlank ? "blank" : guestRight.valueSource,
+      comanda,
+      cfg
+    );
+    const pt = guestRight.fontPt;
+    const wMm = guestRight.widthMm;
+    let rightValSpan = "";
+    if (guestRight.displayStyle === "box") {
+      rightValSpan = `<span class="meta-val-box" style="font-size:${pt}pt;">${
+        rightVal ? escapeHtml(rightVal) : "&nbsp;&nbsp;"
+      }</span>`;
+    } else if (guestRight.displayStyle === "inverted") {
+      rightValSpan = `<span class="meta-val-inverted" style="font-size:${pt}pt;">${
+        rightVal ? escapeHtml(rightVal) : "&nbsp;&nbsp;"
+      }</span>`;
+    } else if (guestRight.displayStyle === "plain") {
+      rightValSpan = `<span class="meta-val-plain" style="font-size:${pt}pt;">${
+        rightVal ? escapeHtml(rightVal) : "______"
+      }</span>`;
+    } else {
+      rightValSpan = `<span class="meta-val-underline" style="font-size:${pt}pt;width:${
+        rightVal ? "auto" : `${wMm}mm`
+      };min-width:${wMm}mm;flex:0 0 auto;text-align:center;">${
+        rightVal ? escapeHtml(rightVal) : "&nbsp;"
+      }</span>`;
+    }
+    const rightLabelHtml = guestRight.label.trim()
+      ? `<span class="meta-label">${escapeHtml(guestRight.label.trim())}</span>`
+      : "";
+    hourHtml = `<span class="ticket-hour" style="font-size:${pt}pt;display:inline-flex;align-items:baseline;gap:0.7mm;">${rightLabelHtml}${rightValSpan}</span>`;
+  }
 
   const guestHtml = hidden.has("guest")
     ? ""
     : `<div class="ticket-guest-row">
-        <span class="ticket-surname">${cfg.guestNameMode === "blank_line" && !isBlank
-      ? `${cfg.alwaysShowHonorificLabel && cfg.honorificLabel
-        ? `${escapeHtml(cfg.honorificLabel)} `
-        : ""
-      }<span class="ticket-blank-line">&nbsp;</span>`
-      : escapeHtml(displayName)
-    }</span>
+        <span class="ticket-surname">${
+          cfg.guestNameMode === "blank_line" && !isBlank
+            ? `${
+                cfg.alwaysShowHonorificLabel && cfg.honorificLabel
+                  ? `${escapeHtml(cfg.honorificLabel)} `
+                  : ""
+              }<span class="ticket-blank-line">&nbsp;</span>`
+            : escapeHtml(displayName)
+        }</span>
         ${hourHtml}
       </div>`;
 
   const fields = (cfg.metaFields ?? DEFAULT_META_FIELDS).filter((f) => f.visible);
-  const renderMetaRow = (rowNum: 1 | 2) => {
+  const renderMetaRow = (rowNum: 1 | 2 | 3) => {
     const rowFields = fields.filter((f) => (f.row ?? 1) === rowNum);
     if (rowFields.length === 0) return "";
     const items = rowFields
       .map((f) => {
         const val = resolveMetaValue(f, comanda, cfg);
-        const modeClass =
-          f.widthMode === "flex" ? "mode-flex" : "mode-auto";
-        const fixedStyle =
-          f.widthMode === "fixed" ? `style="width:${f.fixedWidthMm || 8}mm;"` : "";
-        const pt = f.valueFontPt || (f.type === "pax" ? cfg.paxBadgeFontPt ?? 12.5 : cfg.metaFontPt ?? 7.2);
+        const modeClass = f.widthMode === "flex" ? "mode-flex" : "mode-auto";
+        const pt =
+          f.valueFontPt ||
+          (f.type === "pax" ? cfg.paxBadgeFontPt ?? 12.5 : cfg.metaFontPt ?? 7.2);
 
         let valueSpan = "";
         if (f.displayStyle === "box") {
-          valueSpan = `<span class="meta-val-box" style="font-size:${pt}pt;">${val ? escapeHtml(val) : "&nbsp;&nbsp;"
-            }</span>`;
+          valueSpan = `<span class="meta-val-box" style="font-size:${pt}pt;">${
+            val ? escapeHtml(val) : "&nbsp;&nbsp;"
+          }</span>`;
         } else if (f.displayStyle === "inverted") {
-          valueSpan = `<span class="meta-val-inverted" style="font-size:${pt}pt;">${val ? escapeHtml(val) : "&nbsp;&nbsp;"
-            }</span>`;
+          valueSpan = `<span class="meta-val-inverted" style="font-size:${pt}pt;">${
+            val ? escapeHtml(val) : "&nbsp;&nbsp;"
+          }</span>`;
         } else if (f.displayStyle === "plain") {
-          valueSpan = `<span class="meta-val-plain" style="font-size:${pt}pt;">${val ? escapeHtml(val) : "____"
-            }</span>`;
+          valueSpan = `<span class="meta-val-plain" style="font-size:${pt}pt;">${
+            val ? escapeHtml(val) : "______"
+          }</span>`;
         } else {
+          const wMm = Math.max(4, Number(f.fixedWidthMm) || 9);
           const wStyle =
             f.widthMode === "fixed"
-              ? `width:${f.fixedWidthMm || 7}mm;flex:0 0 auto;`
+              ? `width:${val ? "auto" : `${wMm}mm`};min-width:${wMm}mm;flex:0 0 auto;text-align:center;`
               : "";
-          valueSpan = `<span class="meta-val-underline" style="font-size:${pt}pt;${wStyle}">${val ? escapeHtml(val) : "&nbsp;"
-            }</span>`;
+          valueSpan = `<span class="meta-val-underline" style="font-size:${pt}pt;${wStyle}">${
+            val ? escapeHtml(val) : "&nbsp;"
+          }</span>`;
         }
 
-        return `<span class="meta-item ${modeClass}" ${fixedStyle}><span class="meta-label">${escapeHtml(
+        return `<span class="meta-item ${modeClass}"><span class="meta-label">${escapeHtml(
           f.label
         )}</span>${valueSpan}</span>`;
       })
@@ -1473,10 +1518,11 @@ export function renderSingleTicketHtml(params: {
 
   const metaRow1 = renderMetaRow(1);
   const metaRow2 = renderMetaRow(2);
+  const metaRow3 = renderMetaRow(3);
   const metaHtml =
-    hidden.has("meta") || (!metaRow1 && !metaRow2)
+    hidden.has("meta") || (!metaRow1 && !metaRow2 && !metaRow3)
       ? ""
-      : `<div class="ticket-meta-wrap">${metaRow1}${metaRow2}</div>`;
+      : `<div class="ticket-meta-wrap">${metaRow1}${metaRow2}${metaRow3}</div>`;
 
   const showChange = cfg.showChangeColumn !== false;
   const showTrab = cfg.showTrabColumn !== false;

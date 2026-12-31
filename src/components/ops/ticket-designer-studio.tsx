@@ -34,11 +34,14 @@ import {
   DEFAULT_TICKET_LAYOUT,
   getPaperDimensionsMm,
   resolveFontStack,
+  resolveGuestRightSlot,
   useTicketLayoutConfig,
   validateTicketLayout,
   type SavedTicketPreset,
   type TicketBlockId,
   type TicketCustomBlock,
+  type TicketFieldType,
+  type TicketGuestRightType,
   type TicketFontFamily,
   type TicketLayoutConfig,
   type TicketMetaFieldConfig,
@@ -63,7 +66,7 @@ type InspectorTab = "estructura" | "encabezado" | "tabla" | "observaciones" | "h
 
 const BLOCK_LABELS: Record<TicketBlockId, string> = {
   brand: "1. Marca / Título / Logo",
-  guest: "2. Huésped y Hora",
+  guest: "2. Apellido y Campo Derecho (Mesa / Hora)",
   meta: "3. Campos (PAX / Mesero / Mesa...)",
   courses: "4. Tabla de Tiempos y Carriles",
   observations: "5. Observaciones y Plumón",
@@ -414,30 +417,110 @@ function DesignerEditor({
     updateDraft({ metaFields: list });
   }
 
-  function addMetaField(type: TicketMetaFieldConfig["type"]) {
-    const defaultsByType: Record<TicketMetaFieldConfig["type"], { label: string; style: TicketMetaFieldConfig["displayStyle"]; src: "system" | "blank" }> = {
-      pax: { label: "PAX:", style: "box", src: "system" },
+  function addMetaField(
+    type: TicketFieldType,
+    presetOpts?: { label?: string; valueSource?: "system" | "blank"; displayStyle?: TicketMetaFieldConfig["displayStyle"]; row?: 1 | 2 | 3; widthMode?: "auto" | "flex" | "fixed"; fixedWidthMm?: number }
+  ) {
+    const defaultsByType: Record<
+      TicketFieldType,
+      { label: string; style: TicketMetaFieldConfig["displayStyle"]; src: "system" | "blank" }
+    > = {
+      pax: { label: "PAX:", style: "plain", src: "system" },
       waiter: { label: "MESERO:", style: "underline", src: "system" },
       table: { label: "MESA:", style: "underline", src: "blank" },
       room: { label: "HAB:", style: "underline", src: "system" },
-      hour: { label: "HORA:", style: "underline", src: "system" },
+      hour: { label: "HORA:", style: "plain", src: "system" },
       category: { label: "CAT:", style: "plain", src: "system" },
-      custom: { label: "CAMPO:", style: "underline", src: "blank" },
+      custom: { label: "HORA:", style: "underline", src: "blank" },
     };
     const info = defaultsByType[type];
     const nextField: TicketMetaFieldConfig = {
       id: `mf-${crypto.randomUUID().slice(0, 6)}`,
       type,
-      label: info.label,
+      label: presetOpts?.label ?? info.label,
       visible: true,
-      row: 2,
-      displayStyle: info.style,
-      valueSource: info.src,
-      widthMode: type === "waiter" || type === "custom" ? "flex" : "auto",
-      fixedWidthMm: 10,
-      valueFontPt: 7.5,
+      row: presetOpts?.row ?? 2,
+      displayStyle: presetOpts?.displayStyle ?? info.style,
+      valueSource: presetOpts?.valueSource ?? info.src,
+      widthMode:
+        presetOpts?.widthMode ??
+        (type === "waiter" ? "flex" : (presetOpts?.valueSource ?? info.src) === "blank" ? "fixed" : "auto"),
+      fixedWidthMm: presetOpts?.fixedWidthMm ?? 11,
+      valueFontPt: type === "pax" ? 12.5 : 7.5,
     };
     updateDraft({ metaFields: [...(draft.metaFields ?? DEFAULT_META_FIELDS), nextField] });
+  }
+
+  function applyMesaTopDualHourPreset() {
+    const currentFields = draft.metaFields ?? DEFAULT_META_FIELDS;
+    const existingPax = currentFields.find((f) => f.type === "pax");
+    const existingWaiter = currentFields.find((f) => f.type === "waiter");
+    const existingHour = currentFields.find((f) => f.type === "hour");
+
+    updateDraft({
+      hourMode: "hidden",
+      guestRightType: "table",
+      guestRightLabel: "MESA:",
+      guestRightSource: "blank",
+      guestRightStyle: "underline",
+      guestRightWidthMm: 9,
+      metaFields: [
+        existingPax
+          ? { ...existingPax, row: 1, visible: true }
+          : {
+              id: "pax",
+              type: "pax",
+              label: "PAX:",
+              visible: true,
+              row: 1,
+              displayStyle: "plain",
+              valueSource: "system",
+              widthMode: "auto",
+              fixedWidthMm: 9,
+              valueFontPt: 12.5,
+            },
+        existingWaiter
+          ? { ...existingWaiter, row: 1, visible: true, widthMode: "flex" }
+          : {
+              id: "waiter",
+              type: "waiter",
+              label: "MESERO:",
+              visible: true,
+              row: 1,
+              displayStyle: "underline",
+              valueSource: "system",
+              widthMode: "flex",
+              fixedWidthMm: 22,
+              valueFontPt: 7.2,
+            },
+        {
+          id: "hour_res",
+          type: "hour",
+          label: "HORA:",
+          visible: true,
+          row: 2,
+          displayStyle: "plain",
+          valueSource: "system",
+          widthMode: "auto",
+          fixedWidthMm: 14,
+          valueFontPt: existingHour?.valueFontPt ?? 7.5,
+        },
+        {
+          id: "hour_arrival",
+          type: "hour",
+          label: "HORA:",
+          visible: true,
+          row: 2,
+          displayStyle: "underline",
+          valueSource: "blank",
+          widthMode: "fixed",
+          fixedWidthMm: 11,
+          valueFontPt: existingHour?.valueFontPt ?? 7.5,
+        },
+      ],
+    });
+    setIsErrorMsg(false);
+    setMessage("Acomodo aplicado: MESA arriba + PAX/MESERO en Fila 1 + HORA reserva vs HORA llegada en Fila 2. Pulsa Guardar Diseño Oficial.");
   }
 
   function removeMetaField(id: string) {
@@ -1176,121 +1259,258 @@ function DesignerEditor({
                 </div>
               </div>
 
-              {/* Huésped y Hora */}
-              <div className="rounded-xl bg-white border border-slate-200 p-3 space-y-2.5">
-                <p className="text-xs font-bold">Nombre del Huésped y Hora</p>
-                <div className="grid grid-cols-2 gap-2">
-                  <label className={labelClass}>
-                    <span>Modo de Nombre</span>
-                    <select
-                      className={inputClass}
-                      value={draft.guestNameMode ?? "surname"}
-                      onChange={(e) =>
-                        updateDraft({
-                          guestNameMode: e.target.value as "surname" | "full_name" | "blank_line",
-                        })
-                      }
-                    >
-                      <option value="surname">Solo 1 Apellido limpio</option>
-                      <option value="full_name">Nombre completo</option>
-                      <option value="blank_line">Línea en blanco (a pluma)</option>
-                    </select>
-                  </label>
-                  <label className={labelClass}>
-                    <span>Tamaño Apellido (pt)</span>
-                    <input
-                      type="number"
-                      min={6}
-                      max={20}
-                      step={0.5}
-                      className={inputClass}
-                      value={draft.headerFontPt}
-                      onChange={(e) => updateDraft({ headerFontPt: e.target.valueAsNumber || 11 })}
-                    />
-                  </label>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2 items-end">
-                  <label className="flex items-center gap-1.5 text-xs font-medium">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(draft.alwaysShowHonorificLabel)}
-                      onChange={(e) =>
-                        updateDraft({ alwaysShowHonorificLabel: e.target.checked })
-                      }
-                    />
-                    <span>Imprimir prefijo fijo:</span>
-                  </label>
-                  <input
-                    type="text"
-                    className={inputClass}
-                    value={draft.honorificLabel ?? "SR./SRA.:"}
-                    onChange={(e) => updateDraft({ honorificLabel: e.target.value })}
-                    placeholder="SR./SRA.:"
-                  />
-                </div>
-
-                <div className="grid grid-cols-3 gap-2">
-                  <label className={labelClass}>
-                    <span>Hora arriba</span>
-                    <select
-                      className={inputClass}
-                      value={draft.hourMode ?? "system"}
-                      onChange={(e) =>
-                        updateDraft({
-                          hourMode: e.target.value as "system" | "blank_line" | "hidden",
-                        })
-                      }
-                    >
-                      <option value="system">Automática</option>
-                      <option value="blank_line">Línea a pluma</option>
-                      <option value="hidden">Ocultar arriba</option>
-                    </select>
-                  </label>
-                  <label className={labelClass}>
-                    <span>Formato Hora</span>
-                    <select
-                      className={inputClass}
-                      value={draft.timeFormat}
-                      onChange={(e) =>
-                        updateDraft({ timeFormat: e.target.value as "12h" | "24h" })
-                      }
-                    >
-                      <option value="12h">12h (6:00 PM)</option>
-                      <option value="24h">24h (18:00)</option>
-                    </select>
-                  </label>
-                  <label className={labelClass}>
-                    <span>Hora (pt)</span>
-                    <input
-                      type="number"
-                      min={5}
-                      max={16}
-                      step={0.2}
-                      className={inputClass}
-                      value={draft.hourFontPt ?? 7.9}
-                      onChange={(e) => updateDraft({ hourFontPt: e.target.valueAsNumber || 7.9 })}
-                    />
-                  </label>
-                </div>
+              {/* Botón rápido del acomodo solicitado */}
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-2.5 flex items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-emerald-950">
+                  Acomodo sugerido: <b>MESA arriba</b> + <b>HORA reserva vs. HORA llegada</b>
+                </span>
+                <button
+                  type="button"
+                  onClick={applyMesaTopDualHourPreset}
+                  className="shrink-0 rounded-lg bg-emerald-800 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-900 cursor-pointer"
+                >
+                  Aplicar
+                </button>
               </div>
 
-              {/* Constructor libre de campos PAX / MESERO / MESA / HAB / HORA / Libres */}
+              {/* Apellido + Esquina Superior Derecha Libre */}
+              {(() => {
+                const gr = resolveGuestRightSlot(draft);
+                return (
+                  <div className="rounded-xl bg-white border border-slate-200 p-3 space-y-3">
+                    <p className="text-xs font-bold">2. Fila de Apellido + Campo Derecho (Arriba)</p>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className={labelClass}>
+                        <span>Modo de Nombre (Izquierda)</span>
+                        <select
+                          className={inputClass}
+                          value={draft.guestNameMode ?? "surname"}
+                          onChange={(e) =>
+                            updateDraft({
+                              guestNameMode: e.target.value as "surname" | "full_name" | "blank_line",
+                            })
+                          }
+                        >
+                          <option value="surname">Solo 1 Apellido limpio</option>
+                          <option value="full_name">Nombre completo</option>
+                          <option value="blank_line">Línea en blanco (a pluma)</option>
+                        </select>
+                      </label>
+                      <label className={labelClass}>
+                        <span>Tamaño Apellido (pt)</span>
+                        <input
+                          type="number"
+                          min={6}
+                          max={20}
+                          step={0.5}
+                          className={inputClass}
+                          value={draft.headerFontPt}
+                          onChange={(e) => updateDraft({ headerFontPt: e.target.valueAsNumber || 11 })}
+                        />
+                      </label>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 items-end">
+                      <label className="flex items-center gap-1.5 text-xs font-medium">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(draft.alwaysShowHonorificLabel)}
+                          onChange={(e) =>
+                            updateDraft({ alwaysShowHonorificLabel: e.target.checked })
+                          }
+                        />
+                        <span>Imprimir prefijo fijo:</span>
+                      </label>
+                      <input
+                        type="text"
+                        className={inputClass}
+                        value={draft.honorificLabel ?? "SR./SRA.:"}
+                        onChange={(e) => updateDraft({ honorificLabel: e.target.value })}
+                        placeholder="SR./SRA.:"
+                      />
+                    </div>
+
+                    <div className="border-t border-slate-200 pt-2.5 space-y-2">
+                      <p className="text-[11px] font-bold text-slate-800">
+                        Esquina derecha junto al Apellido (Mesa / Hora / Libre)
+                      </p>
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className={labelClass}>
+                          <span>Campo a mostrar</span>
+                          <select
+                            className={inputClass}
+                            value={gr.type}
+                            onChange={(e) => {
+                              const nextType = e.target.value as TicketGuestRightType;
+                              const suggestedLabel =
+                                nextType === "table"
+                                  ? "MESA:"
+                                  : nextType === "hour"
+                                    ? "HORA:"
+                                    : nextType === "room"
+                                      ? "HAB:"
+                                      : nextType === "waiter"
+                                        ? "MESERO:"
+                                        : nextType === "pax"
+                                          ? "PAX:"
+                                          : nextType === "category"
+                                            ? "CAT:"
+                                            : nextType === "custom"
+                                              ? "CAMPO:"
+                                              : "";
+                              updateDraft({
+                                hourMode: nextType === "hidden" ? "hidden" : draft.hourMode,
+                                guestRightType: nextType,
+                                guestRightLabel: suggestedLabel,
+                              });
+                            }}
+                          >
+                            <option value="table">Mesa</option>
+                            <option value="hour">Hora</option>
+                            <option value="room">Habitación</option>
+                            <option value="waiter">Mesero</option>
+                            <option value="pax">PAX</option>
+                            <option value="category">Categoría</option>
+                            <option value="custom">Campo libre (pluma)</option>
+                            <option value="hidden">Ninguno (ocultar)</option>
+                          </select>
+                        </label>
+
+                        {gr.type !== "hidden" && (
+                          <label className={labelClass}>
+                            <span>Etiqueta</span>
+                            <input
+                              type="text"
+                              className={inputClass}
+                              value={gr.label}
+                              onChange={(e) =>
+                                updateDraft({
+                                  guestRightType: gr.type,
+                                  guestRightLabel: e.target.value,
+                                })
+                              }
+                              placeholder="Ej. MESA:"
+                            />
+                          </label>
+                        )}
+                      </div>
+
+                      {gr.type !== "hidden" && (
+                        <div className="grid grid-cols-4 gap-1.5">
+                          <label className={labelClass}>
+                            <span>Valor</span>
+                            <select
+                              className={inputClass}
+                              value={gr.valueSource}
+                              onChange={(e) =>
+                                updateDraft({
+                                  guestRightType: gr.type,
+                                  guestRightSource: e.target.value as "system" | "blank",
+                                })
+                              }
+                            >
+                              <option value="blank">Vacío (pluma)</option>
+                              <option value="system">Dato sistema</option>
+                            </select>
+                          </label>
+
+                          <label className={labelClass}>
+                            <span>Estilo</span>
+                            <select
+                              className={inputClass}
+                              value={gr.displayStyle}
+                              onChange={(e) =>
+                                updateDraft({
+                                  guestRightType: gr.type,
+                                  guestRightStyle: e.target.value as
+                                    | "underline"
+                                    | "plain"
+                                    | "box"
+                                    | "inverted",
+                                })
+                              }
+                            >
+                              <option value="underline">Línea pluma</option>
+                              <option value="plain">Texto simple</option>
+                              <option value="box">Recuadro</option>
+                              <option value="inverted">Fondo negro</option>
+                            </select>
+                          </label>
+
+                          <label className={labelClass}>
+                            <span>Línea (mm)</span>
+                            <input
+                              type="number"
+                              min={4}
+                              max={35}
+                              step={0.5}
+                              className={inputClass}
+                              value={gr.widthMm}
+                              onChange={(e) =>
+                                updateDraft({
+                                  guestRightType: gr.type,
+                                  guestRightWidthMm: e.target.valueAsNumber || 9,
+                                })
+                              }
+                            />
+                          </label>
+
+                          <label className={labelClass}>
+                            <span>Letra (pt)</span>
+                            <input
+                              type="number"
+                              min={5}
+                              max={16}
+                              step={0.2}
+                              className={inputClass}
+                              value={gr.fontPt}
+                              onChange={(e) =>
+                                updateDraft({
+                                  guestRightType: gr.type,
+                                  hourFontPt: e.target.valueAsNumber || 7.9,
+                                })
+                              }
+                            />
+                          </label>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Constructor libre de campos PAX / MESERO / HORA RESERVA / HORA LLEGADA / Libres */}
               <div className="rounded-xl bg-white border border-slate-200 p-3 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <p className="text-xs font-bold">Campos Operativos (1 o 2 Filas)</p>
-                  <label className="flex items-center gap-1 text-[11px]">
-                    <span>Etiqueta (pt):</span>
-                    <input
-                      type="number"
-                      min={5}
-                      max={12}
-                      step={0.2}
-                      className="w-14 rounded border border-slate-300 px-1.5 py-0.5 text-xs"
-                      value={draft.metaFontPt ?? 6.8}
-                      onChange={(e) => updateDraft({ metaFontPt: e.target.valueAsNumber || 6.8 })}
-                    />
-                  </label>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-bold">3. Filas Inferiores (PAX, Mesero, Horas...)</p>
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <label className="flex items-center gap-1">
+                      <span>Formato:</span>
+                      <select
+                        className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[11px]"
+                        value={draft.timeFormat}
+                        onChange={(e) =>
+                          updateDraft({ timeFormat: e.target.value as "12h" | "24h" })
+                        }
+                      >
+                        <option value="12h">12h (6:30 PM)</option>
+                        <option value="24h">24h (18:30)</option>
+                      </select>
+                    </label>
+                    <label className="flex items-center gap-1">
+                      <span>Etiqueta (pt):</span>
+                      <input
+                        type="number"
+                        min={5}
+                        max={12}
+                        step={0.2}
+                        className="w-13 rounded border border-slate-300 px-1.5 py-0.5 text-xs"
+                        value={draft.metaFontPt ?? 6.8}
+                        onChange={(e) => updateDraft({ metaFontPt: e.target.valueAsNumber || 6.8 })}
+                      />
+                    </label>
+                  </div>
                 </div>
 
                 <div className="space-y-2">
@@ -1300,27 +1520,48 @@ function DesignerEditor({
                       className="rounded-lg border border-slate-200 bg-slate-50 p-2 space-y-1.5 text-xs"
                     >
                       <div className="flex items-center justify-between gap-1">
-                        <div className="flex items-center gap-1.5 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5 flex-1">
                           <input
                             type="checkbox"
                             checked={f.visible}
                             onChange={(e) => updateMetaField(f.id, { visible: e.target.checked })}
+                            title="Mostrar u ocultar campo"
                           />
+                          <select
+                            aria-label="Tipo de dato"
+                            className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[11px] font-medium"
+                            value={f.type}
+                            onChange={(e) =>
+                              updateMetaField(f.id, {
+                                type: e.target.value as TicketFieldType,
+                              })
+                            }
+                          >
+                            <option value="pax">PAX</option>
+                            <option value="waiter">Mesero</option>
+                            <option value="hour">Hora</option>
+                            <option value="table">Mesa</option>
+                            <option value="room">Hab.</option>
+                            <option value="category">Categoría</option>
+                            <option value="custom">Libre</option>
+                          </select>
                           <input
                             type="text"
                             className="w-24 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs font-bold"
                             value={f.label}
                             onChange={(e) => updateMetaField(f.id, { label: e.target.value })}
+                            placeholder="Etiqueta"
                           />
                           <select
                             className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[11px]"
                             value={f.row}
                             onChange={(e) =>
-                              updateMetaField(f.id, { row: Number(e.target.value) as 1 | 2 })
+                              updateMetaField(f.id, { row: Number(e.target.value) as 1 | 2 | 3 })
                             }
                           >
                             <option value={1}>Fila 1</option>
                             <option value={2}>Fila 2</option>
+                            <option value={3}>Fila 3</option>
                           </select>
                         </div>
                         <div className="flex items-center gap-0.5">
@@ -1329,6 +1570,7 @@ function DesignerEditor({
                             disabled={idx === 0}
                             onClick={() => moveMetaField(f.id, -1)}
                             className="p-1 hover:bg-slate-200 rounded disabled:opacity-30 cursor-pointer"
+                            title="Mover antes"
                           >
                             <ArrowUp className="h-3 w-3" />
                           </button>
@@ -1337,6 +1579,7 @@ function DesignerEditor({
                             disabled={idx === arr.length - 1}
                             onClick={() => moveMetaField(f.id, 1)}
                             className="p-1 hover:bg-slate-200 rounded disabled:opacity-30 cursor-pointer"
+                            title="Mover después"
                           >
                             <ArrowDown className="h-3 w-3" />
                           </button>
@@ -1344,13 +1587,14 @@ function DesignerEditor({
                             type="button"
                             onClick={() => removeMetaField(f.id)}
                             className="p-1 text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
+                            title="Eliminar campo"
                           >
                             <Trash2 className="h-3 w-3" />
                           </button>
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-4 gap-1.5">
+                      <div className="grid grid-cols-5 gap-1">
                         <select
                           className="rounded border border-slate-300 bg-white px-1 py-1 text-[11px]"
                           value={f.displayStyle}
@@ -1361,10 +1605,10 @@ function DesignerEditor({
                           }
                           title="Estilo visual"
                         >
-                          <option value="box">Recuadro</option>
                           <option value="underline">Línea pluma</option>
-                          <option value="inverted">Fondo negro</option>
                           <option value="plain">Texto simple</option>
+                          <option value="box">Recuadro</option>
+                          <option value="inverted">Fondo negro</option>
                         </select>
 
                         <select
@@ -1375,9 +1619,9 @@ function DesignerEditor({
                               valueSource: e.target.value as "system" | "blank",
                             })
                           }
-                          title="Valor impreso o vacío"
+                          title="Origen del valor"
                         >
-                          <option value="system">Dato sistema</option>
+                          <option value="system">Sistema</option>
                           <option value="blank">Vacío (pluma)</option>
                         </select>
 
@@ -1398,22 +1642,33 @@ function DesignerEditor({
 
                         <input
                           type="number"
+                          min={4}
+                          max={40}
+                          step={0.5}
+                          disabled={f.widthMode !== "fixed"}
+                          className="rounded border border-slate-300 bg-white px-1.5 py-1 text-[11px] disabled:opacity-40"
+                          value={f.fixedWidthMm}
+                          onChange={(e) =>
+                            updateMetaField(f.id, {
+                              fixedWidthMm: e.target.valueAsNumber || 10,
+                            })
+                          }
+                          title="Ancho de línea en mm (cuando es Fijo)"
+                        />
+
+                        <input
+                          type="number"
                           min={5}
                           max={22}
                           step={0.5}
                           className="rounded border border-slate-300 bg-white px-1.5 py-1 text-[11px]"
-                          value={
-                            f.widthMode === "fixed" ? f.fixedWidthMm : f.valueFontPt
-                          }
+                          value={f.valueFontPt}
                           onChange={(e) =>
-                            updateMetaField(
-                              f.id,
-                              f.widthMode === "fixed"
-                                ? { fixedWidthMm: e.target.valueAsNumber || 8 }
-                                : { valueFontPt: e.target.valueAsNumber || 8 }
-                            )
+                            updateMetaField(f.id, {
+                              valueFontPt: e.target.valueAsNumber || 7.5,
+                            })
                           }
-                          title={f.widthMode === "fixed" ? "Ancho en mm" : "Tamaño valor (pt)"}
+                          title="Tamaño de letra del valor (pt)"
                         />
                       </div>
                     </div>
@@ -1421,14 +1676,45 @@ function DesignerEditor({
                 </div>
 
                 <div className="flex flex-wrap gap-1 pt-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      addMetaField("hour", {
+                        label: "HORA:",
+                        valueSource: "system",
+                        displayStyle: "plain",
+                        row: 2,
+                        widthMode: "auto",
+                      })
+                    }
+                    className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium hover:bg-slate-100 cursor-pointer"
+                  >
+                    + Hora Reserva
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      addMetaField("hour", {
+                        label: "HORA:",
+                        valueSource: "blank",
+                        displayStyle: "underline",
+                        row: 2,
+                        widthMode: "fixed",
+                        fixedWidthMm: 11,
+                      })
+                    }
+                    className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium hover:bg-slate-100 cursor-pointer"
+                  >
+                    + Hora Llegada (Pluma)
+                  </button>
                   {(
                     [
-                      ["custom", "+ Libre"],
-                      ["hour", "+ Hora"],
+                      ["table", "+ Mesa"],
+                      ["waiter", "+ Mesero"],
+                      ["pax", "+ PAX"],
                       ["room", "+ Habitación"],
                       ["category", "+ Categoría"],
-                      ["waiter", "+ Mesero"],
-                      ["table", "+ Mesa"],
+                      ["custom", "+ Libre"],
                     ] as const
                   ).map(([t, lbl]) => (
                     <button
@@ -2349,7 +2635,24 @@ function InteractiveTicketCard({
       ));
   }
 
-  function renderMetaRow(rowNum: 1 | 2) {
+  function resolvePreviewValue(
+    type: TicketFieldType,
+    valueSource: "system" | "blank"
+  ): string {
+    if (!sample || valueSource === "blank") return "";
+    if (type === "pax") return String(sample.pax ?? 2);
+    if (type === "waiter") return sample.mesero ?? "";
+    if (type === "table") {
+      const m = (sample.mesa ?? "").trim();
+      return /^(?:s\/m|s\/n|sn|-+|_+)$/i.test(m) ? "" : m;
+    }
+    if (type === "room") return sample.habitacion ?? "";
+    if (type === "hour") return formatTicketTime(sample.hora, draft.timeFormat);
+    if (type === "category") return sample.categoria ?? "";
+    return "";
+  }
+
+  function renderMetaRow(rowNum: 1 | 2 | 3) {
     const rowFields = fields.filter((f) => (f.row ?? 1) === rowNum);
     if (rowFields.length === 0) return null;
     return (
@@ -2359,22 +2662,14 @@ function InteractiveTicketCard({
         style={{ fontSize: `${draft.metaFontPt ?? 6.8}pt` }}
       >
         {rowFields.map((f) => {
-          let val = "";
-          if (sample && f.valueSource !== "blank") {
-            if (f.type === "pax") val = String(sample.pax ?? 2);
-            else if (f.type === "waiter") val = sample.mesero ?? "";
-            else if (f.type === "table") val = sample.mesa ?? "";
-            else if (f.type === "room") val = sample.habitacion ?? "";
-            else if (f.type === "hour") val = formatTicketTime(sample.hora, draft.timeFormat);
-            else if (f.type === "category") val = sample.categoria ?? "";
-          }
+          const val = resolvePreviewValue(f.type, f.valueSource);
           const pt = f.valueFontPt || (f.type === "pax" ? 12.5 : 7.2);
+          const wMm = Math.max(4, Number(f.fixedWidthMm) || 9);
           return (
             <span
               key={f.id}
               style={{
                 flex: f.widthMode === "flex" ? "1 1 auto" : "0 0 auto",
-                width: f.widthMode === "fixed" ? `${f.fixedWidthMm}mm` : undefined,
               }}
               className="inline-flex items-center gap-[0.6mm] min-w-0"
             >
@@ -2394,14 +2689,22 @@ function InteractiveTicketCard({
                   {val || "\u00a0\u00a0"}
                 </b>
               ) : f.displayStyle === "plain" ? (
-                <b style={{ fontSize: `${pt}pt` }}>{val || "____"}</b>
+                <b style={{ fontSize: `${pt}pt` }}>{val || "______"}</b>
               ) : (
                 <span
                   style={{
                     fontSize: `${pt}pt`,
-                    width: f.widthMode === "fixed" ? `${f.fixedWidthMm}mm` : undefined,
+                    width:
+                      f.widthMode === "fixed"
+                        ? val
+                          ? "auto"
+                          : `${wMm}mm`
+                        : undefined,
+                    minWidth: f.widthMode === "fixed" ? `${wMm}mm` : "6mm",
                   }}
-                  className="inline-block flex-1 min-w-[6mm] border-b border-zinc-600 px-[0.4mm] font-bold truncate"
+                  className={`inline-block border-b border-zinc-600 px-[0.4mm] font-bold truncate ${
+                    f.widthMode === "fixed" ? "text-center shrink-0" : "flex-1"
+                  }`}
                 >
                   {val || "\u00a0"}
                 </span>
@@ -2414,11 +2717,13 @@ function InteractiveTicketCard({
   }
 
   const obsTexts: string[] = [];
-  if (sample && getObservationsText && draft.obsIncludeAllergies !== false) {
-    obsTexts.push(...getObservationsText(sample).filter(Boolean));
-  }
-  if (sample && draft.obsIncludeNotes && sample.notas?.trim()) {
-    obsTexts.push(sample.notas.trim());
+  if (draft.obsEnabled !== false) {
+    if (sample && getObservationsText && draft.obsIncludeAllergies !== false) {
+      obsTexts.push(...getObservationsText(sample).filter(Boolean));
+    }
+    if (sample && draft.obsIncludeNotes && sample.notas?.trim()) {
+      obsTexts.push(sample.notas.trim());
+    }
   }
 
   return (
@@ -2500,6 +2805,11 @@ function InteractiveTicketCard({
         }
 
         if (bId === "guest") {
+          const gr = resolveGuestRightSlot(draft);
+          const rightVal =
+            gr.type !== "hidden"
+              ? resolvePreviewValue(gr.type, isBlank ? "blank" : gr.valueSource)
+              : "";
           return (
             <div
               key="guest"
@@ -2525,14 +2835,34 @@ function InteractiveTicketCard({
                   displayName
                 )}
               </span>
-              {(draft.hourMode ?? "system") !== "hidden" && (
+
+              {gr.type !== "hidden" && (
                 <span
-                  style={{ fontSize: `${draft.hourFontPt ?? 7.9}pt` }}
-                  className="font-bold whitespace-nowrap shrink-0"
+                  style={{ fontSize: `${gr.fontPt}pt` }}
+                  className="inline-flex items-baseline gap-[0.7mm] font-bold whitespace-nowrap shrink-0"
                 >
-                  {draft.hourMode === "blank_line" || isBlank
-                    ? `${draft.hourLabel ? `${draft.hourLabel} ` : ""}______`
-                    : formatTicketTime(sample.hora, draft.timeFormat)}
+                  {gr.label.trim() ? <b>{gr.label.trim()}</b> : null}
+                  {gr.displayStyle === "box" ? (
+                    <b className="inline-block border border-black px-[1.4mm] py-[0.3mm] rounded-[0.8mm] font-black leading-none">
+                      {rightVal || "\u00a0\u00a0"}
+                    </b>
+                  ) : gr.displayStyle === "inverted" ? (
+                    <b className="inline-block bg-black text-white px-[1.4mm] py-[0.3mm] rounded-[0.8mm] font-black leading-none">
+                      {rightVal || "\u00a0\u00a0"}
+                    </b>
+                  ) : gr.displayStyle === "plain" ? (
+                    <b>{rightVal || "______"}</b>
+                  ) : (
+                    <span
+                      style={{
+                        width: rightVal ? "auto" : `${gr.widthMm}mm`,
+                        minWidth: `${gr.widthMm}mm`,
+                      }}
+                      className="inline-block border-b border-zinc-700 px-[0.4mm] text-center font-bold"
+                    >
+                      {rightVal || "\u00a0"}
+                    </span>
+                  )}
                 </span>
               )}
             </div>
@@ -2549,6 +2879,7 @@ function InteractiveTicketCard({
               >
                 {renderMetaRow(1)}
                 {renderMetaRow(2)}
+                {renderMetaRow(3)}
               </div>
               {renderCustom("after_header")}
             </div>
