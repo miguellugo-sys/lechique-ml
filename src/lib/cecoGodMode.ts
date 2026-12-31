@@ -110,6 +110,7 @@ export const CECO_MODULE_CATALOG: CecoModuleCatalogItem[] = [
     label: "Estudio & Transversales",
     zone: "Admin & Transversales",
     features: [
+      { key: "team_calendar", label: "Calendario de Cocina (Vacaciones y Cumplea\u00f1os)", hint: "Visible en lectura para brigada; modificable solo por Admin" },
       { key: "papeleria_opalina", label: "Papeler\u00eda & Publisher Opalinas", hint: "Dise\u00f1o e impresi\u00f3n milim\u00e9trica de men\u00fas" },
       { key: "live_service_chat", label: "Chat de Servicio en vivo", hint: "Comunicaci\u00f3n sala-cocina en tiempo real" },
       { key: "ai_assistant_bot", label: "Bot Asistente Operativo IA", hint: "Consultas r\u00e1pidas del turno y PAX futuros" },

@@ -7,8 +7,10 @@ import {
   CalendarDays,
   ChevronLeft,
   ChevronRight,
+  Eye,
   Loader2,
   Palmtree,
+  Pencil,
   Plus,
   Sparkles,
   Star,
@@ -78,15 +80,18 @@ function sanitizeImpact(raw: unknown): CalendarImpactLevel {
 
 export function AdminCalendarPanel({
   adminProfile,
-  profiles,
+  profiles = [],
+  canEdit,
   onNotify,
 }: {
   adminProfile: UserProfile;
-  profiles: ProfileRow[];
+  profiles?: ProfileRow[];
+  canEdit?: boolean;
   onNotify: (type: "info" | "error", message: string) => void;
 }) {
   const supabase = useMemo(() => getSupabaseClient(), []);
   const { config: godConfig, activeCeco } = useActiveCecoConfig();
+  const allowEdit = (canEdit ?? adminProfile.role === "admin") && adminProfile.role === "admin";
   const today = useMemo(() => getTodayInTimeZone(), []);
 
   const [selectedOutlet, setSelectedOutlet] = useState<string>(
@@ -104,22 +109,24 @@ export function AdminCalendarPanel({
   >("todas");
 
   const [events, setEvents] = useState<OpsCalendarEvent[]>([]);
+  const [fetchedStaffNames, setFetchedStaffNames] = useState<string[]>([]);
   const [pulseByDate, setPulseByDate] = useState<
     Record<string, DayOperationalPulse>
   >({});
   const [loading, setLoading] = useState(true);
   const [schemaMissing, setSchemaMissing] = useState(false);
 
-  // Captura rapida IA
+  // Captura rapida IA (solo Admin)
   const [quickText, setQuickText] = useState("");
   const [parsingAi, setParsingAi] = useState(false);
 
-  // Auditoria IA del mes
+  // Auditoria IA del mes (solo Admin)
   const [auditingAi, setAuditingAi] = useState(false);
   const [aiAudit, setAiAudit] = useState<AiMonthAudit | null>(null);
 
-  // Modal / Formulario manual limpio
+  // Modal crear / editar evento (solo Admin)
   const [showForm, setShowForm] = useState(false);
+  const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [savingForm, setSavingForm] = useState(false);
   const [formCategory, setFormCategory] =
     useState<CalendarCategory>("vacaciones");
@@ -132,18 +139,46 @@ export function AdminCalendarPanel({
   const [formImpact, setFormImpact] = useState<CalendarImpactLevel>("normal");
   const [formNotes, setFormNotes] = useState("");
 
+  const effectiveOutlet = allowEdit
+    ? selectedOutlet
+    : activeCeco?.id || "le-chique";
+
   const grid = useMemo(
     () => buildMonthGrid(cursorYear, cursorMonth),
     [cursorMonth, cursorYear]
   );
 
+  useEffect(() => {
+    if (!allowEdit || profiles.length > 0) return;
+    let active = true;
+    void Promise.resolve().then(async () => {
+      const { data } = await supabase
+        .from("profiles")
+        .select("nombre, role")
+        .neq("role", "pendiente");
+      if (!active || !data) return;
+      const names = (data as Array<{ nombre?: string | null }>)
+        .map((r) => (r.nombre || "").trim())
+        .filter(Boolean);
+      setFetchedStaffNames(
+        [...new Set(names)].sort((a, b) => a.localeCompare(b, "es"))
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, [allowEdit, profiles.length, supabase]);
+
   const staffNames = useMemo(() => {
-    const names = profiles
-      .filter((p) => p.role !== "pendiente")
-      .map((p) => (p.nombre || "").trim())
-      .filter(Boolean);
-    return [...new Set(names)].sort((a, b) => a.localeCompare(b, "es"));
-  }, [profiles]);
+    if (profiles.length > 0) {
+      const names = profiles
+        .filter((p) => p.role !== "pendiente")
+        .map((p) => (p.nombre || "").trim())
+        .filter(Boolean);
+      return [...new Set(names)].sort((a, b) => a.localeCompare(b, "es"));
+    }
+    return fetchedStaffNames;
+  }, [fetchedStaffNames, profiles]);
 
   const loadMonthData = useCallback(async () => {
     try {
@@ -155,7 +190,7 @@ export function AdminCalendarPanel({
         supabase
           .from("ops_calendar_events")
           .select("*")
-          .eq("outlet_id", selectedOutlet)
+          .eq("outlet_id", effectiveOutlet)
           .or(
             `recurring_yearly.eq.true,and(start_date.lte.${lastGridDate},end_date.gte.${firstGridDate})`
           )
@@ -194,7 +229,7 @@ export function AdminCalendarPanel({
         const rows = ((calRes.data as Array<Record<string, unknown>>) ?? []).map(
           (r): OpsCalendarEvent => ({
             id: String(r.id ?? ""),
-            outlet_id: String(r.outlet_id ?? selectedOutlet),
+            outlet_id: String(r.outlet_id ?? effectiveOutlet),
             category: sanitizeCategory(r.category),
             title: String(r.title ?? ""),
             person_name:
@@ -268,7 +303,7 @@ export function AdminCalendarPanel({
     } finally {
       setLoading(false);
     }
-  }, [grid, onNotify, selectedOutlet, supabase]);
+  }, [effectiveOutlet, grid, onNotify, supabase]);
 
   useEffect(() => {
     let active = true;
@@ -292,15 +327,33 @@ export function AdminCalendarPanel({
   }
 
   function openNewEventForDate(targetDate: string, presetCat?: CalendarCategory) {
+    if (!allowEdit) return;
     const cat = presetCat ?? "vacaciones";
+    setEditingEventId(null);
     setFormCategory(cat);
     setFormStart(targetDate);
     setFormEnd(targetDate);
     setFormRecurring(cat === "cumpleanos");
     setFormTitle("");
     setFormPerson("");
+    setFormArea("Cocina Caliente");
     setFormImpact(cat === "restaurante" ? "alta_demanda" : "normal");
     setFormNotes("");
+    setShowForm(true);
+  }
+
+  function openEditEvent(ev: OpsCalendarEvent) {
+    if (!allowEdit) return;
+    setEditingEventId(ev.id);
+    setFormCategory(ev.category);
+    setFormTitle(ev.title);
+    setFormPerson(ev.person_name || "");
+    setFormArea(ev.area || "General");
+    setFormStart(ev.start_date);
+    setFormEnd(ev.end_date);
+    setFormRecurring(ev.recurring_yearly);
+    setFormImpact(ev.impact_level);
+    setFormNotes(ev.notes || "");
     setShowForm(true);
   }
 
@@ -322,7 +375,6 @@ export function AdminCalendarPanel({
     [events, inMonthDates, pulseByDate]
   );
 
-  // Radar proximos 7 dias desde hoy
   const upcomingRadar = useMemo(() => {
     const next7: Array<{ date: string; event: OpsCalendarEvent }> = [];
     for (let i = 0; i <= 7; i += 1) {
@@ -345,6 +397,8 @@ export function AdminCalendarPanel({
 
   async function handleSaveManualEvent(e: FormEvent) {
     e.preventDefault();
+    if (!allowEdit) return;
+
     const cleanTitle =
       formTitle.trim() ||
       (formCategory === "vacaciones" && formPerson.trim()
@@ -361,8 +415,8 @@ export function AdminCalendarPanel({
     const safeEnd = formEnd >= formStart ? formEnd : formStart;
     setSavingForm(true);
     try {
-      const { error } = await supabase.from("ops_calendar_events").insert({
-        outlet_id: selectedOutlet,
+      const payload = {
+        outlet_id: effectiveOutlet,
         category: formCategory,
         title: cleanTitle,
         person_name: formPerson.trim() || null,
@@ -373,8 +427,17 @@ export function AdminCalendarPanel({
           formCategory === "cumpleanos" ? true : formRecurring,
         impact_level: formImpact,
         notes: formNotes.trim() || null,
-        created_by: adminProfile.id,
-      });
+        updated_at: new Date().toISOString(),
+      };
+
+      const { error } = editingEventId
+        ? await supabase
+            .from("ops_calendar_events")
+            .update(payload)
+            .eq("id", editingEventId)
+        : await supabase
+            .from("ops_calendar_events")
+            .insert({ ...payload, created_by: adminProfile.id });
 
       if (error) {
         onNotify("error", error.message);
@@ -382,14 +445,21 @@ export function AdminCalendarPanel({
       }
 
       setShowForm(false);
+      setEditingEventId(null);
       await loadMonthData();
-      onNotify("info", `Evento "${cleanTitle}" registrado en el calendario.`);
+      onNotify(
+        "info",
+        editingEventId
+          ? `Evento "${cleanTitle}" actualizado.`
+          : `Evento "${cleanTitle}" registrado en el calendario.`
+      );
     } finally {
       setSavingForm(false);
     }
   }
 
   async function handleDeleteEvent(id: string) {
+    if (!allowEdit) return;
     const { error } = await supabase
       .from("ops_calendar_events")
       .delete()
@@ -403,6 +473,7 @@ export function AdminCalendarPanel({
   }
 
   async function handleQuickCaptureAi() {
+    if (!allowEdit) return;
     const text = quickText.trim();
     if (!text) return;
     setParsingAi(true);
@@ -458,7 +529,7 @@ export function AdminCalendarPanel({
             : start;
         const cat = sanitizeCategory(ev.category);
         return {
-          outlet_id: selectedOutlet,
+          outlet_id: effectiveOutlet,
           category: cat,
           title: ev.title!.trim(),
           person_name: ev.person_name?.trim() || null,
@@ -497,6 +568,7 @@ export function AdminCalendarPanel({
   }
 
   async function handleRunMonthAuditAi() {
+    if (!allowEdit) return;
     setAuditingAi(true);
     try {
       const monthLabel = `${MONTH_NAMES_ES[cursorMonth]} ${cursorYear}`;
@@ -531,7 +603,7 @@ export function AdminCalendarPanel({
   }
 
   return (
-    <section className="mx-auto max-w-screen-2xl px-4 sm:px-6 space-y-4">
+    <section className="mx-auto max-w-screen-2xl space-y-4">
       {schemaMissing && (
         <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950">
           <strong>Falta activar la tabla en Supabase:</strong> ejecuta el script SQL de{" "}
@@ -540,80 +612,97 @@ export function AdminCalendarPanel({
         </div>
       )}
 
-      {/* Barra superior: Captura en lenguaje natural con IA + Selector de CeCo */}
-      <div className="card-studio p-3.5 flex flex-col lg:flex-row items-stretch lg:items-center gap-2.5">
-        <div className="flex items-center gap-2 shrink-0">
-          <select
-            aria-label="Centro de Consumo del calendario"
-            value={selectedOutlet}
-            onChange={(e) => { setLoading(true); setSelectedOutlet(e.target.value); }}
-            className="h-9 rounded-lg border border-line bg-surface-2 px-2.5 font-mono text-xs font-semibold uppercase text-ink"
-          >
-            {godConfig.cecos.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </div>
+      {/* Barra superior exclusiva de Admin: Captura IA + Auditoria + Nuevo */}
+      {allowEdit ? (
+        <div className="card-studio p-3.5 flex flex-col lg:flex-row items-stretch lg:items-center gap-2.5">
+          <div className="flex items-center gap-2 shrink-0">
+            <select
+              aria-label="Centro de Consumo del calendario"
+              value={selectedOutlet}
+              onChange={(e) => {
+                setLoading(true);
+                setSelectedOutlet(e.target.value);
+              }}
+              className="h-9 rounded-lg border border-line bg-surface-2 px-2.5 font-mono text-xs font-semibold uppercase text-ink"
+            >
+              {godConfig.cecos.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
 
-        <div className="flex-1 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-          <input
-            type="text"
-            value={quickText}
-            onChange={(e) => setQuickText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && quickText.trim()) {
-                e.preventDefault();
-                void handleQuickCaptureAi();
+          <div className="flex-1 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <input
+              type="text"
+              value={quickText}
+              onChange={(e) => setQuickText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && quickText.trim()) {
+                  e.preventDefault();
+                  void handleQuickCaptureAi();
+                }
+              }}
+              placeholder={
+                "Captura r\u00e1pida IA: ej. 'Vacaciones Priscila del 14 al 20 de enero Pasteler\u00eda y cumplea\u00f1os Fernando 18 marzo'"
               }
-            }}
-            placeholder={"Captura r\u00e1pida IA: ej. \x27Vacaciones Priscila del 14 al 20 de enero Pasteler\u00eda y cumplea\u00f1os Fernando 18 marzo\x27"}
-            className="h-9 flex-1 rounded-lg border border-line bg-surface-2/60 px-3 text-xs text-ink placeholder:text-muted focus:bg-white focus:border-ink focus:outline-none"
-          />
-          <button
-            type="button"
-            disabled={parsingAi || !quickText.trim()}
-            onClick={() => void handleQuickCaptureAi()}
-            className="transition-studio h-9 shrink-0 rounded-lg bg-ink text-white hover:bg-zinc-800 disabled:opacity-45 px-3.5 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            {parsingAi ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Sparkles className="h-3.5 w-3.5 text-accent-bright" />
-            )}
-            <span>Capturar con IA</span>
-          </button>
+              className="h-9 flex-1 rounded-lg border border-line bg-surface-2/60 px-3 text-xs text-ink placeholder:text-muted focus:bg-white focus:border-ink focus:outline-none"
+            />
+            <button
+              type="button"
+              disabled={parsingAi || !quickText.trim()}
+              onClick={() => void handleQuickCaptureAi()}
+              className="transition-studio h-9 shrink-0 rounded-lg bg-ink text-white hover:bg-zinc-800 disabled:opacity-45 px-3.5 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              {parsingAi ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5 text-accent-bright" />
+              )}
+              <span>Capturar con IA</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={auditingAi}
+              onClick={() => void handleRunMonthAuditAi()}
+              className="transition-studio h-9 rounded-lg border border-line bg-white hover:bg-surface-2 px-3 text-xs font-semibold text-ink inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              {auditingAi ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5 text-amber-600" />
+              )}
+              <span>Auditar Mes IA</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openNewEventForDate(selectedDate)}
+              className="transition-studio h-9 rounded-lg bg-accent-bright hover:bg-[#BE123C] text-white px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Nuevo</span>
+            </button>
+          </div>
         </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            disabled={auditingAi}
-            onClick={() => void handleRunMonthAuditAi()}
-            className="transition-studio h-9 rounded-lg border border-line bg-white hover:bg-surface-2 px-3 text-xs font-semibold text-ink inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            {auditingAi ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Sparkles className="h-3.5 w-3.5 text-amber-600" />
-            )}
-            <span>Auditar Mes IA</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => openNewEventForDate(selectedDate)}
-            className="transition-studio h-9 rounded-lg bg-accent-bright hover:bg-[#BE123C] text-white px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>Nuevo</span>
-          </button>
+      ) : (
+        <div className="card-studio px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="text-ink-2 font-medium">
+            Vacaciones de brigada, cumplea&ntilde;os y fechas importantes del restaurante.
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-2 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase text-muted">
+            <Eye className="h-3 w-3" />
+            <span>Solo lectura &middot; Cocina</span>
+          </span>
         </div>
-      </div>
+      )}
 
-      {/* Resultado de Auditoria IA del Mes (cuando se solicita) */}
-      {aiAudit && (
+      {/* Resultado de Auditoria IA del Mes (exclusivo Admin) */}
+      {allowEdit && aiAudit && (
         <div className="card-studio p-4 border-l-4 border-l-ink space-y-3">
           <div className="flex items-start justify-between gap-3">
             <div>
@@ -675,8 +764,8 @@ export function AdminCalendarPanel({
         </div>
       )}
 
-      {/* Semaforo preventivo si hay choques en el mes */}
-      {monthConflicts.length > 0 && (
+      {/* Semaforo preventivo de choques (exclusivo Admin) */}
+      {allowEdit && monthConflicts.length > 0 && (
         <div className="rounded-xl border border-rose-200 bg-rose-50/70 px-4 py-3 space-y-1.5">
           <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-rose-900 flex items-center gap-1.5">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
@@ -702,10 +791,9 @@ export function AdminCalendarPanel({
 
       {/* Layout principal: Cuadricula Mensual + Panel Lateral del Dia y Proximos 7 Dias */}
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-5 items-start">
-        {/* Cuadricula mensual */}
         <div className="card-studio overflow-hidden">
-          <div className="border-b border-line px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
+          <div className="border-b border-line px-3.5 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
                 onClick={() => shiftMonth(-1)}
@@ -714,7 +802,7 @@ export function AdminCalendarPanel({
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
-              <h2 className="min-w-[160px] text-center text-sm font-bold text-ink">
+              <h2 className="min-w-[140px] sm:min-w-[160px] text-center text-sm font-bold text-ink">
                 {MONTH_NAMES_ES[cursorMonth]} {cursorYear}
               </h2>
               <button
@@ -738,8 +826,7 @@ export function AdminCalendarPanel({
               </button>
             </div>
 
-            {/* Filtros por categoria */}
-            <div className="flex flex-wrap items-center gap-1">
+            <div className="no-scrollbar flex items-center gap-1 overflow-x-auto">
               {(
                 [
                   { id: "todas", label: "Todo" },
@@ -753,7 +840,7 @@ export function AdminCalendarPanel({
                   key={f.id}
                   type="button"
                   onClick={() => setCategoryFilter(f.id)}
-                  className={`h-8 rounded-lg px-2.5 text-xs font-medium cursor-pointer ${
+                  className={`h-8 shrink-0 rounded-lg px-2.5 text-xs font-medium cursor-pointer ${
                     categoryFilter === f.id
                       ? "bg-ink text-white font-semibold"
                       : "text-ink-2 hover:bg-surface-2"
@@ -784,17 +871,18 @@ export function AdminCalendarPanel({
               const pulse = pulseByDate[cell.date];
               const isToday = cell.date === today;
               const isSelected = cell.date === selectedDate;
-              const hasConflict = monthConflicts.some(
-                (c) => c.date === cell.date
-              );
+              const hasConflict =
+                allowEdit && monthConflicts.some((c) => c.date === cell.date);
 
               return (
                 <button
                   key={cell.date}
                   type="button"
                   onClick={() => setSelectedDate(cell.date)}
-                  onDoubleClick={() => openNewEventForDate(cell.date)}
-                  className={`min-h-[104px] p-2 text-left flex flex-col justify-between transition-colors cursor-pointer ${
+                  onDoubleClick={
+                    allowEdit ? () => openNewEventForDate(cell.date) : undefined
+                  }
+                  className={`min-h-[82px] sm:min-h-[104px] p-1.5 sm:p-2 text-left flex flex-col justify-between transition-colors cursor-pointer ${
                     isSelected
                       ? "bg-amber-50/50 ring-2 ring-inset ring-ink"
                       : cell.inMonth
@@ -823,24 +911,24 @@ export function AdminCalendarPanel({
                         />
                       )}
                       {pulse && pulse.pax > 0 && (
-                        <span className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-ink-2">
+                        <span className="hidden sm:inline-block rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-ink-2">
                           {pulse.pax}p
                         </span>
                       )}
                     </div>
                   </div>
 
-                  <div className="mt-1.5 space-y-1 w-full overflow-hidden">
+                  <div className="mt-1 space-y-1 w-full overflow-hidden">
                     {pulse?.eventMenuName && (
-                      <div className="truncate rounded border border-purple-200 bg-purple-50 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-purple-900">
-                        âœ¨ {pulse.eventMenuName}
+                      <div className="truncate rounded border border-purple-200 bg-purple-50 px-1 sm:px-1.5 py-0.5 font-mono text-[9px] font-semibold text-purple-900">
+                        {"\u2728"} {pulse.eventMenuName}
                       </div>
                     )}
 
                     {dayEvents.slice(0, 3).map((ev) => (
                       <div
                         key={ev.id}
-                        className={`truncate rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                        className={`truncate rounded border px-1 sm:px-1.5 py-0.5 text-[9px] sm:text-[10px] font-semibold ${
                           CATEGORY_META[ev.category].badgeClass
                         }`}
                       >
@@ -875,38 +963,47 @@ export function AdminCalendarPanel({
                   {selectedDate}
                 </h3>
               </div>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => openNewEventForDate(selectedDate, "vacaciones")}
-                  title="Registrar vacaciones"
-                  className="h-8 rounded-lg border border-line bg-surface-2 hover:bg-white px-2.5 text-[11px] font-semibold text-ink inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <Palmtree className="h-3.5 w-3.5 text-sky-700" />
-                  <span>Vacaciones</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openNewEventForDate(selectedDate, "cumpleanos")}
-                  title={"Registrar cumplea\u00f1os"}
-                  className="h-8 rounded-lg border border-line bg-surface-2 hover:bg-white px-2.5 text-[11px] font-semibold text-ink inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <Cake className="h-3.5 w-3.5 text-amber-600" />
-                  <span>Cumple</span>
-                </button>
-              </div>
+
+              {allowEdit && (
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openNewEventForDate(selectedDate, "vacaciones")
+                    }
+                    title="Registrar vacaciones"
+                    className="h-8 rounded-lg border border-line bg-surface-2 hover:bg-white px-2.5 text-[11px] font-semibold text-ink inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Palmtree className="h-3.5 w-3.5 text-sky-700" />
+                    <span>Vacaciones</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openNewEventForDate(selectedDate, "cumpleanos")
+                    }
+                    title={"Registrar cumplea\u00f1os"}
+                    className="h-8 rounded-lg border border-line bg-surface-2 hover:bg-white px-2.5 text-[11px] font-semibold text-ink inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Cake className="h-3.5 w-3.5 text-amber-600" />
+                    <span>Cumple</span>
+                  </button>
+                </div>
+              )}
             </div>
 
-            {/* Pulso automatico del dia */}
             {selectedDayPulse &&
               (selectedDayPulse.pax > 0 ||
                 selectedDayPulse.eventMenuName ||
                 selectedDayPulse.warehouseDeliveries > 0) && (
                 <div className="rounded-xl border border-line bg-surface-2/60 p-3 space-y-1 text-xs">
-                  <p className="label-mono text-muted">Pulso Operativo Autom&aacute;tico</p>
+                  <p className="label-mono text-muted">
+                    Pulso Operativo Autom&aacute;tico
+                  </p>
                   {selectedDayPulse.pax > 0 && (
                     <p className="font-semibold text-ink">
-                      &bull; {selectedDayPulse.pax} PAX confirmados ({selectedDayPulse.tables} mesas)
+                      &bull; {selectedDayPulse.pax} PAX confirmados (
+                      {selectedDayPulse.tables} mesas)
                     </p>
                   )}
                   {selectedDayPulse.eventMenuName && (
@@ -916,13 +1013,13 @@ export function AdminCalendarPanel({
                   )}
                   {selectedDayPulse.warehouseDeliveries > 0 && (
                     <p className="text-ink-2">
-                      &bull; {selectedDayPulse.warehouseDeliveries} entrega(s) SAP programada(s)
+                      &bull; {selectedDayPulse.warehouseDeliveries} entrega(s) SAP
+                      programada(s)
                     </p>
                   )}
                 </div>
               )}
 
-            {/* Lista de eventos del dia */}
             {loading ? (
               <p className="text-xs text-muted py-4 text-center">
                 Cargando calendario...
@@ -933,13 +1030,17 @@ export function AdminCalendarPanel({
                 <p className="text-xs text-muted">
                   Sin vacaciones, cumplea&ntilde;os ni eventos registrados en esta fecha.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => openNewEventForDate(selectedDate, "restaurante")}
-                  className="h-8 rounded-lg border border-line bg-white px-3 text-xs font-semibold text-ink hover:bg-surface-2 cursor-pointer"
-                >
-                  + Agregar fecha importante
-                </button>
+                {allowEdit && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openNewEventForDate(selectedDate, "restaurante")
+                    }
+                    className="h-8 rounded-lg border border-line bg-white px-3 text-xs font-semibold text-ink hover:bg-surface-2 cursor-pointer"
+                  >
+                    + Agregar fecha importante
+                  </button>
+                )}
               </div>
             ) : (
               <div className="space-y-2">
@@ -981,21 +1082,32 @@ export function AdminCalendarPanel({
                       )}
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => void handleDeleteEvent(ev.id)}
-                      className="p-1.5 rounded-lg text-muted hover:text-rose-700 hover:bg-rose-50 cursor-pointer shrink-0"
-                      title="Eliminar"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    {allowEdit && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => openEditEvent(ev)}
+                          className="p-1.5 rounded-lg text-muted hover:text-ink hover:bg-surface-2 cursor-pointer"
+                          title="Editar"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteEvent(ev.id)}
+                          className="p-1.5 rounded-lg text-muted hover:text-rose-700 hover:bg-rose-50 cursor-pointer"
+                          title="Eliminar"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
             )}
           </div>
 
-          {/* Radar de proximos 7 dias */}
           <div className="card-studio p-4 space-y-2.5">
             <p className="label-mono font-bold text-ink">
               Radar Pr&oacute;ximos 7 D&iacute;as
@@ -1014,6 +1126,11 @@ export function AdminCalendarPanel({
                     className="w-full rounded-lg border border-line bg-surface-2/50 hover:bg-white px-2.5 py-2 text-left flex items-center justify-between gap-2 text-xs cursor-pointer"
                   >
                     <span className="truncate font-medium text-ink">
+                      {event.category === "cumpleanos"
+                        ? "\ud83c\udf82 "
+                        : event.category === "vacaciones"
+                          ? "\ud83c\udfdd "
+                          : ""}
                       {event.person_name || event.title}
                     </span>
                     <span className="font-mono text-[10px] text-muted shrink-0">
@@ -1027,24 +1144,32 @@ export function AdminCalendarPanel({
         </div>
       </div>
 
-      {/* Modal limpio de alta manual */}
-      {showForm && (
+      {/* Modal limpio de alta y edicion (exclusivo Admin) */}
+      {allowEdit && showForm && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="w-full max-w-md rounded-2xl border border-line bg-white p-5 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-line pb-3">
               <h3 className="text-sm font-bold text-ink">
-                Registrar en Calendario Maestro
+                {editingEventId
+                  ? "Editar Evento del Calendario"
+                  : "Registrar en Calendario"}
               </h3>
               <button
                 type="button"
-                onClick={() => setShowForm(false)}
+                onClick={() => {
+                  setShowForm(false);
+                  setEditingEventId(null);
+                }}
                 className="p-1 text-muted hover:text-ink cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <form onSubmit={(e) => void handleSaveManualEvent(e)} className="space-y-3">
+            <form
+              onSubmit={(e) => void handleSaveManualEvent(e)}
+              className="space-y-3"
+            >
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                 {(
                   [
@@ -1094,7 +1219,9 @@ export function AdminCalendarPanel({
                   </div>
 
                   <div className="space-y-1">
-                    <label className="block label-mono">Partida / &Aacute;rea</label>
+                    <label className="block label-mono">
+                      Partida / &Aacute;rea
+                    </label>
                     <select
                       value={formArea}
                       onChange={(e) => setFormArea(e.target.value)}
@@ -1119,11 +1246,10 @@ export function AdminCalendarPanel({
                   value={formTitle}
                   onChange={(e) => setFormTitle(e.target.value)}
                   placeholder={
-                    formCategory === "vacaciones"
+                    formCategory === "vacaciones" ||
+                    formCategory === "cumpleanos"
                       ? "Opcional si ya elegiste integrante"
-                      : formCategory === "cumpleanos"
-                        ? "Opcional si ya elegiste integrante"
-                        : "Ej. Cena 4 Manos / Inspecci\u00f3n Michelin"
+                      : "Ej. Cena 4 Manos / Inspecci\u00f3n Michelin"
                   }
                   className="h-9 w-full rounded-lg border border-line bg-white px-3 text-xs text-ink"
                 />
@@ -1203,7 +1329,10 @@ export function AdminCalendarPanel({
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowForm(false)}
+                  onClick={() => {
+                    setShowForm(false);
+                    setEditingEventId(null);
+                  }}
                   className="h-9 rounded-lg border border-line px-3.5 text-xs font-medium text-ink-2 hover:text-ink cursor-pointer"
                 >
                   Cancelar
@@ -1213,7 +1342,11 @@ export function AdminCalendarPanel({
                   disabled={savingForm}
                   className="h-9 rounded-lg bg-ink text-white px-4 text-xs font-semibold hover:bg-zinc-800 cursor-pointer disabled:opacity-50"
                 >
-                  {savingForm ? "Guardando..." : "Guardar en Calendario"}
+                  {savingForm
+                    ? "Guardando..."
+                    : editingEventId
+                      ? "Guardar Cambios"
+                      : "Guardar en Calendario"}
                 </button>
               </div>
             </form>

@@ -17,6 +17,7 @@ import {
   BarChart3,
   Boxes,
   CakeSlice,
+  CalendarDays,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -72,7 +73,7 @@ import {
   withAsteriskPrefix,
 } from "@/lib/allergyResolver";
 import { sanitizeOfficialDessertBoard } from "@/lib/dessertBoard";
-import { NavigationSidebar } from "@/components/ops/navigation-sidebar";
+import { NavigationSidebar, type WorkspaceNavSection } from "@/components/ops/navigation-sidebar";
 import { MondayNotes } from "@/components/ops/monday-notes";
 import { ReadOnlyComandasTimers, TableTimersProvider } from "@/components/ops/table-timers";
 import { StockoutAlerts } from "@/components/ops/stockout-alerts";
@@ -80,6 +81,10 @@ import { useOperationalRealtime } from "@/components/ops/operational-realtime";
 import { useAccessDelegation } from "@/components/ops/use-access-delegation";
 import { useActiveCecoConfig } from "@/lib/cecoGodMode";
 
+const AdminCalendarPanel = dynamic(
+  () => import("@/components/ops/admin-calendar-panel").then((m) => m.AdminCalendarPanel),
+  { ssr: false, loading: () => <ModuleSkeleton label="Cargando Calendario..." /> }
+);
 const AssistantDrawer = dynamic(
   () => import("@/components/ops/assistant-drawer").then((m) => m.AssistantDrawer),
   { ssr: false }
@@ -159,7 +164,8 @@ interface ComandasWorkspaceProps {
   schemaWarning?: string | null;
 }
 
-const SECTION_LABELS: Record<OpsSection, string> = {
+const SECTION_LABELS: Record<WorkspaceNavSection, string> = {
+  calendario: "Calendario de Cocina",
   comandas: "Comandas del Día",
   postres: "Postres · Repostería",
   caja: "Reporte de Caja",
@@ -342,17 +348,21 @@ export function ComandasWorkspace({
   const fullAccess = moduleAccess.comandas === "edit";
   const allowDelete = canDeleteComanda(effectiveProfile.role);
 
-  const [activeSection, setActiveSection] = useState<OpsSection>(
+  const [activeSection, setActiveSection] = useState<WorkspaceNavSection>(
     profile.role === "pasteleria" ? "postres" : "comandas"
   );
-  const effectiveActiveSection =
-    activeSection !== "menu" &&
-    moduleAccess[activeSection] !== "none" &&
-    isCecoModuleEnabled(activeSection)
-      ? activeSection
-      : (["comandas", "postres", "pedidos", "caja", "cierre", "historico"] as OpsSection[]).find(
-          (section) => moduleAccess[section] !== "none" && isCecoModuleEnabled(section)
-        ) ?? "comandas";
+  const canViewCalendar = isCecoFeatureEnabled("extras", "team_calendar");
+  const canEditCalendar = profile.role === "admin" && !isPreviewingCook;
+  const effectiveActiveSection: WorkspaceNavSection =
+    activeSection === "calendario"
+      ? (canViewCalendar ? "calendario" : "comandas")
+      : activeSection !== "menu" &&
+        moduleAccess[activeSection] !== "none" &&
+        isCecoModuleEnabled(activeSection)
+        ? activeSection
+        : (["comandas", "postres", "pedidos", "caja", "cierre", "historico"] as OpsSection[]).find(
+            (section) => moduleAccess[section] !== "none" && isCecoModuleEnabled(section)
+          ) ?? (canViewCalendar ? "calendario" : "comandas");
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [assistantVisible, setAssistantVisible] = useState(true);
   const [chatOpen, setChatOpen] = useState(false);
@@ -1838,13 +1848,14 @@ export function ComandasWorkspace({
   }
 
   const navItems: Array<{
-    id: OpsSection;
+    id: WorkspaceNavSection;
     label: string;
     icon: typeof UtensilsCrossed;
   }> = [
     { id: "comandas", label: "Pase & Comandas", icon: UtensilsCrossed },
     { id: "postres", label: "Postres", icon: CakeSlice },
     { id: "pedidos", label: "Pedidos", icon: Boxes },
+    { id: "calendario", label: "Calendario", icon: CalendarDays },
     { id: "caja", label: "Caja del Turno", icon: DollarSign },
     { id: "cierre", label: "Cierre Diario", icon: ClipboardCheck },
     { id: "historico", label: "Anal\u00edtica & Hist\u00f3rico", icon: BarChart3 },
@@ -1905,7 +1916,9 @@ export function ComandasWorkspace({
 
       {/* Vista Mobile-First (< 768px) */}
       {mobileViewport && <MobileServiceView
-        profile={profile}
+        profile={effectiveProfile}
+        canViewCalendar={canViewCalendar}
+        canEditCalendar={canEditCalendar}
         moduleAccess={moduleAccess}
         realtimeState={realtimeState}
         fecha={fecha}
@@ -1937,7 +1950,7 @@ export function ComandasWorkspace({
       {!mobileViewport && <div className="hidden md:flex h-dvh w-full overflow-hidden bg-background text-ink print:block print:h-auto print:w-auto print:overflow-visible print:bg-white">
         {!kdsFullscreen && (
           <NavigationSidebar
-            items={navItems.filter((item) => moduleAccess[item.id] !== "none" && isCecoModuleEnabled(item.id))}
+            items={navItems.filter((item) => item.id === "calendario" ? canViewCalendar : (moduleAccess[item.id] !== "none" && isCecoModuleEnabled(item.id)))}
             activeSection={effectiveActiveSection}
             onSelect={setActiveSection}
             profile={profile}
@@ -2294,6 +2307,16 @@ export function ComandasWorkspace({
                 onNotify={notify}
               />
               </fieldset>
+            )}
+
+            {effectiveActiveSection === "calendario" && canViewCalendar && (
+              <div className="min-w-0">
+                <AdminCalendarPanel
+                  adminProfile={effectiveProfile}
+                  canEdit={canEditCalendar}
+                  onNotify={notify}
+                />
+              </div>
             )}
 
             {moduleAccess.pedidos !== "none" && effectiveActiveSection === "pedidos" && (

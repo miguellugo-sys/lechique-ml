@@ -9,6 +9,7 @@ import {
   BookOpen,
   Boxes,
   CakeSlice,
+  CalendarDays,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -35,6 +36,10 @@ import {
 import { ModuleSkeleton } from "@/components/ui/module-skeleton";
 import { ReadOnlyComandasTimers, TableTimerControls } from "@/components/ops/table-timers";
 
+const AdminCalendarPanel = dynamic(
+  () => import("@/components/ops/admin-calendar-panel").then((m) => m.AdminCalendarPanel),
+  { ssr: false, loading: () => <ModuleSkeleton label="Cargando Calendario..." /> }
+);
 const CapturaCierreView = dynamic(
   () => import("@/components/ops/captura-cierre-view").then((m) => m.CapturaCierreView),
   { ssr: false, loading: () => <ModuleSkeleton label="Cargando Cierre Diario..." /> }
@@ -66,7 +71,7 @@ import type {
   UserProfile,
 } from "@/types/ops";
 
-type MobileTab = "servicio" | "postres" | "caja" | "cierre" | "historico" | "gestion" | "pedidos";
+type MobileTab = "servicio" | "postres" | "calendario" | "caja" | "cierre" | "historico" | "gestion" | "pedidos";
 type MobileFilter =
   | "todas"
   | "alergias"
@@ -74,13 +79,15 @@ type MobileFilter =
   | "preferentes"
   | "proximos";
 type GestionSubView = "menu_list" | "caja" | "cierre";
-const MOBILE_ACCESS_MODULE: Record<MobileTab, AccessModule> = {
+const MOBILE_ACCESS_MODULE: Record<Exclude<MobileTab, "calendario">, AccessModule> = {
   servicio: "comandas", postres: "postres", caja: "caja", cierre: "cierre",
   historico: "historico", gestion: "menu", pedidos: "pedidos",
 };
 
 interface MobileServiceViewProps {
   profile: UserProfile;
+  canViewCalendar?: boolean;
+  canEditCalendar?: boolean;
   moduleAccess: Record<AccessModule, AccessLevel>;
   realtimeState: ConnectionState;
   fecha: string;
@@ -128,6 +135,8 @@ function addDays(isoDate: string, delta: number): string {
 
 export function MobileServiceView({
   profile,
+  canViewCalendar = true,
+  canEditCalendar = false,
   moduleAccess,
   realtimeState,
   fecha,
@@ -163,10 +172,15 @@ export function MobileServiceView({
   const [filter, setFilter] = useState<MobileFilter>("todas");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [gestionView, setGestionView] = useState<GestionSubView>("menu_list");
-  const effectiveTab = moduleAccess[MOBILE_ACCESS_MODULE[tab]] !== "none"
+  const canOpenMobileTab = (candidate: MobileTab): boolean =>
+    candidate === "calendario"
+      ? canViewCalendar
+      : moduleAccess[MOBILE_ACCESS_MODULE[candidate]] !== "none";
+
+  const effectiveTab = canOpenMobileTab(tab)
     ? tab
-    : (Object.keys(MOBILE_ACCESS_MODULE) as MobileTab[])
-      .find((candidate) => moduleAccess[MOBILE_ACCESS_MODULE[candidate]] !== "none") ?? tab;
+    : (["servicio", "postres", "pedidos", "calendario", "caja", "cierre", "historico", "gestion"] as MobileTab[])
+        .find((candidate) => canOpenMobileTab(candidate)) ?? "servicio";
 
   useEffect(() => {
     if (!drawerOpen) return;
@@ -485,7 +499,8 @@ export function MobileServiceView({
                 { id: "historico" as MobileTab, label: "Histórico", icon: BarChart3 },
                 
                 { id: "pedidos" as MobileTab, label: "Pedidos", icon: Boxes },
-              ].filter((item) => moduleAccess[MOBILE_ACCESS_MODULE[item.id]] !== "none").map((item) => {
+                { id: "calendario" as MobileTab, label: "Calendario de Cocina", icon: CalendarDays },
+              ].filter((item) => canOpenMobileTab(item.id)).map((item) => {
                 const Icon = item.icon;
                 return (
                   <button
@@ -535,6 +550,15 @@ export function MobileServiceView({
 
       {/* Contenido por Tab móvil */}
       <main className="flex-1 min-w-0 p-3.5 space-y-4">
+        {effectiveTab === "calendario" && canViewCalendar && (
+          <div className="min-w-0">
+            <AdminCalendarPanel
+              adminProfile={profile}
+              canEdit={canEditCalendar}
+              onNotify={onNotify}
+            />
+          </div>
+        )}
         {effectiveTab === "pedidos" && moduleAccess.pedidos !== "none" && (
           <div className="min-w-0">
             <WarehouseOrdersView canEdit={moduleAccess.pedidos === "edit"} isAdmin={profile.role === "admin"} />
@@ -963,7 +987,8 @@ export function MobileServiceView({
           { id: "cierre" as MobileTab, label: "Cierre", icon: ClipboardCheck },
           { id: "gestion" as MobileTab, label: "Más", icon: Settings },
           { id: "pedidos" as MobileTab, label: "Pedidos", icon: Boxes },
-        ].filter((item) => moduleAccess[MOBILE_ACCESS_MODULE[item.id]] !== "none").map((item) => {
+          { id: "calendario" as MobileTab, label: "Calendario", icon: CalendarDays },
+        ].filter((item) => canOpenMobileTab(item.id)).map((item) => {
           const Icon = item.icon;
           const active = effectiveTab === item.id;
           return (

@@ -22,8 +22,9 @@ import type { OpsSection, UserProfile } from "@/types/ops";
 
 const STORAGE_KEY = "lechique_sidebar_collapsed";
 const TABLET_QUERY = "(min-width: 768px) and (max-width: 1180px)";
-const LIVE_OPS_SECTIONS: readonly OpsSection[] = ["comandas", "postres", "pedidos"];
-const FINANCE_SECTIONS: readonly OpsSection[] = ["caja", "cierre", "historico"];
+export type WorkspaceNavSection = OpsSection | "calendario";
+const LIVE_OPS_SECTIONS: readonly WorkspaceNavSection[] = ["comandas", "postres", "pedidos", "calendario"];
+const FINANCE_SECTIONS: readonly WorkspaceNavSection[] = ["caja", "cierre", "historico"];
 
 function subscribeTablet(callback: () => void) {
   const query = window.matchMedia(TABLET_QUERY);
@@ -59,9 +60,9 @@ export function NavigationSidebar({
   onSignOut,
   onNotify,
 }: {
-  items: Array<{ id: OpsSection; label: string; icon: LucideIcon }>;
-  activeSection: OpsSection;
-  onSelect: (section: OpsSection) => void;
+  items: Array<{ id: WorkspaceNavSection; label: string; icon: LucideIcon }>;
+  activeSection: WorkspaceNavSection;
+  onSelect: (section: WorkspaceNavSection) => void;
   profile: UserProfile;
   canOpenMenuAdmin?: boolean;
   canOpenPapeleriaOverride?: boolean;
