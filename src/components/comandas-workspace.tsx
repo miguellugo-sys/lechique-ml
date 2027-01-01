@@ -136,11 +136,14 @@ import {
   canDeleteComanda,
   isLeadershipRole,
   isRestrictedPaxRole,
+  ROLE_META,
   TURNO_LABELS,
 } from "@/lib/roles";
 import {
+  ACTIVE_ROLES,
   TURNOS,
   type AllergyTemplate,
+  type AppRole,
   type CancelledComanda,
   type EventMenu,
   type EventMenuItem,
@@ -317,11 +320,15 @@ export function ComandasWorkspace({
   const { activeCeco, multiCecoActive, isModuleEnabled: isCecoModuleEnabled, isFeatureEnabled: isCecoFeatureEnabled } = useActiveCecoConfig();
   const mobileViewport = useSyncExternalStore(subscribeMobileViewport, () => window.matchMedia("(max-width: 767px)").matches, () => false);
   const realtimeState = useOperationalRealtime(profile.id);
-  const [previewAsCook, setPreviewAsCook] = useState(false);
-  const isPreviewingCook = profile.role === "admin" && previewAsCook;
+  const [previewRole, setPreviewRole] = useState<Exclude<AppRole, "pendiente"> | null>(null);
+  const previewableRoles = useMemo(
+    () => ACTIVE_ROLES.filter((r) => r !== "admin"),
+    []
+  );
+  const isPreviewingRole = profile.role === "admin" && previewRole !== null;
   const effectiveProfile = useMemo<UserProfile>(
-    () => (isPreviewingCook ? { ...profile, role: "cocinero" } : profile),
-    [isPreviewingCook, profile]
+    () => (isPreviewingRole && previewRole ? { ...profile, role: previewRole } : profile),
+    [isPreviewingRole, previewRole, profile]
   );
   const rawModuleAccess = useMemo(
     () => getWorkspaceAccess(accessConfig, profile.role, profile.id, accessLoaded && !accessError),
@@ -329,19 +336,15 @@ export function ComandasWorkspace({
   );
   const moduleAccess = useMemo(
     () =>
-      isPreviewingCook
-        ? {
-            comandas: "read" as const,
-            postres: "none" as const,
-            caja: "none" as const,
-            cierre: "none" as const,
-            historico: "none" as const,
-            pedidos: "edit" as const,
-            menu: "none" as const,
-            notas: "none" as const,
-          }
+      isPreviewingRole && previewRole
+        ? getWorkspaceAccess(
+            accessConfig,
+            previewRole,
+            `__preview_${previewRole}__`,
+            accessLoaded && !accessError
+          )
         : rawModuleAccess,
-    [isPreviewingCook, rawModuleAccess]
+    [accessConfig, accessError, accessLoaded, isPreviewingRole, previewRole, rawModuleAccess]
   );
 
   const restrictedPax = isRestrictedPaxRole(effectiveProfile.role) && moduleAccess.comandas !== "edit";
@@ -352,7 +355,7 @@ export function ComandasWorkspace({
     profile.role === "pasteleria" ? "postres" : "comandas"
   );
   const canViewCalendar = isCecoFeatureEnabled("extras", "team_calendar");
-  const canEditCalendar = profile.role === "admin" && !isPreviewingCook;
+  const canEditCalendar = profile.role === "admin" && !isPreviewingRole;
   const effectiveActiveSection: WorkspaceNavSection =
     activeSection === "calendario"
       ? (canViewCalendar ? "calendario" : "comandas")
@@ -1868,7 +1871,7 @@ export function ComandasWorkspace({
     <TableTimersProvider fecha={fecha} profile={profile} comandas={comandas}>
     {showSunday && <SundayOffDuty key={`${profile.id}:${fecha}`} profile={profile} selectedDate={fecha} onOpenStudio={() => setDismissedSundayDate(fecha)} />}
     <div className={showSunday ? "hidden" : "min-h-screen flex flex-col bg-[#F6F5F0] text-[#18181B]"}>
-      {isPreviewingCook && (
+      {isPreviewingRole && (
         <div
           role="status"
           className="sticky top-0 z-50 flex flex-wrap items-center justify-between gap-2 bg-[#141413] px-4 py-2 text-xs text-white border-b border-white/15 print:hidden"
@@ -1876,13 +1879,13 @@ export function ComandasWorkspace({
           <span className="inline-flex items-center gap-2 font-medium">
             <Eye className="h-3.5 w-3.5 text-[#E11D48] shrink-0" />
             <span>
-              <strong>Vista previa activa:</strong> Est&aacute;s viendo la app exactamente como un{" "}
-              <strong className="text-emerald-300">Cocinero</strong> (solo visual, sin cerrar tu sesi&oacute;n).
+              <strong>Vista previa activa:</strong> Viendo como{" "}
+              <strong className="text-emerald-300">{previewRole ? ROLE_META[previewRole].label : ""}</strong> (solo visual, sin cerrar tu sesi&oacute;n).
             </span>
           </span>
           <button
             type="button"
-            onClick={() => setPreviewAsCook(false)}
+            onClick={() => setPreviewRole(null)}
             className="touch-manipulation rounded-full bg-[#E11D48] hover:bg-[#BE123C] px-3.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-white cursor-pointer"
           >
             Salir de vista previa
@@ -1894,8 +1897,8 @@ export function ComandasWorkspace({
         <button type="button" className="min-h-11 rounded-lg border border-red-300 px-3" onClick={() => void refreshAccess()}>Reintentar</button>
       </div>}
       {!accessLoaded && <p role="status" className="m-4 text-sm">Cargando permisos...</p>}
-      {mobileViewport && !isPreviewingCook && isLeadershipRole(effectiveProfile.role) && moduleAccess.notas !== "none" && <MondayNotes profile={profile} canEdit={moduleAccess.notas === "edit"} />}
-      {(mobileViewport && !isPreviewingCook && (effectiveProfile.role === "admin" || moduleAccess.pedidos !== "none")) && (
+      {mobileViewport && !isPreviewingRole && isLeadershipRole(effectiveProfile.role) && moduleAccess.notas !== "none" && <MondayNotes profile={profile} canEdit={moduleAccess.notas === "edit"} />}
+      {(mobileViewport && !isPreviewingRole && (effectiveProfile.role === "admin" || moduleAccess.pedidos !== "none")) && (
         <StockoutAlerts
           canClarify={
             profile.role === "admin" || moduleAccess.pedidos === "edit"
@@ -2175,10 +2178,10 @@ export function ComandasWorkspace({
                 )}
               </button>
 
-              {!isPreviewingCook && isLeadershipRole(effectiveProfile.role) && moduleAccess.notas !== "none" && (
+              {!isPreviewingRole && isLeadershipRole(effectiveProfile.role) && moduleAccess.notas !== "none" && (
                 <MondayNotes profile={profile} canEdit={moduleAccess.notas === "edit"} placement="inline" />
               )}
-              {(!isPreviewingCook && (effectiveProfile.role === "admin" || moduleAccess.pedidos !== "none")) && (
+              {(!isPreviewingRole && (effectiveProfile.role === "admin" || moduleAccess.pedidos !== "none")) && (
                 <StockoutAlerts
                   placement="inline"
                   canClarify={profile.role === "admin" || moduleAccess.pedidos === "edit"}
@@ -2210,14 +2213,14 @@ export function ComandasWorkspace({
                 <ActionMenu
                   label="Utilidades de administrador"
                   items={[
-                    ...(!isPreviewingCook
+                    ...(!isPreviewingRole
                       ? [{
                           id: "preview-cook",
                           label: "Ver como Cocinero",
                           icon: <Eye className="h-3.5 w-3.5" />,
                           onSelect: () => {
                             setActiveSection("comandas");
-                            setPreviewAsCook(true);
+                            setPreviewRole("cocinero");
                           },
                         }]
                       : []),
