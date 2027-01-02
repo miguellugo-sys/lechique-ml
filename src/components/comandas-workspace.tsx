@@ -1969,9 +1969,9 @@ export function ComandasWorkspace({
 
         {/* Contenedor derecho */}
         <div className="flex-1 flex flex-col h-dvh overflow-hidden min-w-0 print:h-auto print:overflow-visible">
-          <header className="shrink-0 z-30 h-14 border-b border-line bg-white/90 backdrop-blur-md px-5 lg:px-7 flex items-center justify-between gap-4 print:hidden">
+          <header className="shrink-0 z-30 min-h-14 xl:h-14 border-b border-line bg-white/90 backdrop-blur-md px-3.5 md:px-4 xl:px-7 py-2 xl:py-0 flex flex-wrap items-center justify-between gap-2 xl:gap-4 print:hidden">
             {/* Izquierda: Título limpio + Fecha + Turno minimalista */}
-            <div className="flex min-w-0 items-center gap-4">
+            <div className="flex flex-wrap min-w-0 items-center gap-2 xl:gap-4">
               <h1 className="truncate text-[15px] font-semibold tracking-tight text-ink">
                 {navItems.find((item) => item.id === effectiveActiveSection)?.label ?? "Operación"}
               </h1>
@@ -2238,7 +2238,7 @@ export function ComandasWorkspace({
           </header>
 
           {/* Área de contenido espaciosa con scroll exclusivo */}
-          <main className="flex-1 min-w-0 overflow-y-auto px-5 lg:px-8 py-5 print:overflow-visible print:p-0">
+          <main className="flex-1 min-w-0 overflow-y-auto px-3.5 md:px-5 xl:px-8 py-4 xl:py-5 print:overflow-visible print:p-0">
             <div className="mx-auto w-full max-w-[1440px] flex flex-col gap-5 print:max-w-none print:gap-0">
             {feedback && (
               <div
